@@ -285,3 +285,14 @@ namespace Autodesk.Windows
         public static event RibbonItemEventHandler ItemInitialized;
     }
 }
+
+// 1.24.0 (crear_estilo_codigos): colores de AutoCAD
+namespace Autodesk.AutoCAD.Colors
+{
+    public enum ColorMethod { ByAci, ByLayer, ByBlock }
+    public class Color
+    {
+        public static Color FromRgb(byte r, byte g, byte b) => new Color();
+        public static Color FromColorIndex(ColorMethod m, short i) => new Color();
+    }
+}

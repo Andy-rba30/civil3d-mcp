@@ -701,12 +701,28 @@ namespace Autodesk.Civil.DatabaseServices.Styles
 {
     // ---- 1.7.0 (crear_superficie_tin): estilos de superficie y sus intervalos de curvas
     // StyleBase hereda Name (lectura/escritura) de Autodesk.Civil.DatabaseServices.DBObject y la oculta con una propiedad solo de escritura (así está en la DLL; 1.10.0)
-    public class StyleBase : DBObject { public new string Name { set { } } }
+    public class StyleBase : DBObject { public new string Name { set { } } public ObjectId CopyAsSibling(string styleName) => ObjectId.Null; }
+    // 1.24.0 (crear_estilo_codigos): estilos de códigos, de forma y de enlace
+    public enum SubassemblySubentityStyleType { PointType, LinkType, ShapeType }
+    public enum ShapeDisplayStyleType { Border, AreaFill }
+    public class DisplayStyle { public Autodesk.AutoCAD.Colors.Color Color { get; set; } public bool Visible { get; set; } }
+    public class CodeSetStyleItem { public string Code { get; set; } public ObjectId CodeStyleId { get; set; } }
+    public class CodeSetStyle : StyleBase, System.Collections.IEnumerable
+    {
+        public SubassemblySubentityStyleType SubentityStyleType { get; set; }
+        public CodeSetStyleItem Add(string code, ObjectId styleId) => null;
+        public System.Collections.IEnumerator GetEnumerator() => new System.Collections.Generic.List<CodeSetStyleItem>().GetEnumerator();
+    }
+    public class ShapeStyle : StyleBase
+    {
+        public DisplayStyle GetDisplayStylePlan(ShapeDisplayStyleType t) => null; public DisplayStyle GetDisplayStyleModel(ShapeDisplayStyleType t) => null;
+        public DisplayStyle GetDisplayStyleSection(ShapeDisplayStyleType t) => null;
+    }
+    public class LinkStyle : StyleBase { public DisplayStyle GetDisplayStylePlan() => null; public DisplayStyle GetDisplayStyleModel() => null; public DisplayStyle GetDisplayStyleSection() => null; }
     public class SurfaceContourStyle { public double MinorContourInterval { get; set; } public double MajorContourInterval { get; set; } }
     // ---- 1.17.2 (crear_superficie_tin): si el estilo dibuja las curvas en planta. El plugin llama a GetDisplayStylePlan por
     // reflexión (Api.IntentarInvocar) con el valor por nombre; el catálogo no da los valores del enumerado (aquí, los dos usados)
     public enum SurfaceDisplayStyleType { MajorContour, MinorContour }
-    public class DisplayStyle { public bool Visible { get; set; } }
     public class SurfaceStyle : StyleBase
     {
         public SurfaceContourStyle ContourStyle => new SurfaceContourStyle();
@@ -747,6 +763,8 @@ namespace Autodesk.Civil.DatabaseServices.Styles
         public ProfileViewStyleCollection ProfileViewStyles => new ProfileViewStyleCollection();
         public ProfileViewBandSetStyleCollection ProfileViewBandSetStyles => new ProfileViewBandSetStyleCollection();
         public SectionViewStyleCollection SectionViewStyles => new SectionViewStyleCollection();   // 1.13.0
+        public SurfaceStyleCollection ShapeStyles => new SurfaceStyleCollection();   // 1.24.0
+        public SurfaceStyleCollection LinkStyles => new SurfaceStyleCollection();    // 1.24.0
     }
 }
 

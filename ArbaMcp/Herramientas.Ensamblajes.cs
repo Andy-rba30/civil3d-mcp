@@ -155,7 +155,7 @@ namespace ArbaMcp
         private static ObjectId BuscarEnsamblajeONull(Transaction tr, string nombre)
         {
             foreach (ObjectId id in CivilApplication.ActiveDocument.AssemblyCollection)
-                if (tr.GetObject(id, OpenMode.ForRead) is Civ.Assembly asm && string.Equals(asm.Name, nombre, StringComparison.OrdinalIgnoreCase)) return id;
+                if (!id.IsNull && tr.GetObject(id, OpenMode.ForRead) is Civ.Assembly asm && string.Equals(asm.Name, nombre, StringComparison.OrdinalIgnoreCase)) return id;
             return ObjectId.Null;
         }
 
@@ -226,7 +226,7 @@ namespace ArbaMcp
             foreach (Civ.AssemblyGroup g in asm.Groups)
                 foreach (ObjectId idSub in g.GetSubassemblyIds())
                 {
-                    if (!(tr.GetObject(idSub, OpenMode.ForRead) is Civ.Subassembly sub)) continue;
+                    if (idSub.IsNull || !(tr.GetObject(idSub, OpenMode.ForRead) is Civ.Subassembly sub)) continue;
                     var (madre, punto) = EngancheDe(tr, asm, sub);
                     var vivos = ParamsVivos(sub);
                     l.Add(new Dictionary<string, object>
@@ -367,6 +367,7 @@ namespace ArbaMcp
 
             RegistrarCrearEnsamblaje();
             RegistrarCambiarParametros();
+            RegistrarEstiloCodigos();
         }
 
         // ------------------------------------------------------------------ crear_ensamblaje
@@ -739,6 +740,9 @@ namespace ArbaMcp
                     ["grupo"] = l["grupo"],
                     ["engancha_en"] = l["engancha_en"],
                     ["punto_enganche"] = l["punto_enganche"],
+                    // 1.24.0: los puntos de la pieza (índice, códigos, desplazamiento y cota respecto al ensamblaje), para
+                    // revisar la sección sin dibujarla y elegir 'punto' en las piezas siguientes
+                    ["puntos"] = PuntosRespectoAlEnsamblaje(tr, asm, nombre),
                     ["parametros_pedidos"] = pedidos,
                     ["por_defecto"] = porDefecto
                 });
@@ -757,6 +761,16 @@ namespace ArbaMcp
                 ["no_coincide"] = errores,
                 ["nota_por_defecto"] = "'por_defecto' son los parámetros que el usuario no dio, con el valor de la paleta de Civil 3D: muéstraselos y pregúntale si los cambia."
             };
+        }
+
+        private static List<object> PuntosRespectoAlEnsamblaje(Transaction tr, Civ.Assembly asm, string nombrePieza)
+        {
+            var ids = Seguro(() => CivilApplication.ActiveDocument.SubassemblyCollection.GetSubassemblyIdsByName(nombrePieza), null);
+            if (ids == null || ids.Count == 0 || !(tr.GetObject(ids[0], OpenMode.ForRead) is Civ.Subassembly sub)) return new List<object>();
+            return PuntosDe(sub).Select(p => (object)new Dictionary<string, object>
+            {
+                ["indice"] = p.Indice, ["codigos"] = p.Codigos, ["desplazamiento"] = N(p.Desplazamiento), ["cota"] = N(p.Cota)
+            }).ToList();
         }
 
         private static string TipoDe(object v) => v is double ? "double" : v is int || v is long ? "long" : v is bool ? "bool" : "string";
@@ -874,6 +888,160 @@ namespace ArbaMcp
             }
             var resp = Escritura.Resultado(ctx, antes, despues, esperado, accion);
             return ConExtras(resp, new Dictionary<string, object> { ["corredores_afectados"] = usos });
+        }
+    
+        // ------------------------------------------------------------------ crear_estilo_codigos (1.24.0)
+        /// <summary>
+        /// Estilo de conjunto de códigos con un color por código (pedido del dueño, 28/11/2026: que los ensamblajes se vean
+        /// con colores coherentes con lo que representan). Copia un estilo de códigos existente (StyleBase.CopyAsSibling) y,
+        /// por cada código pedido, copia su estilo de forma o de enlace, le pone el color en planta, modelo y sección
+        /// (GetDisplayStylePlan/Model/Section de cada componente) y lo asigna al código (CodeSetStyle.GetItemBy y
+        /// CodeSetStyleItem.CodeStyleId, o CodeSetStyle.Add si el código no estaba).
+        /// </summary>
+        private static void RegistrarEstiloCodigos()
+        {
+            Registrar(new Herramienta
+            {
+                Nombre = "crear_estilo_codigos",
+                Descripcion = "Crea un estilo de conjunto de códigos con un color por código, copiando uno existente ('base', por defecto 'All Codes'): por cada código de 'formas' copia su estilo de forma y le pone el color (borde y relleno) y por cada código de 'enlaces' copia su estilo de enlace con ese color. Úsalo después en crear_ensamblaje con 'estilo_codigos'. Colores en '#RRGGBB' o índice de color de AutoCAD (1 a 255). Si el estilo ya existe, error (pasa otro 'nombre'). Con simular=true dice qué códigos cambiarían sin tocar nada.",
+                Parametros =
+                {
+                    P("nombre", "string", "Nombre del estilo de códigos nuevo", true),
+                    P("base", "string", "Estilo de códigos que se copia (por defecto 'All Codes')"),
+                    P("formas", "json", "Código de forma → color, por ejemplo {\"Pave1\":\"#2b2b2b\",\"Base\":\"#c8a464\",\"SubBase\":\"#8c6a46\"}"),
+                    P("enlaces", "json", "Código de enlace → color, por ejemplo {\"Top\":\"#000000\"}"),
+                    P("simular", "boolean", "Con true informa sin escribir")
+                },
+                Ejecutar = a => Escritura.Ejecutar("crear_estilo_codigos", a, ctx => CrearEstiloCodigos(ctx, a))
+            });
+        }
+
+        private static Autodesk.AutoCAD.Colors.Color ColorDe(JsonElement v, string codigo)
+        {
+            string s = v.ValueKind == JsonValueKind.String ? v.GetString().Trim() : v.GetRawText();
+            if (s.StartsWith("#") && s.Length == 7 && int.TryParse(s.Substring(1), System.Globalization.NumberStyles.HexNumber, null, out int rgb))
+                return Autodesk.AutoCAD.Colors.Color.FromRgb((byte)(rgb >> 16), (byte)((rgb >> 8) & 255), (byte)(rgb & 255));
+            if (short.TryParse(s, out short aci) && aci >= 1 && aci <= 255)
+                return Autodesk.AutoCAD.Colors.Color.FromColorIndex(Autodesk.AutoCAD.Colors.ColorMethod.ByAci, aci);
+            throw new ArgumentException("El color del código '" + codigo + "' debe ser '#RRGGBB' o un índice de 1 a 255 (recibido: '" + s + "').");
+        }
+
+        private static Dictionary<string, Autodesk.AutoCAD.Colors.Color> Colores(JsonElement a, string n)
+        {
+            var r = new Dictionary<string, Autodesk.AutoCAD.Colors.Color>(StringComparer.Ordinal);
+            var j = JsonArg(a, n);
+            if (j.ValueKind == JsonValueKind.Undefined || j.ValueKind == JsonValueKind.Null) return r;
+            if (j.ValueKind != JsonValueKind.Object) throw new ArgumentException("'" + n + "' debe ser un objeto código → color.");
+            foreach (var kv in j.EnumerateObject()) r[kv.Name] = ColorDe(kv.Value, kv.Name);
+            return r;
+        }
+
+        /// <summary>Pone el color en todos los componentes de planta, modelo y sección de un estilo de forma o de enlace.</summary>
+        private static int PintarEstilo(DBObject estilo, Autodesk.AutoCAD.Colors.Color color)
+        {
+            int n = 0;
+            void Pintar(object ds) { if (ds is Civ.Styles.DisplayStyle d) { d.Color = color; d.Visible = true; n++; } }
+            if (estilo is Civ.Styles.ShapeStyle sh)
+            {
+                foreach (Civ.Styles.ShapeDisplayStyleType t in Enum.GetValues(typeof(Civ.Styles.ShapeDisplayStyleType)))
+                {
+                    try { Pintar(sh.GetDisplayStylePlan(t)); } catch { }
+                    try { Pintar(sh.GetDisplayStyleModel(t)); } catch { }
+                    try { Pintar(sh.GetDisplayStyleSection(t)); } catch { }
+                }
+            }
+            else if (estilo is Civ.Styles.LinkStyle ln)
+            {
+                try { Pintar(ln.GetDisplayStylePlan()); } catch { }
+                try { Pintar(ln.GetDisplayStyleModel()); } catch { }
+                try { Pintar(ln.GetDisplayStyleSection()); } catch { }
+            }
+            return n;
+        }
+
+        private static object CrearEstiloCodigos(Escritura.Contexto ctx, JsonElement a)
+        {
+            string nombre = Requerido(a, "nombre").Trim();
+            string nombreBase = string.IsNullOrWhiteSpace(Str(a, "base")) ? "All Codes" : Str(a, "base").Trim();
+            var formas = Colores(a, "formas");
+            var enlaces = Colores(a, "enlaces");
+            if (formas.Count + enlaces.Count == 0) throw new ArgumentException("Pasa al menos un código en 'formas' o 'enlaces'.");
+            var doc = ctx.Doc;
+            var antes = new Dictionary<string, object> { ["nombre"] = nombre, ["existe"] = false };
+            var esperado = new Dictionary<string, object> { ["existe"] = true, ["codigos_con_color"] = formas.Count + enlaces.Count };
+            string accion = "Crear el estilo de códigos '" + nombre + "' copiando '" + nombreBase + "', con color en " + (formas.Count + enlaces.Count) + " código(s)";
+            var detalle = new List<object>();
+            // El estilo de códigos muestra los elementos de un tipo a la vez (SubentityStyleType: puntos, enlaces o
+            // formas); CodeSetStyleItemType solo distingue Normal/Default/NoCode (validado el 28/11/2026)
+            object TipoSub(string parte)
+            {
+                var t = typeof(Civ.Styles.CodeSetStyle).GetProperty("SubentityStyleType").PropertyType;
+                var n = Enum.GetNames(t).FirstOrDefault(x => x.IndexOf(parte, StringComparison.OrdinalIgnoreCase) >= 0)
+                    ?? throw new InvalidOperationException("SubassemblySubentityStyleType no tiene un valor con '" + parte + "'. Valores: " + string.Join(", ", Enum.GetNames(t)));
+                return Enum.Parse(t, n);
+            }
+            var tipoForma = TipoSub("Shape");
+            var tipoEnlace = TipoSub("Link");
+            Civ.Styles.CodeSetStyleItem Item(Civ.Styles.CodeSetStyle cs, object tipo, string codigo)
+            {
+                Api.Asignar(cs, tipo, "SubentityStyleType");
+                foreach (var it in Api.Lista(cs).OfType<Civ.Styles.CodeSetStyleItem>())
+                    if (string.Equals(it.Code, codigo, StringComparison.Ordinal)) return it;
+                return null;
+            }
+            using (ctx.Simular ? BloquearParaLeer(doc) : doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var idBase = EstiloPorNombre(tr, "CodeSetStyles", nombreBase, "base");
+                bool existe;
+                try { EstiloPorNombre(tr, "CodeSetStyles", nombre, "nombre"); existe = true; } catch (ArgumentException) { existe = false; }
+                if (existe) throw new ArgumentException("Ya existe el estilo de códigos '" + nombre + "'. Usa otro 'nombre'.");
+                if (ctx.Simular)
+                {
+                    tr.Commit();
+                    var sim = Escritura.Simulacion(ctx, antes, esperado, accion);
+                    return ConExtras(sim, new Dictionary<string, object> { ["formas"] = formas.Keys.ToList(), ["enlaces"] = enlaces.Keys.ToList() });
+                }
+                ctx.EsperarCopia();
+                var baseSet = (Civ.Styles.StyleBase)tr.GetObject(idBase, OpenMode.ForWrite);
+                ObjectId idNuevo = baseSet.CopyAsSibling(nombre);
+                var nuevo = (Civ.Styles.CodeSetStyle)tr.GetObject(idNuevo, OpenMode.ForWrite);
+                var raiz = CivilApplication.ActiveDocument.Styles;
+                void Aplicar(Dictionary<string, Autodesk.AutoCAD.Colors.Color> cods, object tipo, List<ObjectId> coleccion)
+                {
+                    foreach (var kv in cods)
+                    {
+                        Civ.Styles.CodeSetStyleItem item = Item(nuevo, tipo, kv.Key);
+                        ObjectId idEstiloBase = item != null && !item.CodeStyleId.IsNull ? item.CodeStyleId : coleccion.FirstOrDefault();
+                        if (idEstiloBase.IsNull) throw new InvalidOperationException("El dibujo no tiene ningún estilo de " + tipo + " que copiar para el código '" + kv.Key + "'.");
+                        string nombreEstilo = nombre + " - " + kv.Key;
+                        var eb = (Civ.Styles.StyleBase)tr.GetObject(idEstiloBase, OpenMode.ForWrite);
+                        ObjectId idEstilo = eb.CopyAsSibling(nombreEstilo);
+                        var est = tr.GetObject(idEstilo, OpenMode.ForWrite);
+                        int pintados = PintarEstilo(est, kv.Value);
+                        if (item != null) item.CodeStyleId = idEstilo; else nuevo.Add(kv.Key, idEstilo);
+                        detalle.Add(new Dictionary<string, object> { ["codigo"] = kv.Key, ["tipo"] = tipo.ToString(), ["estilo"] = nombreEstilo, ["copiado_de"] = NombreDeEstilo(tr, idEstiloBase), ["componentes_pintados"] = pintados, ["estaba_en_la_base"] = item != null });
+                    }
+                }
+                Aplicar(formas, tipoForma, Api.Lista(raiz.ShapeStyles).OfType<ObjectId>().ToList());
+                Aplicar(enlaces, tipoEnlace, Api.Lista(raiz.LinkStyles).OfType<ObjectId>().ToList());
+                tr.Commit();
+            }
+            int leidos = 0;
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var id = EstiloPorNombre(tr, "CodeSetStyles", nombre, "nombre");
+                var cs = (Civ.Styles.CodeSetStyle)tr.GetObject(id, OpenMode.ForWrite);   // cambiar SubentityStyleType para leer cada tipo
+                foreach (var (cods, tipo) in new[] { (formas.Keys, tipoForma), (enlaces.Keys, tipoEnlace) })
+                    foreach (var c in cods)
+                    {
+                        try { var it = Item(cs, tipo, c); if (it != null && NombreDeEstilo(tr, it.CodeStyleId) == nombre + " - " + c) leidos++; } catch { }
+                    }
+                tr.Commit();
+            }
+            var despues = new Dictionary<string, object> { ["nombre"] = nombre, ["existe"] = true, ["codigos_con_color"] = leidos };
+            return Escritura.Resultado(ctx, antes, despues, esperado, accion, new { codigos = detalle });
         }
     }
 }

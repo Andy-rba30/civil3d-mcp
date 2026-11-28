@@ -991,7 +991,7 @@ namespace ArbaMcp
 
                         foreach (ObjectId id in CivilApplication.ActiveDocument.AssemblyCollection)
                         {
-                            if (!(tr.GetObject(id, OpenMode.ForRead) is Civ.Assembly asm)) continue;
+                            if (id.IsNull || !(tr.GetObject(id, OpenMode.ForRead) is Civ.Assembly asm)) continue;   // 1.24.0: ids nulos en dibujos reales (eNullObjectId)
                             var grupos = new List<object>();
                             foreach (Civ.AssemblyGroup g in asm.Groups)
                             {
@@ -999,7 +999,7 @@ namespace ArbaMcp
                                 var lados = new List<string>();
                                 foreach (ObjectId idSub in g.GetSubassemblyIds())
                                 {
-                                    if (!(tr.GetObject(idSub, OpenMode.ForRead) is Civ.Subassembly sub)) continue;
+                                    if (idSub.IsNull || !(tr.GetObject(idSub, OpenMode.ForRead) is Civ.Subassembly sub)) continue;   // 1.24.0
                                     string lado = Lado(sub.Side);
                                     lados.Add(lado);
                                     var (madre, punto) = EngancheDe(tr, asm, sub, out var posicionMadre);   // 1.23.0
