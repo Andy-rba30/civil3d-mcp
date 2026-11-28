@@ -218,19 +218,20 @@ def _herramientas_del_plugin() -> list:
 
 def test_recuento_de_herramientas_1_24_0(servidor, puente):
     """1.23.0: 63 herramientas del plugin (60 de la 1.22.0 + listar_paleta_subensamblajes, crear_ensamblaje y
-    cambiar_parametros_subensamblaje y leer_pkt de la 1.23.0 + generar_pkt y crear_estilo_codigos de la 1.24.0: 66)
-    y 71 en total con las 5 del puente (comprobar_pkt desde 1.24.0) con las 4 del puente, publicadas por GET /tools del servidor falso."""
+    cambiar_parametros_subensamblaje y leer_pkt de la 1.23.0 + generar_pkt, crear_estilo_codigos, cambiar_colores_estilo_codigos y asignar_estilo_ensamblaje de la 1.24.0: 68)
+    y 73 en total con las 5 del puente (comprobar_pkt desde 1.24.0) con las 4 del puente, publicadas por GET /tools del servidor falso."""
     nombres = _herramientas_del_plugin()
-    assert len(nombres) == len(set(nombres)) == 66
+    assert len(nombres) == len(set(nombres)) == 68
     assert {"listar_peralte", "aplicar_peralte", "crear_bordes_calzada", "listar_bordes_calzada",
             "seccion_corredor", "listar_paleta_subensamblajes", "crear_ensamblaje",
-            "cambiar_parametros_subensamblaje", "leer_pkt", "generar_pkt", "crear_estilo_codigos"} <= set(nombres)
+            "cambiar_parametros_subensamblaje", "leer_pkt", "generar_pkt", "crear_estilo_codigos", "cambiar_colores_estilo_codigos",
+            "asignar_estilo_ensamblaje"} <= set(nombres)
     for nombre in nombres:
         servidor.herramienta(nombre)
     r = ejecutar(puente.sincronizar_herramientas())
-    assert r["estado"] == "ok" and len(r["añadidas"]) == 66
+    assert r["estado"] == "ok" and len(r["añadidas"]) == 68
     expuestas = {h.name for h in ejecutar(puente.mcp.list_tools())}
-    assert len(expuestas) == 71 and puente.HERRAMIENTAS_LOCALES <= expuestas
+    assert len(expuestas) == 73 and puente.HERRAMIENTAS_LOCALES <= expuestas
 
 
 # ---------------------------------------------------------------------------------------------- id_log (1.6.0)

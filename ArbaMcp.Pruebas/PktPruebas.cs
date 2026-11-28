@@ -143,7 +143,8 @@ namespace ArbaMcp.Pruebas
                 Assert.Equal(301, piezas[0].Parametros[3].PorDefecto);
                 using (var zip = System.IO.Compression.ZipFile.OpenRead(ruta))
                 {
-                    Assert.Equal(new[] { "[Content_Types].xml", guid + ".atc", guid + ".cdmd", guid + ".cfg", guid + ".emd", guid + ".pvd", guid + ".xaml" },
+                    // Ordenadas las dos: el guid es al azar y puede quedar antes o después de '[' (prueba frágil, 28/11/2026)
+                    Assert.Equal(new[] { "[Content_Types].xml", guid + ".atc", guid + ".cdmd", guid + ".cfg", guid + ".emd", guid + ".pvd", guid + ".xaml" }.OrderBy(x => x, StringComparer.Ordinal),
                         zip.Entries.Select(e => e.FullName).OrderBy(x => x, StringComparer.Ordinal));
                     foreach (var e in zip.Entries)
                         using (var s = e.Open()) XDocument.Load(s);   // todos son XML válido

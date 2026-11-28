@@ -914,6 +914,74 @@ namespace ArbaMcp
                 },
                 Ejecutar = a => Escritura.Ejecutar("crear_estilo_codigos", a, ctx => CrearEstiloCodigos(ctx, a))
             });
+
+            Registrar(new Herramienta
+            {
+                Nombre = "cambiar_colores_estilo_codigos",
+                Descripcion = "Cambia el color de códigos de un estilo de códigos que ya existe (por ejemplo el de crear_estilo_codigos). Si el código ya tiene su estilo propio '<estilo> - <código>', lo vuelve a pintar; si no, copia el que tenga y se lo asigna con el color. El cambio se ve en todos los ensamblajes y corredores que usan ese estilo. Colores en '#RRGGBB' o índice de AutoCAD (1 a 255). Con simular=true dice qué códigos cambiarían.",
+                Parametros =
+                {
+                    P("estilo_codigos", "string", "Nombre del estilo de códigos que se modifica", true),
+                    P("formas", "json", "Código de forma → color, por ejemplo {\"Base\":\"#d2aa5a\"}"),
+                    P("enlaces", "json", "Código de enlace → color"),
+                    P("simular", "boolean", "Con true informa sin escribir")
+                },
+                Ejecutar = a => Escritura.Ejecutar("cambiar_colores_estilo_codigos", a, ctx => CrearEstiloCodigos(ctx, a, modificar: true))
+            });
+
+            Registrar(new Herramienta
+            {
+                Nombre = "asignar_estilo_ensamblaje",
+                Descripcion = "Pone un estilo de códigos (colores de las piezas) a un ensamblaje que ya existe y a todas sus piezas (Assembly.CodeSetStyleId y Subassembly.CodeSetStyleName). Relee y comprueba el estilo. No cambia la geometría ni los corredores (el corredor tiene su propio estilo de códigos). Con simular=true dice el estilo actual y el previsto.",
+                Parametros =
+                {
+                    P("ensamblaje", "string", "Nombre del ensamblaje (ver listar_ensamblajes)", true),
+                    P("estilo_codigos", "string", "Nombre del estilo de códigos", true),
+                    P("simular", "boolean", "Con true informa sin escribir")
+                },
+                Ejecutar = a => Escritura.Ejecutar("asignar_estilo_ensamblaje", a, ctx => AsignarEstiloEnsamblaje(ctx, a))
+            });
+        }
+
+        private static object AsignarEstiloEnsamblaje(Escritura.Contexto ctx, JsonElement a)
+        {
+            string nombreAsm = Requerido(a, "ensamblaje").Trim(), nombreEst = Requerido(a, "estilo_codigos").Trim();
+            string accion = "Poner el estilo de códigos '" + nombreEst + "' al ensamblaje '" + nombreAsm + "' y a sus piezas";
+            var doc = ctx.Doc;
+            Dictionary<string, object> antes;
+            List<ObjectId> Piezas(Civ.Assembly asm) => asm.Groups.Cast<Civ.AssemblyGroup>().SelectMany(g => g.GetSubassemblyIds().Cast<ObjectId>()).Where(x => !x.IsNull).ToList();
+            using (ctx.Simular ? BloquearParaLeer(doc) : doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var idAsm = BuscarEnsamblaje(tr, nombreAsm);
+                var idEst = EstiloPorNombre(tr, "CodeSetStyles", nombreEst, "estilo_codigos");
+                var asm = (Civ.Assembly)tr.GetObject(idAsm, ctx.Simular ? OpenMode.ForRead : OpenMode.ForWrite);
+                antes = new Dictionary<string, object> { ["ensamblaje"] = asm.Name, ["estilo_codigos"] = Seguro(() => Api.Leer<string>(asm, null, "CodeSetStyleName")) };
+                if (ctx.Simular)
+                {
+                    tr.Commit();
+                    return Escritura.Simulacion(ctx, antes, new Dictionary<string, object> { ["estilo_codigos"] = nombreEst }, accion);
+                }
+                ctx.EsperarCopia();
+                PonerEstiloCodigos(tr, asm, Piezas(asm), idEst, ctx.Avisos);
+                tr.Commit();
+            }
+            Dictionary<string, object> despues;
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var asm = (Civ.Assembly)tr.GetObject(BuscarEnsamblaje(tr, nombreAsm), OpenMode.ForRead);
+                var subs = Piezas(asm).Select(x => tr.GetObject(x, OpenMode.ForRead)).OfType<Civ.Subassembly>().ToList();
+                despues = new Dictionary<string, object>
+                {
+                    ["ensamblaje"] = asm.Name,
+                    ["estilo_codigos"] = Seguro(() => Api.Leer<string>(asm, null, "CodeSetStyleName")),
+                    ["piezas_con_otro_estilo"] = subs.Count(s => !string.Equals(Seguro(() => Api.Leer<string>(s, null, "CodeSetStyleName")), nombreEst, StringComparison.OrdinalIgnoreCase))
+                };
+                tr.Commit();
+            }
+            antes["piezas_con_otro_estilo"] = null;
+            return Escritura.Resultado(ctx, antes, despues, new Dictionary<string, object> { ["estilo_codigos"] = nombreEst, ["piezas_con_otro_estilo"] = 0 }, accion);
         }
 
         private static Autodesk.AutoCAD.Colors.Color ColorDe(JsonElement v, string codigo)
@@ -959,17 +1027,25 @@ namespace ArbaMcp
             return n;
         }
 
-        private static object CrearEstiloCodigos(Escritura.Contexto ctx, JsonElement a)
+        /// <summary>
+        /// crear_estilo_codigos (modificar=false: copia 'base' con otro nombre) y cambiar_colores_estilo_codigos
+        /// (modificar=true: el estilo ya existe). Si un código ya tiene su estilo propio '&lt;estilo&gt; - &lt;código&gt;', se vuelve
+        /// a pintar; si no, se copia el que tenga y se le asigna.
+        /// </summary>
+        private static object CrearEstiloCodigos(Escritura.Contexto ctx, JsonElement a, bool modificar = false)
         {
-            string nombre = Requerido(a, "nombre").Trim();
+            string nombre = Requerido(a, modificar ? "estilo_codigos" : "nombre").Trim();
             string nombreBase = string.IsNullOrWhiteSpace(Str(a, "base")) ? "All Codes" : Str(a, "base").Trim();
             var formas = Colores(a, "formas");
             var enlaces = Colores(a, "enlaces");
             if (formas.Count + enlaces.Count == 0) throw new ArgumentException("Pasa al menos un código en 'formas' o 'enlaces'.");
             var doc = ctx.Doc;
-            var antes = new Dictionary<string, object> { ["nombre"] = nombre, ["existe"] = false };
+            var antes = new Dictionary<string, object> { ["nombre"] = nombre, ["existe"] = modificar };
             var esperado = new Dictionary<string, object> { ["existe"] = true, ["codigos_con_color"] = formas.Count + enlaces.Count };
-            string accion = "Crear el estilo de códigos '" + nombre + "' copiando '" + nombreBase + "', con color en " + (formas.Count + enlaces.Count) + " código(s)";
+            if (modificar) esperado.Remove("existe");
+            string accion = modificar
+                ? "Cambiar el color de " + (formas.Count + enlaces.Count) + " código(s) del estilo de códigos '" + nombre + "'"
+                : "Crear el estilo de códigos '" + nombre + "' copiando '" + nombreBase + "', con color en " + (formas.Count + enlaces.Count) + " código(s)";
             var detalle = new List<object>();
             // El estilo de códigos muestra los elementos de un tipo a la vez (SubentityStyleType: puntos, enlaces o
             // formas); CodeSetStyleItemType solo distingue Normal/Default/NoCode (validado el 28/11/2026)
@@ -992,10 +1068,10 @@ namespace ArbaMcp
             using (ctx.Simular ? BloquearParaLeer(doc) : doc.LockDocument())
             using (var tr = doc.Database.TransactionManager.StartTransaction())
             {
-                var idBase = EstiloPorNombre(tr, "CodeSetStyles", nombreBase, "base");
-                bool existe;
-                try { EstiloPorNombre(tr, "CodeSetStyles", nombre, "nombre"); existe = true; } catch (ArgumentException) { existe = false; }
-                if (existe) throw new ArgumentException("Ya existe el estilo de códigos '" + nombre + "'. Usa otro 'nombre'.");
+                ObjectId idExistente = ObjectId.Null;
+                try { idExistente = EstiloPorNombre(tr, "CodeSetStyles", nombre, "estilo_codigos"); } catch (ArgumentException) { if (modificar) throw; }
+                if (!modificar && !idExistente.IsNull) throw new ArgumentException("Ya existe el estilo de códigos '" + nombre + "'. Usa otro 'nombre' o cambia sus colores con cambiar_colores_estilo_codigos.");
+                var idBase = modificar ? idExistente : EstiloPorNombre(tr, "CodeSetStyles", nombreBase, "base");
                 if (ctx.Simular)
                 {
                     tr.Commit();
@@ -1004,7 +1080,7 @@ namespace ArbaMcp
                 }
                 ctx.EsperarCopia();
                 var baseSet = (Civ.Styles.StyleBase)tr.GetObject(idBase, OpenMode.ForWrite);
-                ObjectId idNuevo = baseSet.CopyAsSibling(nombre);
+                ObjectId idNuevo = modificar ? idBase : baseSet.CopyAsSibling(nombre);
                 var nuevo = (Civ.Styles.CodeSetStyle)tr.GetObject(idNuevo, OpenMode.ForWrite);
                 var raiz = CivilApplication.ActiveDocument.Styles;
                 void Aplicar(Dictionary<string, Autodesk.AutoCAD.Colors.Color> cods, object tipo, List<ObjectId> coleccion)
@@ -1015,12 +1091,18 @@ namespace ArbaMcp
                         ObjectId idEstiloBase = item != null && !item.CodeStyleId.IsNull ? item.CodeStyleId : coleccion.FirstOrDefault();
                         if (idEstiloBase.IsNull) throw new InvalidOperationException("El dibujo no tiene ningún estilo de " + tipo + " que copiar para el código '" + kv.Key + "'.");
                         string nombreEstilo = nombre + " - " + kv.Key;
-                        var eb = (Civ.Styles.StyleBase)tr.GetObject(idEstiloBase, OpenMode.ForWrite);
-                        ObjectId idEstilo = eb.CopyAsSibling(nombreEstilo);
+                        bool propio = string.Equals(NombreDeEstilo(tr, idEstiloBase), nombreEstilo, StringComparison.Ordinal);
+                        ObjectId idEstilo = idEstiloBase;
+                        if (!propio)
+                        {
+                            // Si ya hay un estilo con ese nombre (de una vez anterior), se reutiliza en vez de copiar
+                            idEstilo = coleccion.FirstOrDefault(x => string.Equals(NombreDeEstilo(tr, x), nombreEstilo, StringComparison.Ordinal));
+                            if (idEstilo.IsNull) idEstilo = ((Civ.Styles.StyleBase)tr.GetObject(idEstiloBase, OpenMode.ForWrite)).CopyAsSibling(nombreEstilo);
+                        }
                         var est = tr.GetObject(idEstilo, OpenMode.ForWrite);
                         int pintados = PintarEstilo(est, kv.Value);
-                        if (item != null) item.CodeStyleId = idEstilo; else nuevo.Add(kv.Key, idEstilo);
-                        detalle.Add(new Dictionary<string, object> { ["codigo"] = kv.Key, ["tipo"] = tipo.ToString(), ["estilo"] = nombreEstilo, ["copiado_de"] = NombreDeEstilo(tr, idEstiloBase), ["componentes_pintados"] = pintados, ["estaba_en_la_base"] = item != null });
+                        if (item != null) { if (item.CodeStyleId != idEstilo) item.CodeStyleId = idEstilo; } else nuevo.Add(kv.Key, idEstilo);
+                        detalle.Add(new Dictionary<string, object> { ["codigo"] = kv.Key, ["tipo"] = tipo.ToString(), ["estilo"] = nombreEstilo, ["copiado_de"] = propio ? null : NombreDeEstilo(tr, idEstiloBase), ["vuelto_a_pintar"] = propio, ["componentes_pintados"] = pintados, ["estaba_en_el_estilo"] = item != null });
                     }
                 }
                 Aplicar(formas, tipoForma, Api.Lista(raiz.ShapeStyles).OfType<ObjectId>().ToList());
@@ -1041,6 +1123,7 @@ namespace ArbaMcp
                 tr.Commit();
             }
             var despues = new Dictionary<string, object> { ["nombre"] = nombre, ["existe"] = true, ["codigos_con_color"] = leidos };
+            if (modificar) { despues.Remove("existe"); antes["codigos_con_color"] = null; }
             return Escritura.Resultado(ctx, antes, despues, esperado, accion, new { codigos = detalle });
         }
     }
