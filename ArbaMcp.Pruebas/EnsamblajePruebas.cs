@@ -180,6 +180,58 @@ namespace ArbaMcp.Pruebas
             Assert.Contains(fragmento, ex.Message);
         }
 
+        // ---------------------------------------------------------------- PKT (1.23.0)
+        private static string CrearPkt(string atc)
+        {
+            string ruta = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "prueba_" + Guid.NewGuid().ToString("N") + ".pkt");
+            using (var zip = System.IO.Compression.ZipFile.Open(ruta, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                if (atc != null)
+                    using (var w = new System.IO.StreamWriter(zip.CreateEntry("abc.atc").Open())) w.Write(atc);
+                using (var w = new System.IO.StreamWriter(zip.CreateEntry("abc.xaml").Open())) w.Write("<Activity/>");
+            }
+            return ruta;
+        }
+
+        [Fact]
+        public void LeeLasPiezasDeUnPkt()
+        {
+            string ruta = CrearPkt(AtcEjemplo);
+            try
+            {
+                var p = PaquetePkt.Leer(ruta);
+                Assert.Equal(2, p.Count);
+                Assert.Equal("Ejemplo.CarrilPrueba", p[0].Clase);
+                Assert.Equal("PKT", p[0].Categoria);
+                Assert.Equal(System.IO.Path.GetFullPath(ruta), p[0].Archivo);
+                Assert.Equal(3.5, p[0].Parametros.Single(x => x.Clave == "Width").PorDefecto);
+            }
+            finally { System.IO.File.Delete(ruta); }
+        }
+
+        [Fact]
+        public void ErroresDeUnPkt()
+        {
+            Assert.Contains("No existe el archivo", Assert.Throws<ArgumentException>(() => PaquetePkt.Leer(@"C:\no\existe.pkt")).Message);
+            string sinAtc = CrearPkt(null);
+            string noZip = System.IO.Path.GetTempFileName();
+            try
+            {
+                Assert.Contains("no tiene catálogo", Assert.Throws<ArgumentException>(() => PaquetePkt.Leer(sinAtc)).Message);
+                System.IO.File.WriteAllText(noZip, "hola");
+                Assert.Contains("no es un PKT válido", Assert.Throws<ArgumentException>(() => PaquetePkt.Leer(noZip)).Message);
+            }
+            finally { System.IO.File.Delete(sinAtc); System.IO.File.Delete(noZip); }
+        }
+
+        [Fact]
+        public void PiezaConPktSinClase()
+        {
+            var piezas = Ensamblaje.LeerPiezas(J(@"[{""id"":""cuneta_d"",""pkt"":""C:\\x\\cuneta.pkt"",""lado"":""derecha""}]"));
+            Assert.Equal(@"C:\x\cuneta.pkt", piezas[0].Pkt);
+            Assert.Null(piezas[0].Clase);
+        }
+
         [Fact]
         public void LimiteDePiezas()
         {

@@ -179,10 +179,29 @@ namespace ArbaMcp
         /// al ensamblaje (Assembly.Location) y luego al origen de la madre. Sin coincidencia, punto null.
         /// </summary>
         private static (string madre, Dictionary<string, object> punto) EngancheDe(Transaction tr, Civ.Assembly asm, Civ.Subassembly sub)
+            => EngancheDe(tr, asm, sub, out _);
+
+        /// <summary>Igual, y 'posicionMadre' = grupo y orden (desde 0) de la madre en su grupo: varias piezas pueden llamarse igual.</summary>
+        private static (string madre, Dictionary<string, object> punto) EngancheDe(Transaction tr, Civ.Assembly asm, Civ.Subassembly sub, out Dictionary<string, object> posicionMadre)
         {
+            posicionMadre = null;
             ObjectId idPadre = Seguro(() => sub.SubassemblyHookTo, ObjectId.Null);
             if (idPadre.IsNull) return (Ensamblaje.Eje, null);
             string madre = NombreDe(tr, idPadre);
+            try
+            {
+                foreach (Civ.AssemblyGroup g in asm.Groups)
+                {
+                    int i = 0;
+                    foreach (ObjectId id in g.GetSubassemblyIds())
+                    {
+                        if (id == idPadre) { posicionMadre = new Dictionary<string, object> { ["grupo"] = g.Name, ["orden"] = i }; break; }
+                        i++;
+                    }
+                    if (posicionMadre != null) break;
+                }
+            }
+            catch { }
             try
             {
                 if (!(tr.GetObject(idPadre, OpenMode.ForRead) is Civ.Subassembly padre)) return (madre, null);
@@ -300,6 +319,52 @@ namespace ArbaMcp
                 }
             });
 
+            Registrar(new Herramienta
+            {
+                Nombre = "leer_pkt",
+                Contexto = ContextoEjecucion.Aplicacion,
+                Descripcion = "Lee un subensamblaje de Subassembly Composer (.pkt) sin insertarlo: su clase y sus parámetros (clave, tipo, valor por defecto y opciones de lista), del catálogo .atc que trae el paquete. Sirve para usarlo en crear_ensamblaje con 'pkt'. Solo lee el archivo: no toca el dibujo.",
+                Parametros = { P("ruta", "string", "Ruta completa del archivo .pkt", true) },
+                Ejecutar = a =>
+                {
+                    var piezas = PaquetePkt.Leer(Requerido(a, "ruta").Trim());
+                    return new { ruta = piezas[0].Archivo, piezas = piezas.Select(p => p.ComoDiccionario(true)).ToList() };
+                }
+            });
+
+            Registrar(new Herramienta
+            {
+                Nombre = "generar_pkt",
+                Contexto = ContextoEjecucion.Aplicacion,
+                Descripcion = "Genera un subensamblaje de Subassembly Composer (.pkt) a partir de una descripción JSON: parámetros (double, pendiente, lista, entero, bool, texto) y pasos del flujo (variable, punto, punto_aux, enlace, forma, interseccion, curva, si, segun, error). Antes de escribir comprueba la estructura: nombres únicos, que cada paso use puntos y enlaces definidos antes en su camino del flujo, que las formas cierren y que las expresiones solo usen parámetros, variables, puntos y palabras de Composer; si algo falla, error con la lista y no escribe nada. Después, comprueba la geometría con comprobar_pkt (motor de Composer) y úsalo en crear_ensamblaje con 'pkt'. Solo escribe el archivo: no toca el dibujo.",
+                Parametros =
+                {
+                    P("definicion", "json", "Descripción de la pieza: {\"nombre\":\"CunetaX\",\"descripcion\":\"...\",\"parametros\":[{\"nombre\":\"Ancho\",\"tipo\":\"double\",\"por_defecto\":0.95}],\"pasos\":[{\"punto\":\"P1\",\"codigos\":[\"EPS\"]},{\"punto\":\"P2\",\"desde\":\"P1\",\"dx\":\"Ancho\",\"dy\":\"-0.3\"},{\"enlace\":\"L1\",\"de\":\"P1\",\"a\":\"P2\",\"codigos\":[\"Top\"]}]}. Puntos: dx/dy desde 'desde'; o 'angulo' (grados), 'distancia' y 'referencia_angulo'; o 'hacia' y 'fraccion'. 'interseccion': punto1, pendiente1, punto2, pendiente2. 'curva': de, medio, a, segmentos. 'si': condición con 'entonces' y 'si_no'. 'segun': parámetro de lista con 'casos'. Expresiones en VB de Composer (IF(Side=Left, a, b), SE.LeftSO...)", true),
+                    P("ruta", "string", "Ruta completa del .pkt que se escribe", true),
+                    P("sobrescribir", "boolean", "Con true reemplaza un .pkt que ya existe (por defecto false: error si existe)")
+                },
+                Ejecutar = a =>
+                {
+                    string ruta = Requerido(a, "ruta").Trim();
+                    if (!ruta.EndsWith(".pkt", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("'ruta' debe terminar en .pkt.");
+                    if (File.Exists(ruta) && !Bool(a, "sobrescribir", false)) throw new ArgumentException("Ya existe '" + ruta + "'. Pasa sobrescribir=true para reemplazarlo u otra 'ruta'.");
+                    if (!Tiene(a, "definicion")) throw new ArgumentException("Falta el parámetro obligatorio 'definicion'.");
+                    var def = PktModelo.Leer(a.GetProperty("definicion"));
+                    var errores = PktValidacion.Comprobar(def);
+                    if (errores.Count > 0) throw new ArgumentException("La definición tiene " + errores.Count + " problema(s); no se escribió nada: " + string.Join(" | ", errores));
+                    string guid = PktEscritura.Escribir(def, ruta);
+                    var piezas = PaquetePkt.Leer(ruta);
+                    return new
+                    {
+                        ruta = piezas[0].Archivo,
+                        clase = piezas[0].Clase,
+                        guid,
+                        parametros = piezas[0].Parametros.Select(p => p.ComoDiccionario()).ToList(),
+                        siguiente = "comprobar_pkt con esta ruta (geometría con el motor de Composer) y, si está bien, crear_ensamblaje con 'pkt'."
+                    };
+                }
+            });
+
             RegistrarCrearEnsamblaje();
             RegistrarCambiarParametros();
         }
@@ -315,7 +380,7 @@ namespace ArbaMcp
                 Parametros =
                 {
                     P("nombre", "string", "Nombre del ensamblaje nuevo (no debe existir; ver listar_ensamblajes)", true),
-                    P("piezas", "json", "Lista ordenada de piezas: [{\"id\":\"carril_d\",\"clase\":\"Subassembly.BasicLane\",\"lado\":\"derecha\",\"engancha_en\":\"eje\",\"parametros\":{\"Width\":3.6}}, ...]. 'id': nombre corto único. 'clase': de listar_paleta_subensamblajes. 'lado': izquierda o derecha. 'engancha_en': \"eje\" o el id de una pieza anterior (por defecto la anterior del mismo lado, o el eje si es la primera). 'punto' (opcional): índice o código del punto de la pieza madre (por defecto el más exterior y, a igualdad, el más alto; para copiar un ensamblaje, el 'punto_enganche' que da listar_ensamblajes). 'grupo' (opcional, solo en la pieza que engancha en el eje): nombre del grupo que empieza, como \"Derecha\".'parametros': por clave interna o nombre visible; las listas aceptan la opción por nombre o por valor", true),
+                    P("piezas", "json", "Lista ordenada de piezas: [{\"id\":\"carril_d\",\"clase\":\"Subassembly.BasicLane\",\"lado\":\"derecha\",\"engancha_en\":\"eje\",\"parametros\":{\"Width\":3.6}}, ...]. 'id': nombre corto único. 'clase': de listar_paleta_subensamblajes; o 'pkt': ruta completa de un .pkt de Subassembly Composer (ver leer_pkt), con 'clase' solo si el PKT trae varias piezas. 'lado': izquierda o derecha. 'engancha_en': \"eje\" o el id de una pieza anterior (por defecto la anterior del mismo lado, o el eje si es la primera). 'punto' (opcional): índice o código del punto de la pieza madre (por defecto el más exterior y, a igualdad, el más alto; para copiar un ensamblaje, el 'punto_enganche' que da listar_ensamblajes). 'grupo' (opcional, solo en la pieza que engancha en el eje): nombre del grupo que empieza, como \"Derecha\".'parametros': por clave interna o nombre visible; las listas aceptan la opción por nombre o por valor", true),
                     P("punto_insercion", "json", "Punto [x, y] donde se dibuja el ensamblaje; por defecto, a la derecha de lo dibujado"),
                     P("tipo", "string", "Tipo de ensamblaje (AssemblyType): UndividedCrownedRoad (por defecto), DividedCrownedRoad u Other"),
                     P("estilo", "string", "Estilo del ensamblaje; por defecto el del comando Crear ensamblaje del dibujo"),
@@ -350,7 +415,18 @@ namespace ArbaMcp
             plan.Piezas = Ensamblaje.LeerPiezas(a.GetProperty("piezas"));
             var paleta = Paleta(out var avisosPaleta);
             ctx.Avisos.AddRange(avisosPaleta);
-            plan.DePaleta = plan.Piezas.Select(p => PaletaSubensamblajes.Resolver(paleta, p.Clase)).ToList();
+            // Pieza de la paleta (clase) o de un PKT de Subassembly Composer (pkt; si el PKT trae varias, 'clase' elige)
+            plan.DePaleta = plan.Piezas.Select(p =>
+            {
+                if (p.Pkt == null) return PaletaSubensamblajes.Resolver(paleta, p.Clase);
+                var dePkt = PaquetePkt.Leer(p.Pkt);
+                if (p.Clase == null)
+                {
+                    if (dePkt.Count > 1) throw new ArgumentException("El PKT '" + p.Pkt + "' trae " + dePkt.Count + " piezas (" + string.Join(", ", dePkt.Select(x => x.Clase)) + "): indica cuál con 'clase' en la pieza '" + p.Id + "'.");
+                    return dePkt[0];
+                }
+                return PaletaSubensamblajes.Resolver(dePkt, p.Clase);
+            }).ToList();
             for (int i = 0; i < plan.Piezas.Count; i++) plan.Piezas[i].Clase = plan.DePaleta[i].Clase;
             plan.EstiloPedido = string.IsNullOrWhiteSpace(Str(a, "estilo")) ? null : Str(a, "estilo").Trim();
             plan.EstiloCodigosPedido = string.IsNullOrWhiteSpace(Str(a, "estilo_codigos")) ? null : Str(a, "estilo_codigos").Trim();
@@ -377,7 +453,7 @@ namespace ArbaMcp
                 throw new ArgumentException("El parámetro 'punto_insercion' debe ser [x, y].");
 
             string accion = "Crear el ensamblaje '" + plan.Nombre + "' con " + plan.Piezas.Count + " pieza" + (plan.Piezas.Count == 1 ? "" : "s") + " de la paleta ("
-                + string.Join(", ", plan.Piezas.Select(p => p.Id + ": " + p.Clase + " " + p.Lado)) + ")";
+                + string.Join(", ", plan.Piezas.Select(p => p.Id + ": " + p.Clase + (p.Pkt == null ? "" : " (PKT " + System.IO.Path.GetFileName(p.Pkt) + ")") + " " + p.Lado)) + ")";
             foreach (var p in plan.DePaleta.Where(p => p.Clase.IndexOf("Daylight", StringComparison.OrdinalIgnoreCase) >= 0 || p.Clase.IndexOf("SideSlope", StringComparison.OrdinalIgnoreCase) >= 0 || p.Clase.IndexOf("Surface", StringComparison.OrdinalIgnoreCase) >= 0).Select(p => p.Clase).Distinct())
                 ctx.Avisos.Add("La pieza " + p + " necesita un objetivo de superficie en el corredor (crear_corredor con 'superficie_objetivo' lo asigna); sin él, «TargetDTM not found».");
 
@@ -506,8 +582,14 @@ namespace ArbaMcp
                 var pp = plan.DePaleta[i];
                 string nombre = Ensamblaje.NombrePieza(plan.Nombre, p.Id);
                 ObjectId idSub;
-                try { idSub = civ.SubassemblyCollection.ImportStockSubassembly(nombre, p.Clase, plan.Punto); }
-                catch (Exception ex) { throw new InvalidOperationException("No se pudo importar la pieza '" + p.Id + "' (" + p.Clase + ") con SubassemblyCollection.ImportStockSubassembly: " + Raiz(ex).Message + ". Nada queda escrito."); }
+                string via = p.Pkt == null ? "SubassemblyCollection.ImportStockSubassembly" : "SubassemblyCollection.ImportSACSubassembly";
+                try
+                {
+                    idSub = p.Pkt == null
+                        ? civ.SubassemblyCollection.ImportStockSubassembly(nombre, p.Clase, plan.Punto)
+                        : civ.SubassemblyCollection.ImportSACSubassembly(nombre, pp.Archivo, plan.Punto);
+                }
+                catch (Exception ex) { throw new InvalidOperationException("No se pudo importar la pieza '" + p.Id + "' (" + (p.Pkt ?? p.Clase) + ") con " + via + ": " + Raiz(ex).Message + ". Nada queda escrito."); }
                 if (idSub.IsNull) throw new InvalidOperationException("ImportStockSubassembly no devolvió la pieza '" + p.Id + "' (" + p.Clase + "). Nada queda escrito.");
                 var sub = (Civ.Subassembly)tr.GetObject(idSub, OpenMode.ForWrite);
                 ids[p.Id] = idSub;
@@ -592,6 +674,9 @@ namespace ArbaMcp
 
         private static void Escribir(ParamVivo v, object valor, string pieza)
         {
+            // Si ya tiene ese valor no se escribe: hay parámetros que Civil 3D no deja escribir aunque sea el mismo valor
+            // (SE_AOR_Behavior de LaneSuperelevationAOR: «Fail to set the value.», validación del 28/11/2026)
+            if (Ensamblaje.Iguales(valor, v.Valor)) return;
             try { v.Escribir(valor); v.Valor = valor; }
             catch (Exception ex) { throw new InvalidOperationException("Pieza '" + pieza + "': Civil 3D no aceptó " + v.Clave + " = " + valor + " (" + Raiz(ex).Message + "). Nada queda escrito."); }
         }
@@ -615,7 +700,7 @@ namespace ArbaMcp
                 var l = leidas.FirstOrDefault(x => string.Equals(x["nombre"] as string, nombre, StringComparison.OrdinalIgnoreCase));
                 if (l == null) { errores.Add("falta la pieza '" + nombre + "'"); continue; }
                 string clase = l["clase"] as string;
-                if (clase != null && !string.Equals(clase, p.Clase, StringComparison.OrdinalIgnoreCase) && !clase.EndsWith("." + pp.Nombre, StringComparison.OrdinalIgnoreCase))
+                if (p.Pkt == null && clase != null && !string.Equals(clase, p.Clase, StringComparison.OrdinalIgnoreCase) && !clase.EndsWith("." + pp.Nombre, StringComparison.OrdinalIgnoreCase))
                     errores.Add(nombre + ": clase " + clase + " (se pidió " + p.Clase + ")");
                 if (p.Lado != "ninguno" && !string.Equals(l["lado"] as string, p.Lado, StringComparison.OrdinalIgnoreCase))
                     errores.Add(nombre + ": lado " + l["lado"] + " (se pidió " + p.Lado + ")");

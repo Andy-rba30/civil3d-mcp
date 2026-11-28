@@ -24,8 +24,9 @@ import norma as norma_vial  # herramienta local del puente (1.18.0): verificar_n
 import norma_alineamiento as norma_eje  # 1.19.0: crear_alineamiento_desde_polilinea con velocidad_diseno (DG-2018)
 import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
+import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
 
-__version__ = "1.23.0"
+__version__ = "1.24.0"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
@@ -241,7 +242,7 @@ def type_to_python(t: str):
 # ---------------------------------------------------------------------------------------------- herramientas locales
 # Herramientas que viven en el puente y no en el plugin: se registran al arrancar, están disponibles aunque Civil 3D
 # esté cerrado y la sincronización con GET /tools nunca las quita (no están en known_tools).
-HERRAMIENTAS_LOCALES = {"buscar_api", "guardar_receta", "ejecutar_receta", "verificar_norma"}
+HERRAMIENTAS_LOCALES = {"buscar_api", "guardar_receta", "ejecutar_receta", "verificar_norma", "comprobar_pkt"}
 
 
 async def buscar_api(consulta: str, limite: int = memoria_firma.LIMITE_POR_DEFECTO) -> str:
@@ -386,6 +387,20 @@ async def verificar_norma(norma: str, tipo_elemento: str, nombre: str, alineamie
 
 
 mcp.add_tool(verificar_norma)
+
+
+async def comprobar_pkt(ruta: str, lado: str = "ambos") -> dict:
+    """Comprueba un subensamblaje de Subassembly Composer (.pkt, por ejemplo el que escribe generar_pkt) ejecutándolo
+    con el motor de Composer, sin abrir su ventana: en los lados derecho e izquierdo (lado: ambos, derecha o izquierda)
+    y en cada combinación de opciones de sus listas (máximo 24 ejecuciones). Devuelve 'ok' (false si Composer dio algún
+    error), 'resumen' (una línea por ejecución) y 'ejecuciones' (puntos con desplazamiento, cota, códigos y si son
+    auxiliares; enlaces; formas; errores y avisos de Composer). Funciona con Civil 3D cerrado; necesita Subassembly
+    Composer 2027 instalado y el comprobador compilado (herramientas-dev/ComprobarPkt). Los argumentos van directos,
+    no dentro de 'args'."""
+    return await anyio.to_thread.run_sync(pkt_composer.comprobar, ruta, lado)
+
+
+mcp.add_tool(comprobar_pkt)
 
 
 # ---------------------------------------------------------------------------------------------- eje con la norma (1.19.0)

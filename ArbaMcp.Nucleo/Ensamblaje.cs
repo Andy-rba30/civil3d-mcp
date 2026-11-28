@@ -181,10 +181,44 @@ namespace ArbaMcp.Nucleo
         }
     }
 
+    /// <summary>
+    /// Subensamblajes de Subassembly Composer (.pkt, 1.23.0). Un PKT es un paquete ZIP (Open Packaging) con un .atc de la
+    /// misma forma que los de la paleta (DotNetClass y Params), el .xaml de la geometría y otros archivos de Composer.
+    /// </summary>
+    public static class PaquetePkt
+    {
+        public const string Categoria = "PKT";
+
+        /// <summary>Piezas del .atc del paquete, con Archivo = la ruta completa del .pkt. Error claro si no es un PKT.</summary>
+        public static List<PiezaPaleta> Leer(string rutaPkt)
+        {
+            if (string.IsNullOrWhiteSpace(rutaPkt)) throw new ArgumentException("Falta la ruta del archivo .pkt.");
+            if (!File.Exists(rutaPkt)) throw new ArgumentException("No existe el archivo '" + rutaPkt + "'.");
+            string atc;
+            try
+            {
+                using (var zip = System.IO.Compression.ZipFile.OpenRead(rutaPkt))
+                {
+                    var e = zip.Entries.FirstOrDefault(x => x.FullName.EndsWith(".atc", StringComparison.OrdinalIgnoreCase));
+                    if (e == null) throw new ArgumentException("El archivo '" + Path.GetFileName(rutaPkt) + "' no tiene catálogo (.atc): no parece un PKT de Subassembly Composer.");
+                    using (var r = new StreamReader(e.Open())) atc = r.ReadToEnd();
+                }
+            }
+            catch (InvalidDataException ex) { throw new ArgumentException("El archivo '" + Path.GetFileName(rutaPkt) + "' no es un PKT válido (no es un paquete ZIP): " + ex.Message); }
+            var piezas = PaletaSubensamblajes.Leer(atc, rutaPkt);
+            if (piezas.Count == 0) throw new ArgumentException("El PKT '" + Path.GetFileName(rutaPkt) + "' no declara ninguna pieza (DotNetClass) en su catálogo.");
+            string ruta = Path.GetFullPath(rutaPkt);
+            foreach (var p in piezas) { p.Categoria = Categoria; p.Archivo = ruta; }
+            return piezas;
+        }
+    }
+
     /// <summary>Pieza pedida en crear_ensamblaje → 'piezas'.</summary>
     public sealed class PiezaPedida
     {
         public string Id, Clase;
+        /// <summary>Ruta de un .pkt de Subassembly Composer (en vez de una pieza de la paleta); null = de la paleta.</summary>
+        public string Pkt;
         /// <summary>"izquierda", "derecha" o "ninguno".</summary>
         public string Lado;
         /// <summary>"eje" o el id de una pieza anterior.</summary>
@@ -261,7 +295,9 @@ namespace ArbaMcp.Nucleo
                 donde = "La pieza '" + id + "'";
                 if (!ids.Add(id)) throw new ArgumentException(donde + ": el id está repetido; cada pieza necesita un 'id' único en todo el ensamblaje.");
                 string clase = Texto(e, "clase");
-                if (string.IsNullOrWhiteSpace(clase)) throw new ArgumentException(donde + " no tiene 'clase' (la de listar_paleta_subensamblajes, como \"Subassembly.BasicLane\").");
+                string pkt = Texto(e, "pkt");
+                if (string.IsNullOrWhiteSpace(clase) && string.IsNullOrWhiteSpace(pkt))
+                    throw new ArgumentException(donde + " no tiene 'clase' (la de listar_paleta_subensamblajes, como \"Subassembly.BasicLane\") ni 'pkt' (la ruta de un .pkt de Subassembly Composer).");
                 string lado = NormalizarLado(Texto(e, "lado"));
                 if (lado == null) throw new ArgumentException(donde + ": 'lado' debe ser \"izquierda\" o \"derecha\" (recibido: '" + Texto(e, "lado") + "').");
                 string engancha = Texto(e, "engancha_en");
@@ -279,7 +315,7 @@ namespace ArbaMcp.Nucleo
                         engancha = madre.Id;
                     }
                 }
-                var pieza = new PiezaPedida { Id = id, Clase = clase.Trim(), Lado = lado, EnganchaEn = engancha };
+                var pieza = new PiezaPedida { Id = id, Clase = clase?.Trim(), Pkt = string.IsNullOrWhiteSpace(pkt) ? null : pkt.Trim(), Lado = lado, EnganchaEn = engancha };
                 string grupo = Texto(e, "grupo");
                 if (!string.IsNullOrWhiteSpace(grupo))
                 {

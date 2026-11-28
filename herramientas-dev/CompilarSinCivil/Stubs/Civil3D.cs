@@ -142,6 +142,7 @@ namespace Autodesk.Civil.DatabaseServices
     public class SubassemblyCollection : ColeccionIds
     {
         public ObjectId ImportStockSubassembly(string subassemblyName, string className, Point3d location) => ObjectId.Null;
+        public ObjectId ImportSACSubassembly(string subassemblyName, string pktFilePath, Point3d location) => ObjectId.Null;
         public ObjectIdCollection GetSubassemblyIdsByName(string subassemblyName) => new ObjectIdCollection();
     }
     public class IntersectionCollection : ColeccionIds { }

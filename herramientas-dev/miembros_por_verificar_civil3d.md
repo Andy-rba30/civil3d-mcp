@@ -1107,3 +1107,26 @@ parámetros y enganches con el original y visto bueno del dueño en pantalla):
 
 **Siguen por verificar**: `cambiar_parametros_subensamblaje`, el `_.UNDO 1` de la creación y del cambio de parámetros, y
 un corredor con un ensamblaje creado por el plugin (pasos 4, 6 y 7 de `VALIDACION_123.md`).
+
+| Tipo | Miembro | Versión | Herramienta que lo usa | Estado |
+|---|---|---|---|---|
+| método | `SubassemblyCollection.ImportSACSubassembly(string nombre, string rutaPkt, Point3d)` → `ObjectId` | 2027 | `crear_ensamblaje` (piezas con `pkt`) | por verificar (confirmado en el catálogo) |
+
+## 1.24.0: `generar_pkt` y `comprobar_pkt` (validado el 28/11/2026)
+
+- `SubassemblyCollection.ImportSACSubassembly(nombre, rutaPkt, Point3d)`: **validado** (fase 1, 1.23.0): los cuatro
+  ensamblajes de prueba con `TiposCunetas` dieron 0 diferencias con los originales.
+- Motor de Subassembly Composer 2027 fuera de su ventana (`herramientas-dev/ComprobarPkt`, .NET Framework 4.7.2):
+  `new WorkflowHost(rutaXaml, true).Execute(entradas)`; geometría en `salida["Geometry"]` (`Points`, `Links`,
+  `Shapes`) y errores en `salida["SubassemblyErrorCenter"].mErrorInfoList`. Las listas se pasan como
+  `EnumType(clave, nombre, grupo)` **con `ItemName` = la opción** (sin eso, un `FlowSwitch` sobre `X.value` no entra en
+  ningún caso y no sale geometría); el peralte va en la propiedad estática `Superelevation.Data`
+  (`PreviewSuperelevationData`). Detecta «End Point 'P99' does not exist», «This shape isn't closed» y, al cargar,
+  `InvalidWorkflowException` por un nombre desconocido.
+- XAML generado (flujo plano, cada nodo con `x:Reference` al siguiente, sin datos de diseño visual): lo ejecutan el
+  motor, **Subassembly Composer 2027** (abre, dibuja la vista previa y lista los parámetros) y **Civil 3D 2027**.
+- Prueba de aceptación: la cuneta del dueño convertida a JSON y regenerada con `generar_pkt` dio la misma geometría que
+  el original en sus 6 ejecuciones (3 tipos × 2 lados) y, en Civil 3D, «CUNETA AMBOS LADOS» hecha con el PKT generado
+  tuvo 0 diferencias de parámetros y enganches con la hecha con el original.
+- Argumentos fijos de Composer: `DeltaX1`/`DeltaY1`, `Angle8`/`Distance8`/`AngleReferencePoint8`/`ReverseAngleReference8`,
+  `DestPoint`/`InterpolateParam`, `IntersectionTwoPointsSlope_*`, `ArcPoint2` (el número no depende del ActivityId).
