@@ -33,6 +33,13 @@ namespace ArbaMcp
         /// activo esperando a que Civil 3D esté libre; ver ContextoEjecucion en HiloPrincipal.cs.
         /// </summary>
         public ContextoEjecucion Contexto = ContextoEjecucion.Documento;
+        /// <summary>
+        /// Desde 1.23.0 (crear_ensamblaje): su simulación (simular=true) también corre en contexto Documento, porque
+        /// necesita crear objetos en una transacción que se aborta (importar piezas para conocer sus parámetros). Deja
+        /// su propia entrada en Deshacer y hace copia, como ejecutar_codigo. Las demás herramientas simulan en contexto
+        /// Aplicación con bloqueo de lectura.
+        /// </summary>
+        public bool SimularEnDocumento;
     }
 
     /// <summary>
@@ -452,6 +459,7 @@ namespace ArbaMcp
             RegistrarCodigo();          // 1.16.0: ejecutar_codigo (Herramientas.Codigo.cs y Fachada.cs)
             RegistrarPeralte();         // 1.20.0: listar_peralte y aplicar_peralte (Herramientas.Alineamientos.Peralte.cs)
             RegistrarSeccionCorredor(); // ronda E (tarea 7.3): seccion_corredor (Herramientas.Corredores.Seccion.cs)
+            RegistrarEnsamblajes();     // 1.23.0: listar_paleta_subensamblajes, crear_ensamblaje y cambiar_parametros_subensamblaje (Herramientas.Ensamblajes.cs)
         }
 
         // ------------------------------------------------------------------ herramientas genéricas adicionales

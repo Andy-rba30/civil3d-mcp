@@ -46,6 +46,20 @@ def test_quita_las_herramientas_que_desaparecen(servidor, puente):
     assert puente.known_tools == {"ping"}
 
 
+def test_vuelve_a_registrar_si_cambian_los_parametros(servidor, puente):
+    """1.23.0: si el plugin cambia los parámetros de una herramienta ya registrada, el puente la registra de nuevo
+    (antes descartaba sin aviso los argumentos nuevos, como 'estilo_codigos' de crear_ensamblaje)."""
+    servidor.herramienta("crear_x", [{"name": "nombre", "type": "string", "required": True}])
+    ejecutar(puente.sincronizar_herramientas())
+    servidor.tools = []
+    servidor.herramienta("crear_x", [{"name": "nombre", "type": "string", "required": True}, {"name": "estilo", "type": "string"}])
+    r = ejecutar(puente.sincronizar_herramientas())
+    assert r["estado"] == "ok" and r["actualizadas"] == ["crear_x"] and r["añadidas"] == [] and r["quitadas"] == []
+    modelo = puente.mcp._tool_manager.get_tool("crear_x").parameters["$defs"]["crear_x_Model"]["properties"]
+    assert "estilo" in modelo
+    assert ejecutar(puente.sincronizar_herramientas()) == {"estado": "ok", "añadidas": [], "quitadas": []}
+
+
 def test_tipos_del_contrato(servidor, puente):
     servidor.herramienta("h", [
         {"name": "n", "type": "number", "required": True},
@@ -177,7 +191,7 @@ def test_construir_app_expone_mcp_y_sse(puente):
     rutas = sorted(getattr(r, "path", "") for r in app.routes)
     assert "/mcp" in rutas and "/sse" in rutas
     assert puente.PUERTO_PUENTE == 8001
-    assert puente.__version__ == "1.22.0"
+    assert puente.__version__ == "1.23.0"
 
 
 def _herramientas_del_plugin() -> list:
@@ -202,20 +216,20 @@ def _herramientas_del_plugin() -> list:
     return nombres
 
 
-def test_recuento_de_herramientas_1_22_0(servidor, puente):
-    """1.22.0: 60 herramientas del plugin (55 + listar_peralte y aplicar_peralte de la 1.20.0 + crear_bordes_calzada y
-    listar_bordes_calzada de la 1.21.0 + seccion_corredor de la ronda E) y 64 en total con las 4 del puente,
-    publicadas por GET /tools del servidor falso."""
+def test_recuento_de_herramientas_1_23_0(servidor, puente):
+    """1.23.0: 63 herramientas del plugin (60 de la 1.22.0 + listar_paleta_subensamblajes, crear_ensamblaje y
+    cambiar_parametros_subensamblaje) y 67 en total con las 4 del puente, publicadas por GET /tools del servidor falso."""
     nombres = _herramientas_del_plugin()
-    assert len(nombres) == len(set(nombres)) == 60
+    assert len(nombres) == len(set(nombres)) == 63
     assert {"listar_peralte", "aplicar_peralte", "crear_bordes_calzada", "listar_bordes_calzada",
-            "seccion_corredor"} <= set(nombres)
+            "seccion_corredor", "listar_paleta_subensamblajes", "crear_ensamblaje",
+            "cambiar_parametros_subensamblaje"} <= set(nombres)
     for nombre in nombres:
         servidor.herramienta(nombre)
     r = ejecutar(puente.sincronizar_herramientas())
-    assert r["estado"] == "ok" and len(r["añadidas"]) == 60
+    assert r["estado"] == "ok" and len(r["añadidas"]) == 63
     expuestas = {h.name for h in ejecutar(puente.mcp.list_tools())}
-    assert len(expuestas) == 64 and puente.HERRAMIENTAS_LOCALES <= expuestas
+    assert len(expuestas) == 67 and puente.HERRAMIENTAS_LOCALES <= expuestas
 
 
 # ---------------------------------------------------------------------------------------------- id_log (1.6.0)

@@ -24,6 +24,8 @@ namespace Autodesk.Civil.ApplicationServices
         // 1.8.0 (crear_alineamiento_desde_polilinea): sitios
         public ObjectIdCollection GetSiteIds() => new ObjectIdCollection();
         public ObjectIdCollection GetSitelessAlignmentIds() => new ObjectIdCollection();
+        // 1.23.0 (crear_ensamblaje): subensamblajes del dibujo
+        public SubassemblyCollection SubassemblyCollection => new SubassemblyCollection();
     }
     public static class CivilApplication { public static CivilDocument ActiveDocument => new CivilDocument(); }
 }
@@ -68,6 +70,8 @@ namespace Autodesk.Civil.Settings
         }
         public SettingsStyles StyleSettings => new SettingsStyles();
     }
+    // 1.23.0 (crear_ensamblaje): ajustes del comando Crear ensamblaje (el plugin lee StyleSettings por reflexión)
+    public class SettingsCmdCreateAssembly { }
     // 1.9.0 (crear_perfil_terreno_y_vista): estilos por defecto de perfiles y de vistas de perfil
     public class SettingsProfile
     {
@@ -129,7 +133,17 @@ namespace Autodesk.Civil.DatabaseServices
         // 1.11.0 (crear_corredor): corredor con línea base y región en una llamada (confirmado en el catálogo; devuelve ObjectId)
         public ObjectId Add(string corridorName, string baselineName, ObjectId alignmentId, ObjectId profileId, string baselineRegionName, ObjectId assemblyId) => ObjectId.Null;
     }
-    public class AssemblyCollection : ColeccionIds { }
+    public class AssemblyCollection : ColeccionIds
+    {
+        // 1.23.0 (crear_ensamblaje): confirmado en el catálogo
+        public ObjectId Add(string assemblyName, AssemblyType type, Point3d location) => ObjectId.Null;
+    }
+    // 1.23.0 (crear_ensamblaje): confirmado en el catálogo
+    public class SubassemblyCollection : ColeccionIds
+    {
+        public ObjectId ImportStockSubassembly(string subassemblyName, string className, Point3d location) => ObjectId.Null;
+        public ObjectIdCollection GetSubassemblyIdsByName(string subassemblyName) => new ObjectIdCollection();
+    }
     public class IntersectionCollection : ColeccionIds { }
 
     // ---- alineamientos y perfiles
@@ -573,15 +587,32 @@ namespace Autodesk.Civil.DatabaseServices
     public enum SubassemblySideType { Left, Right, None }
     public class Subassembly : Entity
     {
-        public SubassemblySideType Side => SubassemblySideType.Left;
+        public SubassemblySideType Side { get; set; }   // set desde 1.23.0 (crear_ensamblaje)
+        public bool HasSide => true;                     // 1.23.0
+        public PointCollection Points => new PointCollection();   // 1.23.0
+        public string CodeSetStyleName { get; set; }             // 1.23.0
+        public ObjectId SubassemblyHookTo => ObjectId.Null;      // 1.23.0
+        public Point3d Origin { get; set; }                       // 1.23.0
         public IEnumerable ParamsString => new List<object>(); public IEnumerable ParamsDouble => new List<object>();
         public IEnumerable ParamsLong => new List<object>(); public IEnumerable ParamsBool => new List<object>();
         public SubassemblyGenerator GeometryGenerator { get; set; }   // ronda E (tarea 7.3, seccion_corredor)
     }
     public class SubassemblyGenerator { public string MacroOrClassName { get; set; } }   // ronda E (tarea 7.3)
-    public class AssemblyGroup { public string Name => ""; public ObjectIdCollection GetSubassemblyIds() => new ObjectIdCollection(); }
+    public class AssemblyGroup { public string Name { get; set; } public ObjectIdCollection GetSubassemblyIds() => new ObjectIdCollection(); }
     public class AssemblyGroupCollection : IEnumerable { public int Count => 0; public IEnumerator GetEnumerator() => new List<AssemblyGroup>().GetEnumerator(); }
-    public class Assembly : Entity { public AssemblyType Type { get; set; } public AssemblyGroupCollection Groups => new AssemblyGroupCollection(); }
+    public class Assembly : Entity
+    {
+        public AssemblyType Type { get; set; } public AssemblyGroupCollection Groups => new AssemblyGroupCollection();
+        // 1.23.0 (crear_ensamblaje): confirmado en el catálogo
+        public AssemblyGroup AddSubassembly(ObjectId subassemblyId) => null;
+        public void AddSubassembly(ObjectId subassemblyId, Point pointHookTo) { }
+        public Point3d Location { get; set; }
+        public ObjectId CodeSetStyleId { get; set; }
+        public ObjectId StyleId { set { } }
+    }
+    // 1.23.0 (crear_ensamblaje): punto de un subensamblaje
+    public class Point { public int Index => 0; public double Offset { get; set; } public double Elevation { get; set; } public IEnumerable Codes => new List<string>(); }
+    public class PointCollection : IEnumerable { public IEnumerator GetEnumerator() => new List<Point>().GetEnumerator(); }
 
     // ---- intersecciones, líneas de muestreo, líneas características
     public enum IntersectionCorridorType { PrimaryRoadCrownMaintained, AllCrownsMaintained }
@@ -728,4 +759,8 @@ namespace Autodesk.Civil.Runtime
         public uint EnumCount() => 0;
         public void GetEnumData(uint index, ref string name, ref string displayName, ref int value) { }
     }
+    // 1.23.0 (crear_ensamblaje y cambiar_parametros_subensamblaje): Value de lectura/escritura, confirmado en el catálogo
+    public class ParamDouble { public string Key => ""; public string DisplayName { get; set; } public double Value { get; set; } }
+    public class ParamString { public string Key => ""; public string DisplayName { get; set; } public string Value { get; set; } }
+    public class ParamBool { public string Key => ""; public string DisplayName { get; set; } public bool Value { get; set; } }
 }

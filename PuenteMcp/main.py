@@ -25,7 +25,7 @@ import norma_alineamiento as norma_eje  # 1.19.0: crear_alineamiento_desde_polil
 import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
 
-__version__ = "1.22.0"
+__version__ = "1.23.0"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
@@ -667,6 +667,15 @@ AMPLIACIONES_NORMA = {
 
 # ---------------------------------------------------------------------------------------------- registro dinámico
 known_tools = set()
+# 1.23.0: firma (descripción y parámetros) con la que se registró cada herramienta del plugin. Si el plugin cambia los
+# parámetros de una herramienta ya registrada (por ejemplo tras reinstalarlo con Civil 3D cerrado y el puente en
+# marcha), se vuelve a registrar: antes el puente conservaba el esquema viejo y descartaba sin aviso los argumentos
+# nuevos (validación de crear_ensamblaje del 28/11/2026: 'estilo_codigos' no llegaba al plugin).
+_firmas_herramientas = {}
+
+
+def _firma(info: dict) -> str:
+    return json.dumps({"p": info.get("parameters", []), "d": info.get("description", "")}, sort_keys=True, ensure_ascii=False)
 
 
 def _crear_handler(nombre: str, parametros: list, descripcion: str):
@@ -712,7 +721,8 @@ def _crear_handler(nombre: str, parametros: list, descripcion: str):
 async def sincronizar_herramientas() -> dict:
     """Una pasada: lee GET /tools, registra las herramientas nuevas y quita las que ya no están.
 
-    Devuelve {"estado": "ok" | "401" | "sin_conexion" | "error", "añadidas": [...], "quitadas": [...]}.
+    Devuelve {"estado": "ok" | "401" | "sin_conexion" | "error", "añadidas": [...], "quitadas": [...]} y, desde 1.23.0,
+    "actualizadas": [...] solo si alguna herramienta ya registrada cambió de parámetros o de descripción.
     """
     resultado = {"estado": "error", "añadidas": [], "quitadas": []}
     try:
@@ -747,15 +757,24 @@ async def sincronizar_herramientas() -> dict:
         if tname not in actuales:
             mcp.remove_tool(tname)
             known_tools.remove(tname)
+            _firmas_herramientas.pop(tname, None)
             resultado["quitadas"].append(tname)
     for info in herramientas:
         if info["name"] in known_tools:
+            if _firmas_herramientas.get(info["name"]) == _firma(info):
+                continue
+            # Cambió su descripción o sus parámetros: se registra de nuevo con el esquema actual
+            mcp.remove_tool(info["name"])
+            mcp.add_tool(_crear_handler(info["name"], info.get("parameters", []), info.get("description", "")))
+            _firmas_herramientas[info["name"]] = _firma(info)
+            resultado.setdefault("actualizadas", []).append(info["name"])
             continue
         if info["name"] in HERRAMIENTAS_LOCALES:
             print(f"Aviso: el plugin publica '{info['name']}', que ya existe como herramienta local del puente; se ignora la del plugin")
             continue
         mcp.add_tool(_crear_handler(info["name"], info.get("parameters", []), info.get("description", "")))
         known_tools.add(info["name"])
+        _firmas_herramientas[info["name"]] = _firma(info)
         resultado["añadidas"].append(info["name"])
     resultado["estado"] = "ok"
     return resultado
