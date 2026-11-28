@@ -1002,9 +1002,14 @@ namespace ArbaMcp
                                     if (!(tr.GetObject(idSub, OpenMode.ForRead) is Civ.Subassembly sub)) continue;
                                     string lado = Lado(sub.Side);
                                     lados.Add(lado);
+                                    var (madre, punto) = EngancheDe(tr, asm, sub);   // 1.23.0
                                     subs.Add(new
                                     {
                                         nombre = sub.Name,
+                                        clase = Seguro(() => sub.GeometryGenerator?.MacroOrClassName),   // 1.23.0: la 'clase' de crear_ensamblaje
+                                        engancha_en = madre,                                              // 1.23.0: "eje" o la pieza madre
+                                        punto_enganche = punto,                                           // 1.23.0: índice y códigos del punto de la madre
+                                        estilo_codigos = Seguro(() => Api.Leer<string>(sub, null, "CodeSetStyleName")),
                                         // Subassembly no expone nombre de catálogo/tipo de componente en propiedad tipada directa
                                         tipo = Api.Leer<string>(sub, null, "MacroName", "SubassemblyName", "ClassName", "DefaultName") ?? sub.GetType().Name,
                                         lado,
@@ -1021,6 +1026,8 @@ namespace ArbaMcp
                             {
                                 nombre = asm.Name,
                                 tipo = asm.Type.ToString(),
+                                estilo = Seguro(() => Api.Leer<string>(asm, null, "StyleName")),               // 1.23.0
+                                estilo_codigos = Seguro(() => Api.Leer<string>(asm, null, "CodeSetStyleName")), // 1.23.0
                                 grupos,
                                 usado_en = usos.TryGetValue(id, out var u) ? u : new List<object>()
                             });

@@ -43,7 +43,7 @@ namespace ArbaMcp
             try { return BuscarEnsamblaje(tr, nombre); }
             catch (ArgumentException ex)
             {
-                throw new ArgumentException(ex.Message + " Usa listar_ensamblajes para ver sus subensamblajes. Si no hay ninguno, créalo en Civil 3D (Inicio → Ensamblaje → Crear ensamblaje y los subensamblajes de la paleta de herramientas).");
+                throw new ArgumentException(ex.Message + " Usa listar_ensamblajes para ver sus subensamblajes. Si no hay ninguno, créalo con crear_ensamblaje (piezas de listar_paleta_subensamblajes) o en Civil 3D.");
             }
         }
 

@@ -220,7 +220,8 @@ namespace ArbaMcp
                     // Una simulación (simular=true) solo lee: va en contexto de aplicación con bloqueo de lectura, como las
                     // lecturas, y así no deja entrada en el menú Deshacer. La escritura real sigue en contexto de comando.
                     var contexto = herramienta.Contexto;
-                    if (contexto == ContextoEjecucion.Documento && Argumentos.LeerSimular(args)) contexto = ContextoEjecucion.Aplicacion;
+                    // Desde 1.23.0, una herramienta con SimularEnDocumento (crear_ensamblaje) simula en contexto Documento.
+                    if (contexto == ContextoEjecucion.Documento && Argumentos.LeerSimular(args) && !herramienta.SimularEnDocumento) contexto = ContextoEjecucion.Aplicacion;
                     // 1.10.1: una escritura real se ensaya antes con simular=true en contexto de aplicación; si el ensayo
                     // falla, se responde ese error sin abrir el contexto de comando (sin entrada vacía en Deshacer)
                     var comprobacion = Herramientas.CrearComprobacionPrevia(herramienta, args, idLog, contexto);

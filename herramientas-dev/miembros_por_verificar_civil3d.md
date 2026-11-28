@@ -1070,3 +1070,40 @@ Escrita el 20/11/2026 sin Civil 3D, con lo que salió de la validación de la ro
   mano en Propiedades del subensamblaje y tras `reconstruir_corredor`, `seccion_corredor` en la curva dio +6 y −6 %. La
   `etiqueta` (el nombre visible de `GetEnumData`) salió como un número («12427»), así que se compara por la clave y por el
   nombre de la opción, nunca por lo visible.
+
+## 1.23.0: ensamblajes (`listar_paleta_subensamblajes`, `crear_ensamblaje`, `cambiar_parametros_subensamblaje`): escrita sin probar en Civil 3D
+
+Miembros confirmados en el catálogo de `memoria-firma` el 28/11/2026 y compilados contra las DLL reales de Civil 3D 2027
+(`dotnet build ArbaMcp`, sin errores), pero aún **sin ejecutar** en el programa. Se comprueban con `VALIDACION_123.md`.
+
+| Tipo | Miembro | Versión | Herramienta que lo usa | Estado |
+|---|---|---|---|---|
+| método | `AssemblyCollection.Add(string, AssemblyType, Point3d)` → `ObjectId` | 2027 | `crear_ensamblaje` | por verificar (confirmado en el catálogo) |
+| método | `SubassemblyCollection.ImportStockSubassembly(string nombre, string clase, Point3d)` → `ObjectId`, con la clase del `.atc` (`Subassembly.BasicLane`) | 2027 | `crear_ensamblaje` | por verificar: si la clase necesita otra forma (con el ensamblado, por ejemplo), lo dirá el error |
+| método | `SubassemblyCollection.GetSubassemblyIdsByName(string)` | 2027 | `crear_ensamblaje` (nombre de pieza libre) | por verificar |
+| propiedad | `CivilDocument.SubassemblyCollection` | 2027 | `crear_ensamblaje` | por verificar |
+| método | `Assembly.AddSubassembly(ObjectId)` → `AssemblyGroup` y `AddSubassembly(ObjectId, Point)` | 2027 | `crear_ensamblaje` | por verificar: ¿la primera crea siempre un grupo nuevo? |
+| propiedad | `Subassembly.Side` (escritura), `Subassembly.HasSide`, `Subassembly.SubassemblyHookTo` | 2027 | `crear_ensamblaje` | por verificar |
+| propiedad | `Subassembly.Points` → `PointCollection` de `Point` (`Index`, `Offset`, `Elevation`, `Codes`) | 2027 | `crear_ensamblaje` (punto de enganche) | por verificar: ¿tiene puntos una pieza recién importada y enganchada, antes de confirmar la transacción? |
+| propiedad | `ParamDouble.Value`, `ParamLong.Value`, `ParamString.Value`, `ParamBool.Value` (escritura) | 2027 | `crear_ensamblaje`, `cambiar_parametros_subensamblaje` | por verificar (en lectura, validados en la ronda E) |
+| comportamiento | Importar piezas en una transacción que se aborta, dentro del contexto de comando | 2027 | simulación de `crear_ensamblaje` | por verificar: no debe quedar ningún objeto; la entrada de Deshacer que deja se deshace sin efectos |
+| comportamiento | `_.UNDO 1` después de `cambiar_parametros_subensamblaje` | 2027 | `cambiar_parametros_subensamblaje` | por verificar: si no revierte los parámetros (como pasa con los objetivos), la respuesta trae `antes` para volver a escribirlos |
+| archivo | Catálogos `C3D Metric <categoría> Subassembly Catalog.atc` en `%ProgramData%\Autodesk\C3D 2027\esp\Tool Catalogs\Road Catalog`: `<DotNetClass>` y `<Params>` con `DataType` y el valor métrico | 2027 | `listar_paleta_subensamblajes`, `crear_ensamblaje` | leído en la PC del dueño (28/11/2026); los nombres visibles son recursos de una DLL (`resource="501"`), no texto |
+
+**Validado el 28/11/2026 en Civil 3D 2027** (recrear «SOLO BERMA», 8 piezas, en un dibujo nuevo; 0 diferencias de
+parámetros y enganches con el original y visto bueno del dueño en pantalla):
+
+- `AssemblyCollection.Add`, `CivilDocument.SubassemblyCollection`, `ImportStockSubassembly` con la clase del `.atc`,
+  `GetSubassemblyIdsByName`, `Subassembly.Side` y `HasSide`, `Assembly.AddSubassembly` (las dos firmas), `Points` de
+  una pieza recién enganchada (antes de confirmar), `SubassemblyHookTo`, `Origin`, `AssemblyGroup.Name` (escritura) y
+  `Param*.Value` (escritura de Double y Long).
+- La simulación (importar y abortar en contexto de comando) no deja objetos.
+- `Assembly.CodeSetStyleId` puesto **antes** de insertar piezas no se conserva (quedó `Basic`); puesto después, con
+  `Subassembly.CodeSetStyleName` en cada pieza, queda el pedido. Los nombres de estilo solo se leen con `NombreDeEstilo`
+  (`DBObject.Name`).
+- El estilo por defecto de «Crear ensamblaje» (`SettingsCmdCreateAssembly` → `AssemblyStyleId`) salió vacío en un dibujo
+  nuevo (aviso).
+- El puente conservaba el esquema de una herramienta ya registrada y descartaba los parámetros nuevos; corregido.
+
+**Siguen por verificar**: `cambiar_parametros_subensamblaje`, el `_.UNDO 1` de la creación y del cambio de parámetros, y
+un corredor con un ensamblaje creado por el plugin (pasos 4, 6 y 7 de `VALIDACION_123.md`).
