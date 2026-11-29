@@ -46,6 +46,8 @@ namespace ArbaMcp.Nucleo
         /// no se pasó, así que el rango siempre se adelanta (con 0 explícito, el rango pedido tal cual).
         /// </summary>
         public double InicioAddWidening => ProgresivaInicial - (LongitudTransicion ?? 0);
+        /// <summary>1.24.1: cuántos extremos ajustó BordesCalzada.AjustarALimites (para el aviso).</summary>
+        public int ExtremosAjustados;
         public double FinAddWidening => ProgresivaFinal;
 
         /// <summary>El pedido como diccionario para la respuesta, con el desplazamiento total que se pasará a AddWidening.</summary>
@@ -216,8 +218,47 @@ namespace ArbaMcp.Nucleo
     {
         public const string Izquierdo = "izquierdo";
         public const string Derecho = "derecho";
-        public const int MaximoEnsanchamientos = 1000;   // 1.24.1: era 200; un eje de montaña real tiene más de 200 curvas con sobreancho
-        /// <summary>Desplazamiento nominal releído frente al pedido (m).</summary>
+        public const int MaximoEnsanchamientos = 1000;
+        /// <summary>
+        /// 1.24.1: distancia (m) por debajo de la cual un extremo de un ensanchamiento se lleva al límite exacto de una
+        /// entidad del eje (PC, PT, SC, CS, TS, ST...). En Civil 3D 2027 (29/11/2026, eje de prueba con espirales), un
+        /// AddWidening que empieza 0,003 o 0,036 mm ANTES del SC real (el SC redondeado a 4 decimales) dejó la transición
+        /// de entrada en 0 m (un salto) sin aceptar su longitud, y uno que acaba así no creó la región; con el valor exacto
+        /// o a 1 mm, bien.
+        /// </summary>
+        public const double ToleranciaLimiteEntidad = 0.0005;   // 1.24.1: era 200; un eje de montaña real tiene más de 200 curvas con sobreancho
+
+
+        /// <summary>El límite de entidad más cercano a 'pk' si está a menos de ToleranciaLimiteEntidad; si no, 'pk'.</summary>
+        public static double AjustarALimite(double pk, IEnumerable<double> limites)
+        {
+            double mejor = pk, distancia = ToleranciaLimiteEntidad;
+            foreach (var l in limites ?? Enumerable.Empty<double>())
+            {
+                double dd = Math.Abs(l - pk);
+                if (dd < distancia && dd > 0) { distancia = dd; mejor = l; }
+            }
+            return mejor;
+        }
+
+        /// <summary>
+        /// 1.24.1: lleva al límite exacto de una entidad del eje (ver ToleranciaLimiteEntidad) el inicio y el fin de cada
+        /// ensanchamiento y, si el inicio de AddWidening (inicio − transición) cae junto a un límite, corre el inicio para
+        /// que caiga en él. Devuelve cuántos extremos cambió.
+        /// </summary>
+        public static int AjustarALimites(IEnumerable<Ensanchamiento> pedidos, IList<double> limites)
+        {
+            int total = 0;
+            foreach (var p in pedidos ?? Enumerable.Empty<Ensanchamiento>())
+            {
+                double ini = AjustarALimite(p.ProgresivaInicial, limites), fin = AjustarALimite(p.ProgresivaFinal, limites);
+                double inicioAdd = ini - (p.LongitudTransicion ?? 0), ajustado = AjustarALimite(inicioAdd, limites);
+                if (ajustado != inicioAdd) ini = ajustado + (p.LongitudTransicion ?? 0);
+                int n = (ini != p.ProgresivaInicial ? 1 : 0) + (fin != p.ProgresivaFinal ? 1 : 0);
+                p.ProgresivaInicial = ini; p.ProgresivaFinal = fin; p.ExtremosAjustados = n; total += n;
+            }
+            return total;
+        }        /// <summary>Desplazamiento nominal releído frente al pedido (m).</summary>
         public const double ToleranciaNominal = 0.001;
         /// <summary>Desplazamiento medido fuera de las zonas y sobreancho pleno medido frente al pedido (m).</summary>
         public const double ToleranciaMedida = 0.005;

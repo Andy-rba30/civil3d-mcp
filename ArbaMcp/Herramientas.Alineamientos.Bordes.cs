@@ -295,6 +295,26 @@ namespace ArbaMcp
                                 if (!BuscarAlineamientoONull(tr, nombre).IsNull)
                                     throw new ArgumentException("Ya existe el alineamiento '" + nombre + "'. Alineamientos del dibujo: " + string.Join(", ", NombresAlineamientos(tr)) + ". Pasa 'nombre_izquierdo' o 'nombre_derecho' con otro nombre, o usa listar_bordes_calzada para ver los bordes que ya tiene el eje.");
                             pedidos = BordesCalzada.Leer(jsonEns, eje.StartingStation, eje.EndingStation);
+                            // 1.24.1: extremos a menos de medio milímetro de un límite de entidad del eje (TS, SC, CS, ST, PC,
+                            // PT redondeados) se llevan al límite exacto; si no, AddWidening deja la entrada en 0 m (un salto).
+                            if (pedidos.Count > 0)
+                            {
+                                try
+                                {
+                                    var limites = new List<double>();
+                                    foreach (var en in EntidadesDelEje(eje))
+                                    {
+                                        if (en.ProgresivaInicio.HasValue) limites.Add(en.ProgresivaInicio.Value);
+                                        if (en.ProgresivaFin.HasValue) limites.Add(en.ProgresivaFin.Value);
+                                    }
+                                    int ajustados = BordesCalzada.AjustarALimites(pedidos, limites);
+                                    if (ajustados > 0)
+                                        ctx.Avisos.Add(ajustados + " extremo" + (ajustados == 1 ? "" : "s") + " de ensanchamiento a menos de "
+                                            + (BordesCalzada.ToleranciaLimiteEntidad * 1000).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
+                                            + " mm de un límite de entidad del eje (TS, SC, CS, ST, PC o PT) se llevaron a ese límite exacto: Civil 3D no hace la transición si el ensanchamiento empieza o acaba una fracción de milímetro antes.");
+                                }
+                                catch (Exception ex) { Historial.Registrar(HerramientaCrearBordes + ": no se pudieron leer los límites de entidad del eje para ajustar los ensanchamientos: " + ex.Message); }
+                            }
                             // 1.22.1: sin longitud_transicion se usan 40 m (DG-2018, 302.09.02); con 0 explícito, salto.
                             // Aquí, para que la simulación avise igual que la escritura real.
                             foreach (var p in pedidos)

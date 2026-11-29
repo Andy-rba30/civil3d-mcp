@@ -30,7 +30,7 @@ la respuesta literal.
    pavimento, bombeo 2.5, `ancho_carril` 3.6) y `simular: true`. Esperado en `propuesta_norma.curvas` de una SCS:
    `con_espiral: true`, `bombeo_nivelado` (entrada) = TS, `inicio_peralte_total` = SC, `fin_peralte_total` = CS,
    `bombeo_nivelado` (salida) = ST, `fin_bombeo_normal` = TS − Lb con Lb ≤ 20 m, y `pendiente_relativa_pct` 0.5.
-3. **(DECISIVO)** El mismo, sin `simular`. Esperado: `ok: true`, una entrada de Deshacer, y en `listar_peralte` cada
+3. **(DECISIVO)** El mismo, sin `simular` (**probado el 29/11/2026** en una copia vaciada con `ejecutar_codigo`: 5 curvas, 37 progresivas, `verificado: true`, curvas 3 y 4 en 0 % en la inflexión). Esperado: `ok: true`, una entrada de Deshacer, y en `listar_peralte` cada
    curva SCS con sus progresivas en TS, SC, CS y ST. Si el eje tiene una curva en S con espirales, en el punto de
    inflexión los dos carriles en 0 %. Mira la vista de peralte de Civil 3D: sin dientes de sierra.
 4. En el eje B (40 km/h, peralte máximo 12 %, `ancho_carril` 3.0), `aplicar_peralte` con `simular: true`. Esperado:
@@ -44,9 +44,7 @@ la respuesta literal.
    1.8, `simular: true`. Esperado: ninguna curva pasa de 1.8 (`tope_aplicado: true` en las cerradas) y no falla por el
    número de ensanchamientos (hasta 1000).
 7. **(DECISIVO)** El paso 5 sin `simular`: los bordes medidos con el sobreancho pedido (±0,005) y la transición
-   `fuera` del tramo pleno. **Ya probado el 29/11/2026** en una copia: sobreancho exacto en todas las curvas y
-   transición `fuera` en la curva simple; en las curvas con espiral, transición `otra` (el primer ensanchamiento de
-   cada borde con 0 m a la entrada: un salto). Anota si se repite y en qué progresivas.
+   `fuera` del tramo pleno. **Ya probado el 29/11/2026** en una copia: sobreancho exacto en todas las curvas; con el ajuste al límite de entidad, todas las regiones (la primera de cada borde también) con su transición de 40 m y el aviso «N extremos de ensanchamiento ... se llevaron a ese límite exacto». En las curvas con espiral `medido.transicion` sale `otra` (rampa medida de ~35,6 m dentro de la espiral); en la curva simple, `fuera`. Anota si en otro eje aparece una entrada de 0 m.
 
 Informe en `herramientas-dev/informes/informe_validacion_1241_<AAAAMMDD>.md`, con la respuesta literal de cada paso
 decisivo y los valores de TS, SC, CS y ST comparados con el informe de alineamiento de Civil 3D.

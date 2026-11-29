@@ -187,6 +187,38 @@ namespace ArbaMcp.Pruebas
             Assert.Equal(1000, BordesCalzada.MaximoEnsanchamientos);
         }
 
+        // ------------------------------------------------------------------ ajuste al límite de entidad (1.24.1)
+
+        [Fact]
+        public void AjustaAlLimiteSoloDentroDeLaTolerancia()
+        {
+            var limites = new[] { 100.0, 172.982803089, 250.0 };
+            Assert.Equal(172.982803089, BordesCalzada.AjustarALimite(172.9828, limites));      // 0,003 mm antes
+            Assert.Equal(172.982803089, BordesCalzada.AjustarALimite(172.98284, limites));     // 0,037 mm después
+            Assert.Equal(172.981, BordesCalzada.AjustarALimite(172.981, limites));             // 1,8 mm: no se toca
+            Assert.Equal(180.0, BordesCalzada.AjustarALimite(180.0, limites));
+            Assert.Equal(100.0, BordesCalzada.AjustarALimite(100.0, limites));
+            Assert.Equal(5.0, BordesCalzada.AjustarALimite(5.0, null));
+        }
+
+        [Fact]
+        public void AjustaInicioFinYArranqueDeLaTransicion()
+        {
+            var pedidos = BordesCalzada.Leer(J("[{\"borde\":\"izquierdo\",\"progresiva_inicial\":172.9828,\"progresiva_final\":230.0001,\"sobreancho\":0.6,\"longitud_transicion\":40},"
+                + "{\"borde\":\"derecho\",\"progresiva_inicial\":340.0002,\"progresiva_final\":360,\"sobreancho\":0.6,\"longitud_transicion\":40},"
+                + "{\"borde\":\"derecho\",\"progresiva_inicial\":450,\"progresiva_final\":470,\"sobreancho\":0.6,\"longitud_transicion\":40}]"), 0, 1000);
+            int n = BordesCalzada.AjustarALimites(pedidos, new List<double> { 172.982803089, 230.0, 300.0 });
+            Assert.Equal(3, n);
+            Assert.Equal(172.982803089, pedidos[0].ProgresivaInicial);
+            Assert.Equal(230.0, pedidos[0].ProgresivaFinal);
+            Assert.Equal(2, pedidos[0].ExtremosAjustados);
+            // inicio − transición = 300,0002 → 300: el inicio se corre para que AddWidening arranque en el límite
+            Assert.Equal(300.0, pedidos[1].InicioAddWidening, 9);
+            Assert.Equal(1, pedidos[1].ExtremosAjustados);
+            Assert.Equal(450, pedidos[2].ProgresivaInicial);
+            Assert.Equal(0, pedidos[2].ExtremosAjustados);
+        }
+
         // ------------------------------------------------------------------ transición por defecto (1.22.1, tarea 7.6)
         [Fact]
         public void SinLongitudTransicionSeUsan40Metros()
