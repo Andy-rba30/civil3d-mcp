@@ -109,6 +109,25 @@ el primer hueco libre, o aceptar el nombre de una vista de referencia. Hoy se mo
 Junto con esto, `listar_vistas_perfil` como acción de lectura (nombre, eje, extensión) en una herramienta de
 listado que ya exista, no una nueva.
 
+## 6 bis. Corredores y ensamblajes: lo que faltó al armar las intersecciones (29/11/2026)
+
+- **Fallo: `crear_ensamblaje` no inserta `Subassembly.LinkVertical`.** Da «Operation is not valid due to the
+  current state of the object», incluso sola. Se resolvió con un PKT de un enlace vertical («EscalonIsleta»).
+- **Copiar parámetros entre ensamblajes.** Al copiar los de un ensamblaje existente se perdieron los parámetros
+  de lista por lado (`UseSuperelevation` = LeftLO/RightLO del carril, `UseSuperelevationSlope` de la berma): los
+  carriles quedaron sin peralte. Propuesta: en `crear_ensamblaje`, una opción `copiar_de: {ensamblaje, pieza}` que
+  copie todos los parámetros y ajuste por lado los de peralte, o un aviso cuando un LaneSuperelevationAOR queda
+  con `UseSuperelevation` por defecto.
+- **Regiones.** Faltan `borrar_region` (hoy, para dejar el anillo sin sección se deja una región de 1 cm) y
+  `renombrar_region`. Además, `dividir_region` nombra las copias «R01 [Copiar] [Copiar]…»; mejor «R02», «R03»...
+  Encaja en una sola herramienta `regiones` con acciones crear, dividir, rango, borrar y renombrar.
+- **Corredor por plan.** Armar un corredor con 17 regiones obliga a unas 40 llamadas (crear, dividir, ensamblaje,
+  frecuencias, objetivos, superficie, reconstruir). Propuesta: `crear_corredor` con `regiones: [{desde, hasta,
+  ensamblaje | null, frecuencias, objetivos}]`, en una sola transacción y con simulación.
+- **Eje sin peralte = carriles planos.** Un eje sin progresivas críticas deja BeginAlignment y EndAlignment en
+  0 %, y LaneSuperelevationAOR pone el carril a 0 %. Hay que avisarlo en `crear_corredor`, y en `aplicar_peralte`
+  dar una opción `solo_bombeo` que ponga el bombeo normal en el eje sin curvas de peralte.
+
 ## 7. Importar LandXML (herramienta nueva, pareja de `exportar_landxml`)
 
 Pedida por el dueño el 29/11/2026. Caso: paquetes de objetivos de intersecciones, con decenas de alineamientos
