@@ -97,7 +97,27 @@ el primer hueco libre, o aceptar el nombre de una vista de referencia. Hoy se mo
 Junto con esto, `listar_vistas_perfil` como acción de lectura (nombre, eje, extensión) en una herramienta de
 listado que ya exista, no una nueva.
 
-## 7. Comparar ejes con la vía existente sobre la ortofoto (herramienta del puente)
+## 7. Importar LandXML (herramienta nueva, pareja de `exportar_landxml`)
+
+Pedida por el dueño el 29/11/2026. Caso: paquetes de objetivos de intersecciones, con decenas de alineamientos
+de bordes, isletas, sardineles y anillos con su rasante en LandXML. Hoy se importan con `LANDXMLIN` y el cuadro de
+diálogo a mano.
+
+**Propuesta:** `importar_landxml` con:
+- `ruta`;
+- filtro de nombres;
+- `tipo_alineamiento` (`miscelaneo`, `eje`, `desplazado`...);
+- estilo, capa, sitio o sin sitio;
+- si ya existe un nombre: `renombrar`, `omitir` o `error`;
+- `simular`, que lista lo que traería: alineamientos, perfiles y superficies, con longitud y extensión.
+
+Vía API, si existe (`LandXMLImport`), o leyendo el LandXML en el puente y creando cada alineamiento con
+`Alignment.Create` + `AddFixedLine`/`AddFixedCurve`. Después, relectura y comparación con el archivo, con la
+tolerancia de las coordenadas.
+
+Podría unirse con `exportar_landxml` en una sola herramienta `landxml` con `accion: importar | exportar`.
+
+## 8. Comparar ejes con la vía existente sobre la ortofoto (herramienta del puente)
 
 **`comparar_con_ortofoto`:** una sola herramienta de lectura, en el puente (Python, PIL; no usa Civil 3D salvo
 `pk_a_punto`), con dos modos:
