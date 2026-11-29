@@ -162,6 +162,18 @@ listado que ya exista, no una nueva.
   5. «Obra lineal» → crea alineamientos, perfiles y un corredor propio por glorieta.
 - Trampas: `ROUNDABOUTREMOVEAPPROACH` con «Demasiadas entidades designadas» borró brazos de más; para designar
   la rotonda o las líneas hay que apagar las demás capas (se hizo con `vla-put-LayerOn` y se restauró).
+- **Intersección en T (`_CreateIntersection`):** el asistente toma la P.K. 0+000 de la vía principal como punto
+  de la T (la columna P.K. del asistente siempre muestra 0+000). Con un eje largo, los desfases y retornos salen
+  en el sitio equivocado («Sin solución», retornos de longitud 0 o cruzados). Solución usada: un **eje auxiliar
+  recto** del tramo de la T (copia de la tangente de la vía principal, con su rasante copiada cada 5 m) con
+  `ReferencePointStation` tal que la P.K. 0 cae en la T; desplazado unos cm para que el asistente no detecte
+  también el eje original, y el ramal prolongado esos cm para que **termine** sobre el auxiliar (si lo cruza, el
+  asistente crea cuatro cuadrantes y falla). Retornos de tres centros: R1 55 / L1 17,25 / R2 18 / R3 55 /
+  L3 17,25 (desplazamiento 1,80 m). Después se cambiaron los ensamblajes de Autodesk por los del proyecto.
+- **`asignar_objetivos` con varios objetivos en el mismo parámetro:** cada elemento del lote reemplaza al
+  anterior (y la verificación falla). El asistente pone dos objetivos al carril de los retornos (eje del ramal y
+  borde de la vía principal). Se resolvió con una polilínea 3D en «L» con cotas como objetivo único. Propuesta:
+  aceptar `objetivo` como lista (o `agregar: true`) para dejar varios objetivos, como hace Civil 3D.
 - Herramienta propuesta: `glorieta` con acciones `crear` (desde un JSON de parámetros, si alguna vez hay API, o
   generando un guion para el puntero) y `verificar_cotas` (comparar los perfiles «Niveles ajustados» de cada
   brazo con la rasante de diseño de la vía, como el script `chkz`).
