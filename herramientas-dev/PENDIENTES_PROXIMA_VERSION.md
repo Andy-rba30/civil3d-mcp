@@ -1,0 +1,116 @@
+# Pendientes para la próxima versión del MCP (después de la 1.24.1)
+
+Este archivo recoge lo que en obra (28 y 29/11/2026) se tuvo que hacer con `ejecutar_codigo`, con LISP por
+`ejecutar_comando` o con scripts externos, porque ninguna herramienta lo cubría.
+
+Criterio del dueño: **no llenar el MCP de herramientas**. Lo que se pueda agrupar va en una sola herramienta
+con acciones, o se añade como parámetro de una que ya existe. Antes de programar, plan y aprobación (CLAUDE.md).
+
+## 1. `editar_alineamiento` (herramienta nueva que agrupa varias acciones)
+
+Una sola herramienta con `accion`. Todas las acciones siguen el mismo patrón: simular, copia de seguridad,
+antes y después (`listar_pis`), aviso de lo que depende del eje (perfiles, vistas, bordes, corredores) y relectura.
+
+| Acción | Caso real | Cómo se hizo | API confirmada |
+|---|---|---|---|
+| `prolongar` / `recortar` | Alargar la tangente final de un eje secundario 43,2 m | ejecutar_codigo | `AlignmentEntityCollection.AddFixedLine(prevId, distancia)`: colineal, pero deja un PI de deflexión 0 |
+| `unir` | Continuar el eje principal con un enlace de R 600 desde su PC | ejecutar_codigo | `Entities.Remove`, `AddFixedLine(prevId, p1, p2)`, `AddFreeCurve(idA, idB, punto)`: da R 599,9998, hay que forzar el radio |
+| `borrar` | Rehacer dos ejes sobre el eje de la vía existente | LISP `vla-delete` por `ejecutar_comando` | Borra también sus perfiles y vistas. Avisar si hay bordes (desfases) o corredores que lo usan |
+| `renombrar` | Perfiles y ejes | ejecutar_codigo | `Profile.Name` / `Alignment.Name` escribibles |
+| `reemplazar` | Eje rehecho con el mismo nombre (borrar y crear) | LISP + `crear_alineamiento_desde_polilinea` | Debería conservar estilo, capa, conjunto de etiquetas y, si se pide, reproyectar sus rasantes (ver 2) |
+
+Mejoras a `crear_alineamiento_desde_polilinea` (no hace falta una herramienta nueva):
+- Aceptar `vertices: [[x,y], ...]` en lugar de una polilínea. Hoy hay que dibujar la polilínea con `_.PLINE` por
+  `ejecutar_comando`, y con `OSNAPCOORD` = 2 la referencia a objetos puede mover los vértices tecleados. Esta vez
+  no los movió, pero no está garantizado. Además la polilínea queda en la capa actual y hay que borrarla después.
+- Permitir `radios_por_pi` también con `velocidad_diseno`, como ahora.
+
+## 2. `editar_rasante` (herramienta nueva)
+
+Pedida por el dueño el 28/11, porque `crear_rasante` falla si el perfil ya existe. Acciones: añadir, quitar o
+mover PVI, cambiar la longitud de curva y reemplazar la lista de PVI, con los mismos cálculos que `crear_rasante`
+(tramos, A, K, si la curva cabe). Editar los PVI en su sitio es frágil:
+- `PVIs.RemoveAt(índice)` solo funciona si antes se quita su curva con `Entities.Remove(pvi.VerticalCurve)`.
+- `AddPVI` falla más allá del final del perfil.
+- Dentro de la misma transacción, `GetProfileIds()` sigue devolviendo los perfiles borrados.
+
+La estrategia que funcionó:
+1. Crear la rasante nueva completa.
+2. Comprobar que coincide con la vieja hasta la progresiva de corte.
+3. Copiar estilo y capa.
+4. Cambiar la línea base con `Baseline.SetAlignmentAndProfile`.
+5. Borrar la vieja.
+6. Renombrar la nueva.
+
+No escribir `ProfilePVI.Station`: abrió un cuadro modal que colgó Civil 3D.
+
+**Acción nueva: `reproyectar`.** Cuando un eje se rehace (1, `reemplazar`), pasar los PVI de su rasante al eje
+nuevo por posición: la XY del PVI en el eje viejo se proyecta en el eje nuevo. Se hizo a mano con un script el
+29/11 (ramal y vía local rehechos 1 a 5 m al lado). Avisar de los PVI que caen fuera del eje nuevo y de los
+tramos nuevos sin PVI.
+
+## 3. `aplicar_peralte`: parámetros nuevos (sin herramienta nueva)
+
+- **`pis: [3, 4, 5]`** para escribir solo en las curvas sin peralte de un eje que ya tiene peralte en otras.
+  Caso: eje con peralte nativo en las curvas 1 y 2; a las curvas 3, 4 (en S, con espirales) y 5 se les escribió
+  con ejecutar_codigo los valores de la propuesta de la norma. Hoy la herramienta rechaza todo el eje si
+  cualquier curva tiene peralte. Avisar si la transición de una curva nueva pisa la de una curva que ya lo tiene.
+- **`reemplazar: true`** (con confirmación explícita) para vaciar y reescribir. Hoy se vacía con
+  `SuperelevationCriticalStationCollection.RemoveAt(i)` por ejecutar_codigo.
+- Nota de API: los nombres de región son `BeginingAttainmentRegion` (sic) y `EndingAttainmentRegion`, no
+  Increasing/Decreasing.
+
+## 4. `crear_bordes_calzada`: correcciones y parámetros
+
+- **Fallo: transición que empieza en el inicio del eje.** Si `InicioAddWidening` cae en la progresiva inicial,
+  Civil 3D funde el ensanchamiento con la primera región, no hay transición de entrada y la de salida queda en
+  0 m: un escalón en el PT. Dejar un margen y avisar. Caso: ramal con el PC en 0+030,67. Se arregló pasando
+  `longitud_transicion` 30.
+- **`reemplazar: true`** para borrar los bordes del eje y crearlos de nuevo. Hoy se borran con LISP. Se hizo 3
+  veces en un día: al pasar de 6,60 a 7,20 m, tras añadir peralte y al cambiar la L del vehículo.
+- **Vehículos articulados con la Tabla 202.01:** para el T3S3 (separación de ejes 5,40 / 11,90 m) usar por
+  defecto L = √(5,40² + 11,90²) = 13,07 m, la suma de cuadrados de cada tramo. Ahora `longitud_vehiculo` es
+  obligatoria para los articulados y es fácil poner un valor redondo (12,5) sin base.
+- **Piso de 0,40 m con reducción:** con la T302.20, R 700 da 0,02 m y la herramienta lo sube a 0,40 m. Para el
+  dueño, por debajo de 0,40 m no se pone sobreancho (302.09.03). Revisar P7 y que el resultado sea 0.
+- **Recalcular tras el peralte:** si el eje recibe peralte después de crear los bordes, la transición de una
+  curva simple debería pasar a la del peralte (302.09.02). Hoy hay que rehacer los bordes (ver `reemplazar`).
+- **Opcional: `tipo_transicion`** `lineal` (por defecto, DG-2018 Fig. 302.19) o `curva_recta_curva`, para
+  redondear los quiebres del borde. API: `AlignmentTransition.TransitionType` (escribible) y
+  `CurveLineCurveTransitionDescription.EntryCurveRadius/ExitCurveRadius`. Enumerado:
+  Linear, CurveLineCurve, CurveCurveReverseCurve, CurveReverseCurve. Probado solo en simulación.
+- **Explicar el XML:** el método «formula estandar» del XML de criterios (fórmula del Green Book en Civil 3D)
+  usa `{w}` = ancho de carril en lugar del ancho del vehículo y sobredimensiona unos 1,4 m en calzadas de 2
+  carriles (en R 550 dio 2,00 m contra 0,63 m de la F46). Añadirlo al aviso o a la documentación de la norma.
+
+## 5. `ejecutar_comando`: modo LISP
+
+`lisp: true` para enviar una expresión, no esperar a que empiece un comando y devolver su valor. Hoy hay que
+añadir `(command "_.REGEN")` y leer el resultado de USERS1–3, o escribir un archivo en %TEMP%. Se usó para
+borrar ejes y bordes, listar las vistas de perfil con su extensión y moverlas.
+
+## 6. `crear_perfil_terreno_y_vista`: ubicación de la vista
+
+La colocación automática pone la vista «a la derecha del eje», encima de la planta y la ortofoto, cuando el
+dibujo tiene sus vistas en otra zona. Opción: colocar la vista junto a las vistas que ya hay en el dibujo, en
+el primer hueco libre, o aceptar el nombre de una vista de referencia. Hoy se movieron con `_.MOVE` por LISP.
+Junto con esto, `listar_vistas_perfil` como acción de lectura (nombre, eje, extensión) en una herramienta de
+listado que ya exista, no una nueva.
+
+## 7. Comparar ejes con la vía existente sobre la ortofoto (herramienta del puente)
+
+**`comparar_con_ortofoto`:** una sola herramienta de lectura, en el puente (Python, PIL; no usa Civil 3D salvo
+`pk_a_punto`), con dos modos:
+- **`verificar`:** para un eje (y sus bordes) da, cada N m, los bordes del asfalto existente medidos en la
+  ortofoto respecto al eje: desviación del centro, ancho y si los bordes del diseño caen dentro.
+- **`trazar`:** propone el eje del asfalto existente: centros iterados, Douglas-Peucker y PI con el radio que
+  mejor ajusta. Lo devuelve como `vertices` para `crear_alineamiento_desde_polilinea`.
+
+Método que funcionó el 29/11:
+1. Leer los JPG con su `.jgw` (WGS84 UTM).
+2. Sacar franjas perpendiculares de ±7 m y tomar la mediana del gris en 4 m.
+3. Detectar los bordes por el gradiente más fuerte a cada lado, iterar dos veces y filtrar los anchos fuera de
+   5,8–7,7 m.
+
+Precisión de ±0,2–0,4 m: bastó para realinear dos ejes y medir anchos de 6,3–7,2 m. Parámetros: carpeta del
+mosaico, eje, rango, paso. El ECW necesita GDAL con el controlador ECW, que no está; los JPG sí.
