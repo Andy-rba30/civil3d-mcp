@@ -1130,3 +1130,17 @@ un corredor con un ensamblaje creado por el plugin (pasos 4, 6 y 7 de `VALIDACIO
   tuvo 0 diferencias de parámetros y enganches con la hecha con el original.
 - Argumentos fijos de Composer: `DeltaX1`/`DeltaY1`, `Angle8`/`Distance8`/`AngleReferencePoint8`/`ReverseAngleReference8`,
   `DestPoint`/`InterpolateParam`, `IntersectionTwoPointsSlope_*`, `ArcPoint2` (el número no depende del ActivityId).
+
+## 1.24.1: espirales en `listar_pis` y `aplicar_peralte` (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` (`buscar_api`); **por verificar** en Civil 3D 2027:
+
+- `AlignmentEntity.SubEntityCount` y su índice `[j]` (ya usados en 1.15.0 con `AlignmentArc`): ahora también con
+  `AlignmentSCS`, `AlignmentSpiral` y demás grupos.
+- `AlignmentSubEntity.StartStation`; `EndStation` y `Length` se leen por reflexión (`Api.Leer`).
+- `AlignmentSubEntityArc.Radius`, `Delta`, `Clockwise`, `PIStation` y `PIPoint`.
+- `AlignmentSubEntitySpiral.RadiusIn`, `RadiusOut` y `A`. Por verificar qué valor da un extremo recto (0, infinito o
+  muy grande): `TablaPi.EsRecta` acepta los tres.
+- `SuperelevationCurveCollection.AddUserDefinedCurve(sub, sub)` con el `AlignmentSubEntityArc` de una SCS (antes, solo
+  con el de un `AlignmentArc`).
+

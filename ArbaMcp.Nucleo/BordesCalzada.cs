@@ -216,7 +216,7 @@ namespace ArbaMcp.Nucleo
     {
         public const string Izquierdo = "izquierdo";
         public const string Derecho = "derecho";
-        public const int MaximoEnsanchamientos = 200;
+        public const int MaximoEnsanchamientos = 1000;   // 1.24.1: era 200; un eje de montaña real tiene más de 200 curvas con sobreancho
         /// <summary>Desplazamiento nominal releído frente al pedido (m).</summary>
         public const double ToleranciaNominal = 0.001;
         /// <summary>Desplazamiento medido fuera de las zonas y sobreancho pleno medido frente al pedido (m).</summary>

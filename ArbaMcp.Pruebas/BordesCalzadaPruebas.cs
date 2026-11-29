@@ -180,9 +180,11 @@ namespace ArbaMcp.Pruebas
             var partes = Enumerable.Range(0, BordesCalzada.MaximoEnsanchamientos + 1)
                 .Select(i => "{\"borde\":\"izquierdo\",\"progresiva_inicial\":" + (i * 10) + ",\"progresiva_final\":" + (i * 10 + 5) + ",\"sobreancho\":0.5,\"longitud_transicion\":0}");
             // longitud_transicion 0 desde la 1.22.1 (tarea 7.6): sin ella, los 40 m por defecto sacarían el primero del eje
-            // antes de llegar al elemento 201, y lo que se prueba aquí es el límite de 200
-            var ex = Assert.Throws<ArgumentException>(() => BordesCalzada.Leer(J("[" + string.Join(",", partes) + "]"), 0, 5000));
-            Assert.Contains("más de 200", ex.Message);
+            // antes de llegar al último elemento, y lo que se prueba aquí es el límite. 1.24.1: el límite pasó de 200 a
+            // 1000 (cambio pedido); el eje se alarga para que los MaximoEnsanchamientos + 1 tramos quepan en él
+            var ex = Assert.Throws<ArgumentException>(() => BordesCalzada.Leer(J("[" + string.Join(",", partes) + "]"), 0, (BordesCalzada.MaximoEnsanchamientos + 2) * 10));
+            Assert.Contains("más de " + BordesCalzada.MaximoEnsanchamientos, ex.Message);
+            Assert.Equal(1000, BordesCalzada.MaximoEnsanchamientos);
         }
 
         // ------------------------------------------------------------------ transición por defecto (1.22.1, tarea 7.6)

@@ -26,7 +26,7 @@ import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
 
-__version__ = "1.24.0"
+__version__ = "1.24.1"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
@@ -653,7 +653,15 @@ async def _crear_bordes_con_norma(nombre: str, parametros: list, datos: dict) ->
             return con_ms({"ok": False, "error": motivo + " No se llamó a crear_bordes_calzada: crea los bordes sin "
                                                           "velocidad_diseno, con tus 'ensanchamientos'.",
                            "lecturas": lecturas})
-        propuesta = await anyio.to_thread.run_sync(lambda: norma_bordes.proponer(base, ctx, tabla))
+        # 1.24.1: el peralte del eje, para desarrollar el sobreancho en su transición (302.09.02). Si no se puede leer,
+        # se sigue sin él (40 m en las curvas simples, con aviso)
+        peralte = None
+        if not ctx.get("longitud_transicion_usuario"):
+            r_peralte = await _ejecutar("listar_peralte", _args_lectura({"alineamiento": eje}, pedido), TIMEOUT_LECTURA)
+            if "error" not in r_peralte and isinstance(r_peralte.get("resultado"), dict):
+                peralte = r_peralte["resultado"]
+                lecturas["listar_peralte"] = r_peralte.get(CLAVE_ID_LOG)
+        propuesta = await anyio.to_thread.run_sync(lambda: norma_bordes.proponer(base, ctx, tabla, peralte))
         d, origen_d, aviso_d = norma_bordes.desplazamiento(args, ctx)
         if aviso_d:
             propuesta["avisos"].insert(0, aviso_d)

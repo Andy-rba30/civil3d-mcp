@@ -357,8 +357,10 @@ namespace Autodesk.Civil.DatabaseServices
         public int SubEntityCount => 0;
         public AlignmentSubEntity this[int i] => new AlignmentSubEntity();
     }
-    public class AlignmentSubEntity { }
-    public class AlignmentSubEntityArc : AlignmentSubEntity { public Point2d PIPoint => new Point2d(); }
+    // 1.24.1 (listar_pis con espirales): progresiva de inicio de cada subentidad, datos del arco y de la espiral
+    public class AlignmentSubEntity { public double StartStation => 0; }
+    public class AlignmentSubEntityArc : AlignmentSubEntity { public Point2d PIPoint => new Point2d(); public double Radius { get; set; } public double Delta { get; set; } public bool Clockwise => false; public double PIStation => 0; }
+    public class AlignmentSubEntitySpiral : AlignmentSubEntity { public double RadiusIn => 0; public double RadiusOut => 0; public double A { get; set; } }
     public class AlignmentCurve : AlignmentEntity { public double StartStation => 0; public double EndStation => 0; public double Length { get; set; } }
     public class AlignmentLine : AlignmentCurve { }
     public class AlignmentArc : AlignmentCurve { public double Radius { get; set; } public double Delta { get; set; } public double PIStation => 0; public bool Clockwise => false; }

@@ -236,6 +236,97 @@ namespace ArbaMcp.Pruebas
             Assert.Null(tabla.ComoDiccionario()["unidades"]);
         }
 
+        // ---------------------------------------------------------------- espirales (1.24.1)
+        /// <summary>Arco de radio r y deflexión d (rad) que empieza en (x0, 0) con rumbo este y gira a la izquierda.</summary>
+        private static EntidadEje Arco(double x0, double r, double d, double s0)
+            => new EntidadEje
+            {
+                Tipo = EntidadEje.Curva, Radio = r, DeflexionRad = d, Horario = false,
+                PuntoInicio = new Punto2(x0, 0), PuntoFin = new Punto2(x0 + r * Math.Sin(d), r - r * Math.Cos(d)),
+                ProgresivaInicio = s0, ProgresivaFin = s0 + r * d, ProgresivaPi = s0 + r * Math.Tan(d / 2)
+            };
+
+        private static EntidadEje Clotoide(double s0, double s1, double? rIn, double? rOut)
+            => new EntidadEje { Tipo = EntidadEje.Espiral, ProgresivaInicio = s0, ProgresivaFin = s1, Longitud = s1 - s0, RadioEntrada = rIn, RadioSalida = rOut, ParametroA = 134.16 };
+
+        [Fact]
+        public void CurvaConEspiralesEsUnSoloPiConSusEspirales()
+        {
+            double d = 100.0 / 300.0;
+            var entidades = new List<EntidadEje>
+            {
+                Linea(new Punto2(-200, 0), new Punto2(-100, 0), 0, 100),
+                Clotoide(100, 160, 0, 300),            // TS → SC: llega desde la recta (radio inicial 0 = infinito)
+                Arco(0, 300, d, 160),                   // SC = 160, CS = 260
+                Clotoide(260, 320, 300, null),          // CS → ST: sale hacia la recta (radio final sin valor = infinito)
+                Linea(new Punto2(400, 100), new Punto2(500, 200), 320, 500)
+            };
+            var tabla = TablaPi.Calcular("Eje E", entidades, 0, 500, new Punto2(-200, 0), new Punto2(500, 200));
+            var fila = Assert.Single(tabla.Pis);
+            var dic = fila.ComoDiccionario();
+            Assert.Equal("curva", dic["tipo"]);
+            Assert.Equal(true, dic["tiene_curva"]);
+            Assert.Equal(160.0, (double)dic["progresiva_pc"], 6);
+            Assert.Equal(260.0, (double)dic["progresiva_pt"], 6);
+            var entrada = (Dictionary<string, object>)dic["espiral_entrada"];
+            var salida = (Dictionary<string, object>)dic["espiral_salida"];
+            Assert.Equal(100.0, (double)entrada["progresiva_ts"], 6);
+            Assert.Equal(160.0, (double)entrada["progresiva_sc"], 6);
+            Assert.Equal(60.0, (double)entrada["longitud"], 6);
+            Assert.Equal(260.0, (double)salida["progresiva_cs"], 6);
+            Assert.Equal(320.0, (double)salida["progresiva_st"], 6);
+            Assert.Equal("0+320.000", salida["progresiva_st_texto"]);
+            // deflexión total = Δ del arco + L/(2R) de cada espiral; la del arco sigue en deflexion_grados
+            Assert.Equal((d + 2 * 60.0 / 600.0) * 180 / Math.PI, (double)dic["deflexion_total_grados"], 3);
+            Assert.Equal(d * 180 / Math.PI, (double)dic["deflexion_grados"], 3);
+        }
+
+        [Fact]
+        public void CurvaSinEspiralesNoTraeEspirales()
+        {
+            var entidades = new List<EntidadEje> { Linea(new Punto2(-100, 0), new Punto2(0, 0), 0, 100), Arco(0, 300, 0.3, 100) };
+            var dic = Assert.Single(TablaPi.Calcular("Eje E", entidades, 0, 190, null, null).Pis).ComoDiccionario();
+            Assert.Null(dic["espiral_entrada"]);
+            Assert.Null(dic["espiral_salida"]);
+            Assert.Null(dic["deflexion_total_grados"]);
+        }
+
+        [Fact]
+        public void EspiralEntreDosCurvasNoSePegaYQuedaNoSoportada()
+        {
+            // curva compuesta: la espiral va de R 300 a R 200 (los dos extremos finitos)
+            var entidades = new List<EntidadEje> { Arco(0, 300, 0.2, 100), Clotoide(160, 200, 300, 200), Arco(0, 200, 0.2, 200) };
+            var tabla = TablaPi.Calcular("Eje E", entidades, 0, 300, null, null);
+            Assert.Equal(3, tabla.Pis.Count);
+            Assert.Equal("espiral", tabla.Pis[1].Tipo);
+            Assert.False(tabla.Pis[1].TieneCurva);
+            Assert.Contains("tipo no soportado todavía", tabla.Pis[1].Aviso);
+            Assert.Null(tabla.Pis[0].EspiralSalida);
+            Assert.Null(tabla.Pis[2].EspiralEntrada);
+        }
+
+        [Fact]
+        public void CurvaEnSConEspiralesPegaCadaEspiralASuCurva()
+        {
+            // curva A, su espiral de salida hasta el punto de inflexión (R → infinito), la espiral de entrada de B y B
+            var entidades = new List<EntidadEje> { Arco(0, 300, 0.2, 100), Clotoide(160, 220, 300, 0), Clotoide(220, 280, 0, 250), Arco(0, 250, 0.2, 280) };
+            var tabla = TablaPi.Calcular("Eje E", entidades, 0, 400, null, null);
+            Assert.Equal(2, tabla.Pis.Count);
+            Assert.Equal(220.0, tabla.Pis[0].EspiralSalida.ProgresivaFin, 6);
+            Assert.Equal(220.0, tabla.Pis[1].EspiralEntrada.ProgresivaInicio, 6);
+            Assert.Null(tabla.Pis[0].EspiralEntrada);
+            Assert.Null(tabla.Pis[1].EspiralSalida);
+        }
+
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData(0.0, true)]
+        [InlineData(-1.0, true)]
+        [InlineData(1e9, true)]
+        [InlineData(double.PositiveInfinity, true)]
+        [InlineData(300.0, false)]
+        public void RadioDeExtremoQueEsRecta(double? radio, bool recta) => Assert.Equal(recta, TablaPi.EsRecta(radio));
+
         // ---------------------------------------------------------------- ejes sin PI
         [Fact]
         public void UnaSolaTangenteNoTienePiYUnEjeVacioAvisa()

@@ -199,7 +199,8 @@ def test_dos_curvas_en_el_borde_interior_sin_factor_por_defecto(servidor, puente
     """P5, opción F (decidida por el dueño el 20/11/2026): sin reduccion_t30220 se aplica Sa entero, aunque la calzada
     sea de 7,20 m y el radio esté en la T302.20. Antes (opción A) se aplicaba el factor por defecto: cambio pedido."""
     r = crear(puente, eje="Eje 1", simular=True, pedido="bordes con sobreancho", **PROYECTO)
-    assert llamadas(servidor) == ["listar_pis", HERRAMIENTA]
+    # 1.24.1: el puente lee también el peralte del eje (aquí el plugin falso no lo tiene: sigue con 40 m)
+    assert llamadas(servidor) == ["listar_pis", "listar_peralte", HERRAMIENTA]
     args, ens = enviados(servidor)
     assert args["desplazamiento"] == pytest.approx(3.6)
     assert args["simular"] is True and args["pedido"] == "bordes con sobreancho"
@@ -594,3 +595,84 @@ def test_casos_norma_reales_comprueba_el_sobreancho(memoria):
     salida = io.StringIO()
     assert casos_norma_reales.main(["--memoria", str(memoria)], salida) == 1
     assert "faltan F47" in salida.getvalue()
+
+
+# ---------------------------------------------------------------------------------------------- 1.24.1
+def curva_espiral(numero, giro, radio, ts, pc, pt, st):
+    return {**curva(numero, giro, radio, pc, pt),
+            "espiral_entrada": {"progresiva_ts": ts, "progresiva_sc": pc, "longitud": pc - ts},
+            "espiral_salida": {"progresiva_cs": pt, "progresiva_st": st, "longitud": st - pt}}
+
+
+EJES["Eje con espirales"] = {"fin": 1200, "pis": [curva_espiral(1, "izquierda", 80, 200, 230, 330, 360),
+                                                   curva_espiral(2, "derecha", 80, 600, 665, 765, 830)]}
+# Peralte del Eje 1 como lo da listar_peralte: la curva 1 con su bombeo nivelado en 200 y peralte total de 236 a 330
+PERALTE_EJE_1 = {"alineamiento": "Eje 1", "curvas": [{"nombre": "Curva.1", "estaciones": [
+    {"progresiva": 190.0, "tipo": "EndNormalCrown"}, {"progresiva": 200.0, "tipo": "LevelCrown"},
+    {"progresiva": 210.0, "tipo": "ReverseCrown"}, {"progresiva": 236.0, "tipo": "BeginFullSuper"},
+    {"progresiva": 330.0, "tipo": "EndFullSuper"}, {"progresiva": 356.0, "tipo": "ReverseCrown"},
+    {"progresiva": 366.0, "tipo": "LevelCrown"}, {"progresiva": 376.0, "tipo": "BeginNormalCrown"}]}]}
+
+
+def test_con_espirales_el_sobreancho_va_del_sc_al_cs_y_se_desarrolla_en_la_espiral(servidor, puente, plugin):
+    """302.09.02: en las curvas con espiral, en la longitud de la espiral (30 m en la curva 1); si mide 40 m o más,
+    40 m (la curva 2 tiene espirales de 65 m)."""
+    crear(puente, eje="Eje con espirales", simular=True, **PROYECTO)
+    _, ens = enviados(servidor)
+    assert [(e["progresiva_inicial"], e["progresiva_final"], e["longitud_transicion"]) for e in ens] == [
+        (230, 330, 30), (665, 765, 40)]
+
+
+def test_curva_simple_con_peralte_usa_su_transicion(servidor, puente, plugin):
+    """302.09.02: «en la misma longitud utilizada para la transición del peralte»: pleno donde el peralte es total
+    (236 a 330) y transición del bombeo nivelado al peralte total (36 m)."""
+    servidor.respuestas["listar_peralte"] = {"ok": True, "tool": "listar_peralte", "id_log": "id-peralte", "result": PERALTE_EJE_1}
+    r = crear(puente, eje="Eje 1", simular=True, **PROYECTO)
+    _, ens = enviados(servidor)
+    assert (ens[0]["progresiva_inicial"], ens[0]["progresiva_final"], ens[0]["longitud_transicion"]) == (236, 330, 36)
+    assert ens[1]["longitud_transicion"] == 40         # la curva 2 no tiene peralte: 40 m
+    p = r["propuesta_norma"]
+    assert p["lecturas"] == {"listar_pis": "id-listar-pis", "listar_peralte": "id-peralte"}
+    assert "transición del peralte" in p["curvas"][0]["transicion_origen"]
+
+
+def test_sin_peralte_avisa_que_usa_40_m(servidor, puente, plugin):
+    r = crear(puente, eje="Eje 1", simular=True, **PROYECTO)
+    assert any("no tiene peralte" in a and "aplicar_peralte" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_longitud_transicion_del_usuario_manda_y_no_lee_el_peralte(servidor, puente, plugin):
+    crear(puente, eje="Eje 1", simular=True, longitud_transicion=25, **PROYECTO)
+    assert llamadas(servidor) == ["listar_pis", HERRAMIENTA]
+    _, ens = enviados(servidor)
+    assert [e["longitud_transicion"] for e in ens] == [25, 25] and ens[0]["progresiva_inicial"] == 220
+
+
+def test_tope_del_sobreancho(servidor, puente, plugin):
+    r = crear(puente, eje="Eje cerrado", simular=True, sobreancho_maximo=1.8, **{**PROYECTO, "velocidad_diseno": 30})
+    _, ens = enviados(servidor)
+    assert [e["sobreancho"] for e in ens] == [1.8, 1.8]
+    c = r["propuesta_norma"]["curvas"][0]
+    assert c["tope_aplicado"] is True and c["sobreancho_sin_factor"] > 1.8
+    assert any("sobreancho_maximo" in a and "no da tope" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_vehiculo_articulado_con_su_l(servidor, puente, plugin):
+    """P6: con 'longitud_vehiculo' el articulado se acepta, con su L y un aviso."""
+    r = crear(puente, eje="Eje 1", simular=True, longitud_vehiculo=12.5, **{**PROYECTO, "vehiculo_diseno": "T3S3"})
+    _, ens = enviados(servidor)
+    assert ens[0]["sobreancho"] == round(sa(2, 80, 12.5, 60), 4)
+    p = r["propuesta_norma"]
+    assert p["proyecto"]["l_m"] == 12.5 and "usuario" in p["proyecto"]["l_origen"]
+    assert "longitud_vehiculo" in p["curvas"][0]["nota_l"]
+
+
+def test_longitud_vehiculo_no_valida_pregunta(servidor, puente, plugin):
+    r = crear(puente, eje="Eje 1", longitud_vehiculo=-3, **PROYECTO)
+    assert servidor.llamadas == [] and r["faltan"][0]["dato"] == "longitud_vehiculo"
+
+
+def test_transiciones_del_peralte_de_listar_peralte():
+    t = ns.transiciones_del_peralte(PERALTE_EJE_1)
+    assert t == [{"nombre": "Curva.1", "bfs": 236.0, "efs": 330.0, "lc_entrada": 200.0, "lc_salida": 366.0}]
+    assert ns.transiciones_del_peralte(None) == [] and ns.transiciones_del_peralte({"curvas": [{"estaciones": []}]}) == []

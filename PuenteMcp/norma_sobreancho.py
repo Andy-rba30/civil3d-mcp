@@ -55,12 +55,19 @@ CAMPOS_PROYECTO = {
     "vehiculo_diseno": (str, "Vehículo de diseño de la T202.01 por su código (VL, B2...) o su nombre: da L, la distancia "
                              "del frente al eje trasero. Si no está o es articulado (sin L), 'faltan' trae los válidos"),
     "longitud_transicion": (float, "Longitud (m) del desarrollo lineal del sobreancho, antes del PC y después del PT. "
-                                   "Por defecto 40 m (302.09)"),
+                                   "Sin ella (1.24.1, 302.09.02): en una curva con espirales, la espiral (40 m si mide más); "
+                                   "en una curva simple, la transición del peralte que ya tenga el eje (aplica antes "
+                                   "aplicar_peralte); si no hay peralte, 40 m"),
     "reduccion_t30220": (bool, "Reducir el sobreancho con el factor de la Tabla 302.20 (DG-2018). Por defecto false: se "
                                "aplica el sobreancho entero de la fórmula (decisión P5 del dueño, opción F). Con true, y "
                                "solo con ancho_calzada de 7,20 m y velocidad_diseno ≤ 80 km/h: sobreancho × factor (entre "
                                "dos radios de la tabla, el factor mayor; sin bajar de 0,40 m). Con otra calzada o más de "
                                "80 km/h no se reduce y se avisa. Úsalo solo si el usuario lo pide"),
+    # 1.24.1
+    "sobreancho_maximo": (float, "Opcional. Tope del sobreancho en m (por ejemplo 1.80). La DG-2018 no da tope: es un "
+                                 "criterio del proyectista y la respuesta lo avisa en cada curva que lo alcanza"),
+    "longitud_vehiculo": (float, "Opcional. L del vehículo de diseño en m (del frente al eje trasero), para un vehículo "
+                                 "articulado (T3S3...), que la T202.01 no trae, o para usar otro valor. Se avisa (P6)"),
 }
 OBLIGATORIOS = ("velocidad_diseno", "numero_carriles", "ancho_calzada", "vehiculo_diseno")
 # Lo que el plugin tiene que publicar para que el puente amplíe la herramienta.
@@ -73,8 +80,11 @@ DESCRIPCION = (
     "'vehiculo_diseno' (código de la T202.01: VL, B2...) dentro de 'args' (y 'longitud_transicion' opcional), el puente "
     "lee las curvas del eje con listar_pis, calcula el sobreancho de cada curva con la F46 de la 302.09, Sa = "
     "n(R − √(R² − L²)) + V/(10√R), entero (sin el factor de la T302.20: decisión P5 del dueño), y lo pone solo en el "
-    "borde INTERIOR de la curva, del PC al PT, con un desarrollo lineal de 40 m (o longitud_transicion) antes del PC y "
-    "después del PT. Un sobreancho menor de 0,40 m no se aplica. Solo si el usuario pide la reducción de la T302.20, "
+    "borde INTERIOR de la curva, con un desarrollo lineal (302.09.02, desde 1.24.1): en una curva con espirales, del SC "
+    "al CS y en la espiral (40 m si mide más); en una curva simple, donde el peralte del eje es total y en su transición "
+    "(el puente lee listar_peralte: aplica antes aplicar_peralte); sin peralte, del PC al PT con 40 m; o "
+    "'longitud_transicion' si la das. 'sobreancho_maximo' pone un tope (no es de la DG-2018) y 'longitud_vehiculo' da la L "
+    "de un vehículo articulado (T3S3...). Un sobreancho menor de 0,40 m no se aplica. Solo si el usuario pide la reducción de la T302.20, "
     "pasa 'reduccion_t30220': true (vale con calzada de 7,20 m y V ≤ 80 km/h; el reducido no baja de 0,40 m; si no "
     "vale, se aplica el entero y se avisa). No pases 'ensanchamientos' (los calcula el puente) ni "
     "'desplazamiento' salvo que el usuario lo pida (por defecto ancho_calzada / 2). Si falta un dato responde 'faltan' "
@@ -284,14 +294,21 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
     elif elegido is None:
         faltan.append(n._falta("vehiculo_diseno", f"'{proyecto.get('vehiculo_diseno')}' no es un vehículo de la "
                                                   f"{REF_VEHICULOS}. Con L: {detalle}.", codigos))
-    elif elegido.get("l_m") is None:
+    l_usuario = _numero(proyecto.get("longitud_vehiculo"))
+    if proyecto.get("longitud_vehiculo") is not None and (l_usuario is None or l_usuario <= 0):
+        faltan.append(n._falta("longitud_vehiculo", "L del vehículo en m (> 0), del frente al eje trasero."))
+        l_usuario = None
+    elif elegido is not None and elegido.get("l_m") is None and l_usuario is None:
         faltan.append(n._falta("vehiculo_diseno", f"'{elegido['codigo']}' es un vehículo articulado: la {REF_VEHICULOS} no da "
                                                   "su L y no se inventa (pendiente del dueño, P6). Elige uno con L: "
-                                                  f"{detalle}.", codigos))
+                                                  f"{detalle}; o da su L con 'longitud_vehiculo'.", codigos))
     lt = _numero(proyecto.get("longitud_transicion"))
     if proyecto.get("longitud_transicion") is not None and (lt is None or lt <= 0):
         faltan.append(n._falta("longitud_transicion", "Longitud del desarrollo del sobreancho en m (> 0); sin ella, 40 m "
                                                       "(302.09)."))
+    tope = _numero(proyecto.get("sobreancho_maximo"))
+    if proyecto.get("sobreancho_maximo") is not None and (tope is None or tope <= 0):
+        faltan.append(n._falta("sobreancho_maximo", "Tope del sobreancho en m (> 0), por ejemplo 1.80."))
     reducir = _booleano(proyecto.get(CAMPO_REDUCCION))
     if reducir is None:
         faltan.append(n._falta(CAMPO_REDUCCION, f"true o false: reducir el sobreancho con el factor de la {REF_REDUCCION} "
@@ -304,10 +321,13 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         "ancho_calzada": ancho,
         "vehiculo": elegido["codigo"],
         "vehiculo_nombre": elegido.get("tipo_vehiculo"),
-        "l_m": float(elegido["l_m"]),
+        "l_m": float(l_usuario) if l_usuario is not None else float(elegido["l_m"]),
+        "l_origen": "usuario (longitud_vehiculo, P6)" if l_usuario is not None else REF_VEHICULOS,
+        "sobreancho_maximo": tope,
         "referencia_vehiculo": _cita(base, elegido.get("ref") or REF_VEHICULOS),
         "longitud_transicion": lt if lt is not None else LONGITUD_TRANSICION_M,
         "longitud_transicion_origen": "usuario" if lt is not None else "por defecto, 40 m (302.09, P8)",
+        "longitud_transicion_usuario": lt is not None,
         "reduccion_t30220": reducir,
     }, []
 
@@ -401,15 +421,66 @@ def _curvas(tabla_pis: dict) -> tuple[list, list]:
         if tipo == "curva" and p.get("radio") and p.get("progresiva_pc") is not None and p.get("progresiva_pt") is not None:
             curvas.append(p)
         elif tipo not in ("curva", "sin_curva"):
-            avisos.append(f"PI {p.get('numero')}: tipo '{tipo}' no soportado (solo curvas circulares): no se calcula su "
-                          "sobreancho. Con espiral, la norma lo desarrolla en la longitud de la espiral si es menor de "
-                          "40 m (F47); hazlo con 'ensanchamientos' a mano.")
+            avisos.append(f"PI {p.get('numero')}: tipo '{tipo}' no soportado (curvas circulares, con o sin espirales): no "
+                          "se calcula su sobreancho; hazlo con 'ensanchamientos' a mano.")
     return curvas, avisos
 
 
-def proponer(base: n.BaseNorma, ctx: dict, tabla_pis: dict) -> dict:
-    """Sobreancho por curva y ensanchamientos para el plugin. Devuelve {curvas, ensanchamientos, avisos}."""
+def transiciones_del_peralte(peralte: dict | None) -> list[dict]:
+    """1.24.1: de la respuesta de listar_peralte, por curva de peralte: inicio y fin del peralte total (BeginFullSuper,
+    EndFullSuper) y el bombeo nivelado (LevelCrown) de entrada y de salida. Las curvas sin peralte total se saltan."""
+    salida = []
+    for c in (peralte or {}).get("curvas") or []:
+        es = sorted((e for e in c.get("estaciones") or [] if e.get("progresiva") is not None), key=lambda e: e["progresiva"])
+        bfs = [float(e["progresiva"]) for e in es if e.get("tipo") == "BeginFullSuper"]
+        efs = [float(e["progresiva"]) for e in es if e.get("tipo") == "EndFullSuper"]
+        if not bfs or not efs or max(efs) < min(bfs):
+            continue
+        b, f = min(bfs), max(efs)
+        lc_e = [float(e["progresiva"]) for e in es if e.get("tipo") == "LevelCrown" and float(e["progresiva"]) < b]
+        lc_s = [float(e["progresiva"]) for e in es if e.get("tipo") == "LevelCrown" and float(e["progresiva"]) > f]
+        salida.append({"nombre": c.get("nombre"), "bfs": b, "efs": f, "lc_entrada": max(lc_e) if lc_e else None,
+                       "lc_salida": min(lc_s) if lc_s else None})
+    return salida
+
+
+def zona_de_curva(p: dict, ctx: dict, transiciones: list[dict]) -> dict:
+    """1.24.1 (DG-2018, 302.09.02): dónde va el sobreancho pleno de una curva y en cuánto se desarrolla.
+    - 'longitud_transicion' del usuario: pleno del PC al PT, con esa transición (como antes);
+    - curva con espirales: pleno del SC al CS (PC y PT de listar_pis), transición en la espiral: su longitud, o 40 m si
+      mide más («Si la curva de transición es mayor o igual a 40 m, el inicio de la transición se ubicará 40 m antes»);
+    - curva simple con peralte en el eje: pleno donde el peralte es total, transición = la del peralte (bombeo nivelado →
+      peralte total): «en la misma longitud utilizada para la transición del peralte»;
+    - si no: pleno del PC al PT y 40 m («Normalmente la longitud para desarrollar el sobreancho será de 40 m»)."""
+    pc, pt = float(p["progresiva_pc"]), float(p["progresiva_pt"])
+    if ctx.get("longitud_transicion_usuario"):
+        return {"inicio": pc, "fin": pt, "transicion": ctx["longitud_transicion"], "origen": "usuario"}
+    ee, es = p.get("espiral_entrada") or {}, p.get("espiral_salida") or {}
+    largos = [float(x["longitud"]) for x in (ee, es) if x.get("longitud")]
+    if largos:
+        return {"inicio": pc, "fin": pt, "transicion": min(min(largos), LONGITUD_TRANSICION_M),
+                "origen": "espiral (302.09.02: en la espiral, 40 m como máximo)"}
+    centro = (pc + pt) / 2
+    candidatas = [t for t in transiciones if t["bfs"] <= pt + n.TOLERANCIA and t["efs"] >= pc - n.TOLERANCIA]
+    if candidatas:
+        t = min(candidatas, key=lambda x: abs((x["bfs"] + x["efs"]) / 2 - centro))
+        largos = [x for x in ((t["bfs"] - t["lc_entrada"]) if t["lc_entrada"] is not None else None,
+                              (t["lc_salida"] - t["efs"]) if t["lc_salida"] is not None else None) if x and x > 0]
+        if largos:
+            return {"inicio": t["bfs"], "fin": t["efs"], "transicion": min(largos),
+                    "origen": f"transición del peralte del eje (curva '{t['nombre']}', 302.09.02)"}
+    return {"inicio": pc, "fin": pt, "transicion": ctx["longitud_transicion"], "origen": ctx["longitud_transicion_origen"]}
+
+
+def proponer(base: n.BaseNorma, ctx: dict, tabla_pis: dict, peralte: dict | None = None) -> dict:
+    """Sobreancho por curva y ensanchamientos para el plugin. 'peralte' es la respuesta de listar_peralte (1.24.1) o
+    None. Devuelve {curvas, ensanchamientos, avisos}."""
     curvas, avisos = _curvas(tabla_pis)
+    transiciones = transiciones_del_peralte(peralte)
+    if not ctx.get("longitud_transicion_usuario") and not transiciones and any(
+            not (p.get("espiral_entrada") or p.get("espiral_salida")) for p in curvas):
+        avisos.append("El eje no tiene peralte: en las curvas sin espirales el sobreancho se desarrolla en 40 m. Para "
+                      "desarrollarlo en la transición del peralte (302.09.02), aplica antes aplicar_peralte.")
     inicio = float(((tabla_pis or {}).get("inicio") or {}).get("progresiva") or 0.0)
     fin_eje = ((tabla_pis or {}).get("fin") or {}).get("progresiva")
     fin = float(fin_eje) if fin_eje is not None else float("inf")
@@ -482,12 +553,27 @@ def proponer(base: n.BaseNorma, ctx: dict, tabla_pis: dict) -> dict:
             avisos.append(f"PI {p.get('numero')}: {fila['motivo']}")
             continue
         fila["se_aplica"] = True
-        lt = ctx["longitud_transicion"]
-        cabe = min(lt, pc - inicio, fin - pt)
+        tope = ctx.get("sobreancho_maximo")
+        if tope is not None and sa > tope + n.TOLERANCIA:
+            avisos.append(f"PI {p.get('numero')}: el sobreancho ({round(sa, 4)} m) pasa del tope del proyecto "
+                          f"({n._limpio(tope)} m, sobreancho_maximo): se aplica el tope. La DG-2018 no da tope.")
+            sa = float(tope)
+            fila["sobreancho"] = round(sa, 4)
+            fila["tope_aplicado"] = True
+        if ctx.get("l_origen", REF_VEHICULOS) != REF_VEHICULOS:
+            fila["nota_l"] = f"L = {n._limpio(ctx['l_m'])} m dada por el usuario (longitud_vehiculo, P6)."
+        zona = zona_de_curva(p, ctx, transiciones)
+        if transiciones and zona["origen"] == ctx["longitud_transicion_origen"] and not ctx.get("longitud_transicion_usuario"):
+            avisos.append(f"PI {p.get('numero')}: esta curva no tiene peralte en el eje: el sobreancho se desarrolla en "
+                          f"{n._limpio(ctx['longitud_transicion'])} m (302.09.02).")
+        lt = zona["transicion"]
+        cabe = min(lt, zona["inicio"] - inicio, fin - zona["fin"])
         if cabe < lt - n.TOLERANCIA:
             avisos.append(f"PI {p.get('numero')}: el desarrollo de {n._limpio(lt)} m no cabe entre el extremo del eje y la "
                           f"curva: se recorta a {n._limpio(max(cabe, 0.0))} m.")
-        zonas.append({"borde": borde, "progresiva_inicial": pc, "progresiva_final": pt, "sobreancho": sa,
+        fila.update({"transicion_m": round(max(cabe, 0.0), 4), "transicion_origen": zona["origen"],
+                     "progresiva_pleno_inicial": round(zona["inicio"], 4), "progresiva_pleno_final": round(zona["fin"], 4)})
+        zonas.append({"borde": borde, "progresiva_inicial": zona["inicio"], "progresiva_final": zona["fin"], "sobreancho": sa,
                       "longitud_transicion": max(cabe, 0.0), "pis": [p.get("numero")], "fila": fila})
 
     ensanchamientos = []
@@ -546,7 +632,8 @@ def bloque_propuesta(base: n.BaseNorma, ctx: dict, propuesta: dict, d: float, or
         "proyecto": {"velocidad_diseno": n._limpio(ctx["velocidad"]), "numero_carriles": ctx["numero_carriles"],
                      "ancho_calzada": n._limpio(ctx["ancho_calzada"]), "vehiculo_diseno": ctx["vehiculo"],
                      "vehiculo_nombre": ctx["vehiculo_nombre"], "l_m": n._limpio(ctx["l_m"]),
-                     "referencia_vehiculo": ctx["referencia_vehiculo"],
+                     "referencia_vehiculo": ctx["referencia_vehiculo"], "l_origen": ctx.get("l_origen"),
+                     "sobreancho_maximo": ctx.get("sobreancho_maximo"),
                      CAMPO_REDUCCION: bool(ctx.get(CAMPO_REDUCCION))},
         "desplazamiento": n._limpio(d),
         "desplazamiento_origen": origen_d,

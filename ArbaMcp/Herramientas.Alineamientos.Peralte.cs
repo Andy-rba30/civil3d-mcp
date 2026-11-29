@@ -120,13 +120,27 @@ namespace ArbaMcp
             return TablaPi.Calcular(al.Name, EntidadesDelEje(al), inicio, fin, PuntoDelEje(al, inicio), PuntoDelEje(al, fin), null, al.Length);
         }
 
-        /// <summary>La curva circular del eje que empieza en ese PC (la del PI pedido).</summary>
-        private static Civ.AlignmentArc ArcoEnPc(CivAlignment al, double pc, int pi)
+        /// <summary>
+        /// La subentidad del arco circular del eje que empieza en ese PC (la del PI pedido), para crear su curva de peralte:
+        /// la primera subentidad de un AlignmentArc o, desde 1.24.1, el AlignmentSubEntityArc de una curva con espirales
+        /// (SCS...), cuyo PC es el SC.
+        /// </summary>
+        private static Civ.AlignmentSubEntity SubentidadArcoEnPc(CivAlignment al, double pc, int pi)
         {
             var entidades = al.Entities;
             for (int i = 0; i < entidades.Count; i++)
-                if (entidades.GetEntityByOrder(i) is Civ.AlignmentArc arco && Math.Abs(arco.StartStation - pc) <= Peralte.ToleranciaProgresiva)
-                    return arco;
+            {
+                var e = entidades.GetEntityByOrder(i);
+                if (e is Civ.AlignmentArc arco && Math.Abs(arco.StartStation - pc) <= Peralte.ToleranciaProgresiva)
+                {
+                    if (arco.SubEntityCount < 1) throw new InvalidOperationException("La curva del PI " + pi + " no tiene subentidades (AlignmentEntity.SubEntityCount = 0): no se puede crear su curva de peralte.");
+                    return arco[0];
+                }
+                if (e is Civ.AlignmentArc || e is Civ.AlignmentLine) continue;
+                for (int j = 0; j < e.SubEntityCount; j++)
+                    if (e[j] is Civ.AlignmentSubEntityArc sub && Math.Abs(sub.StartStation - pc) <= Peralte.ToleranciaProgresiva)
+                        return sub;
+            }
             throw new InvalidOperationException("No se encontró la curva circular del PI " + pi + " (PC en " + TablaPi.Progresiva(pc) + ") en las entidades del eje '" + al.Name + "'. Usa listar_pis.");
         }
 
@@ -223,9 +237,7 @@ namespace ArbaMcp
                     if (c.CurvaExistente != null) curvaPeralte = CurvaPeralteExistente(al, c);
                     else
                     {
-                        var arco = ArcoEnPc(al, c.ProgresivaPc.Value, c.Pi);
-                        if (arco.SubEntityCount < 1) throw new InvalidOperationException("La curva del PI " + c.Pi + " no tiene subentidades (AlignmentEntity.SubEntityCount = 0): no se puede crear su curva de peralte.");
-                        var sub = arco[0];
+                        var sub = SubentidadArcoEnPc(al, c.ProgresivaPc.Value, c.Pi);
                         curvaPeralte = al.SuperelevationCurves.AddUserDefinedCurve(sub, sub);
                         if (curvaPeralte == null) throw new InvalidOperationException("Civil 3D no devolvió la curva de peralte del PI " + c.Pi + " (SuperelevationCurveCollection.AddUserDefinedCurve). No se reintenta.");
                     }

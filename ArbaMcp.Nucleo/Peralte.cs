@@ -425,8 +425,8 @@ namespace ArbaMcp.Nucleo
                 if (!fila.TieneCurva)
                 {
                     string motivo = fila.Tipo == FilaPi.SinCurva ? "no tiene curva (dos tangentes seguidas)"
-                        : "es de tipo " + fila.Tipo + ", no soportado todavía (solo curvas circulares)";
-                    throw new ArgumentException("El PI " + c.Pi + " del eje '" + tabla.Alineamiento + "' " + motivo + ": aplicar_peralte solo pone peralte en curvas circulares. Usa listar_pis.");
+                        : "es de tipo " + fila.Tipo + ", no soportado todavía (solo curvas circulares, con o sin espirales)";
+                    throw new ArgumentException("El PI " + c.Pi + " del eje '" + tabla.Alineamiento + "' " + motivo + ": aplicar_peralte solo pone peralte en curvas circulares, con o sin espirales. Usa listar_pis.");
                 }
                 c.Radio = fila.Radio; c.ProgresivaPc = fila.ProgresivaPc; c.ProgresivaPt = fila.ProgresivaPt; c.Giro = fila.Giro;
                 foreach (var e in c.Estaciones)

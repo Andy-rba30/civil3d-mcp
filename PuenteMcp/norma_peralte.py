@@ -52,7 +52,22 @@ CAMPOS_PERALTE = {
                       "precipitación (R304.05-2); si se da, manda sobre la tabla"),
     "ancho_carril": (float, "Distancia en m del borde de la calzada al eje de giro: el ancho de un carril, porque el "
                             "peralte gira sobre el eje (R304.06.02-5). Es la B de la F20"),
+    # 1.24.1
+    "pendiente_relativa": (float, "Opcional. Pendiente relativa de diseño del borde respecto al eje, en %, con la que se "
+                                  "calculan las transiciones del peralte y del bombeo. Por defecto, la de la Tabla 3-15 del "
+                                  "Green Book AASHTO 2011 (0,70 % a 40 km/h, 0,60 % a 60, 0,50 % a 80), nunca mayor que la "
+                                  "ipmáx de la DG-2018 (F19: 1,8 − 0,01·V), que da la longitud mínima"),
+    "radio_bajo_minimo": (str, "Opcional. Qué hacer con una curva de radio menor que el mínimo de la DG-2018: "
+                               "'peralte_maximo' (por defecto: se le pone el peralte máximo de la figura y se avisa «No "
+                               "cumple») o 'rechazar' (no se escribe nada en el eje)"),
 }
+RADIO_BAJO_MINIMO = ("peralte_maximo", "rechazar")
+# 1.24.1: Tabla 3-15 del Green Book (AASHTO, A Policy on Geometric Design of Highways and Streets, 6.ª ed., 2011),
+# «Maximum Relative Gradients», métrica: km/h → %. La DG-2018 solo fija el máximo (F19, ipmáx = 1,8 − 0,01·V, el doble
+# a 80 km/h); este es el criterio complementario de diseño (más largo y más suave), como el del Civil 3D nativo.
+PENDIENTE_RELATIVA_GB = {20: 0.80, 30: 0.75, 40: 0.70, 50: 0.65, 60: 0.60, 70: 0.55, 80: 0.50, 90: 0.47, 100: 0.44,
+                         110: 0.41, 120: 0.38, 130: 0.35}
+REF_GB = "AASHTO, A Policy on Geometric Design of Highways and Streets (2011), Tabla 3-15 (criterio complementario)"
 CAMPOS = {**ne.CAMPOS_PROYECTO, **CAMPOS_PERALTE}
 # Lo que el plugin tiene que publicar para que el puente amplíe la herramienta.
 PARAMETROS_NECESARIOS = {"alineamiento", "curvas", "simular"}
@@ -458,6 +473,18 @@ def preparar_peralte(base: n.BaseNorma, ctx: dict | None, proyecto: dict) -> tup
         faltan.append(n._falta("ancho_carril", "Distancia en m del borde de la calzada al eje de giro (el ancho de un carril; "
                                                "el peralte gira sobre el eje, R304.06.02-5): es la B de la F20.",
                                ["número en m, por ejemplo 3.6"]))
+    pendiente = None
+    if not n._vacio(proyecto.get("pendiente_relativa")):
+        pendiente = n._numero(proyecto.get("pendiente_relativa"))
+        if pendiente is None or pendiente <= 0:
+            faltan.append(n._falta("pendiente_relativa", "Pendiente relativa de diseño en % (> 0), por ejemplo 0.5; sin ella, "
+                                                         "la de la Tabla 3-15 del Green Book.", ["número en %, por ejemplo 0.5"]))
+    modo_radio = "peralte_maximo"
+    if not n._vacio(proyecto.get("radio_bajo_minimo")):
+        modo_radio = n._elegir(proyecto.get("radio_bajo_minimo"), list(RADIO_BAJO_MINIMO))
+        if modo_radio is None:
+            faltan.append(n._falta("radio_bajo_minimo", "Qué hacer con una curva de radio menor que el mínimo.",
+                                   list(RADIO_BAJO_MINIMO)))
     if ctx is None:
         return None, faltan
     condicion = condicion_del_proyecto(base, ctx)
@@ -475,7 +502,7 @@ def preparar_peralte(base: n.BaseNorma, ctx: dict | None, proyecto: dict) -> tup
     avisos += a_t30404
     return {"figura": ref, "condicion_t30405": condicion, "maximo_t30405": base.peralte_de_condicion(condicion),
             "radio_minimo": n.radio_minimo_exigido(base, ctx), "bombeo": bombeo, "ancho_carril": ancho,
-            "t30404": t30404, "avisos": avisos}, []
+            "t30404": t30404, "avisos": avisos, "pendiente_relativa": pendiente, "radio_bajo_minimo": modo_radio}, []
 
 
 def peralte_de_curva(base: n.BaseNorma, ctx: dict, datos: dict, curva: dict) -> dict:
@@ -647,6 +674,159 @@ def transicion_de_curva(base: n.BaseNorma, ctx: dict, datos: dict, curva: dict, 
             "peralte_completo_min_m": minimo, "valores": valores, "avisos": avisos, "a_confirmar": a_confirmar}
 
 
+def pendiente_relativa_diseno(v: float, usuario: float | None) -> tuple[float, float, str, list]:
+    """(pendiente de diseño en %, ipmáx de la DG-2018 en %, de dónde sale, avisos) (1.24.1). La del usuario o, sin ella,
+    la Tabla 3-15 del Green Book (entre dos velocidades de la tabla, la recta que las une, como dice el propio Green
+    Book); nunca mayor que ipmáx (F19), que es el máximo de la DG-2018."""
+    ipmax = 1.8 - 0.01 * v
+    avisos = []
+    if usuario is not None:
+        valor, origen = usuario, "usuario"
+    else:
+        claves = sorted(PENDIENTE_RELATIVA_GB)
+        if v <= claves[0]:
+            valor = PENDIENTE_RELATIVA_GB[claves[0]]
+        elif v >= claves[-1]:
+            valor = PENDIENTE_RELATIVA_GB[claves[-1]]
+        else:
+            a = max(k for k in claves if k <= v)
+            b = min(k for k in claves if k >= v)
+            valor = PENDIENTE_RELATIVA_GB[a] if a == b else (
+                PENDIENTE_RELATIVA_GB[a] + (v - a) / (b - a) * (PENDIENTE_RELATIVA_GB[b] - PENDIENTE_RELATIVA_GB[a]))
+        origen = REF_GB
+    if valor > ipmax + n.TOLERANCIA:
+        avisos.append(f"La pendiente relativa de diseño ({n._limpio(valor)} %) pasa de la ipmáx de la DG-2018 "
+                      f"({n._limpio(ipmax)} %, F19): se usa {n._limpio(ipmax)} % (la longitud mínima).")
+        valor = ipmax
+    return valor, ipmax, origen, avisos
+
+
+def transicion_de_diseno(base: n.BaseNorma, ctx: dict, datos: dict, curva: dict, peralte_pct: float, minima: dict) -> dict:
+    """Longitudes de diseño de la transición (1.24.1) sobre la mínima de transicion_de_curva ('minima'): con la
+    pendiente relativa de diseño ip, Lb = b·B/ip y Lp = p·B/ip, sin bajar de la mínima. El desvanecimiento del bombeo
+    no pasa de 20 m en calzada única (Figura 302.14 y 302.08: «longitud máxima de veinte metros»), salvo que la mínima
+    ya pase. Devuelve la misma forma que transicion_de_curva, con las longitudes de diseño."""
+    v = ctx["velocidad"]
+    b, ancho, p = minima["bombeo_pct"], datos["ancho_carril"], peralte_pct
+    ip, ipmax, origen, avisos = pendiente_relativa_diseno(v, datos.get("pendiente_relativa"))
+    lb_d, lp_d = b * ancho / ip, p * ancho / ip
+    lb = max(minima["longitud_bombeo_m"], min(lb_d, DESVANECIMIENTO_MAX_M))
+    lp = max(minima["longitud_peralte_m"], lp_d)
+    valores = list(minima["valores"]) + [{
+        "valor": "pendiente relativa de diseño (borde respecto al eje)", "usado_pct": n._limpio(ip), "origen": origen,
+        "ipmax_pct": n._limpio(ipmax), "referencia_ipmax": n.texto_referencia(base.referencia("F19")),
+        "longitud_bombeo_minima_m": n._limpio(minima["longitud_bombeo_m"]), "longitud_bombeo_diseno_m": n._limpio(lb),
+        "longitud_peralte_minima_m": n._limpio(minima["longitud_peralte_m"]), "longitud_peralte_diseno_m": n._limpio(lp)}]
+    if lb_d > DESVANECIMIENTO_MAX_M + n.TOLERANCIA:
+        avisos.append(f"PI {curva['pi']}: con {n._limpio(ip)} % el desvanecimiento del bombeo mediría {n._limpio(lb_d)} m; "
+                      f"se deja en {n._limpio(lb)} m (máximo de 20 m en calzada única, 302.08).")
+    return {**minima, "longitud_peralte_m": lp, "longitud_bombeo_m": lb, "valores": valores,
+            "avisos": list(minima.get("avisos") or []) + avisos, "pendiente_relativa_pct": ip}
+
+
+def progresivas_criticas_con_espiral(curva: dict, e: float, b: float, lp: float, lb: float, p: float,
+                                     peralte_completo_min: float = 0.0) -> list[dict]:
+    """Progresivas críticas de una curva con espiral en uno o en los dos lados (1.24.1). Del lado con espiral (DG-2018,
+    302.08 y Figura 302.14): el bombeo se desvanece en la recta, justo antes del TS (FBN = TS − lb, BN = TS); el peralte
+    va de 0 en el TS al bombeo b en min(Le·b/e, 20 m) (BI: «al dos por ciento en una longitud máxima de veinte metros»)
+    y crece linealmente hasta el total en el SC (IPT = SC). La salida es simétrica (FPT = CS, BI, BN = ST, IBN = ST + lb).
+    Del lado sin espiral, como en progresivas_criticas (proporción p de lp en la recta). Si el tramo con el peralte
+    completo mide menos de peralte_completo_min, las transiciones se corren hacia afuera, centradas en la curva (302.08:
+    «se desplazarán de forma que exista un tramo de treinta metros»)."""
+    for nombre, valor in (("peralte", e), ("bombeo", b), ("longitud de transición del bombeo", lb)):
+        if valor is None or not math.isfinite(valor) or valor <= 0:
+            raise n.ErrorNorma(f"PI {curva['pi']}: {nombre} no válido ({valor}).")
+    pc, pt, giro = curva["progresiva_pc"], curva["progresiva_pt"], curva["giro"]
+    ts, st = curva.get("progresiva_ts"), curva.get("progresiva_st")
+    con_bi = e > b + TOLERANCIA_PCT
+    entrada, salida = [], []
+    if ts is not None:
+        le = pc - ts
+        ipt = pc
+        filas_e = [(FBN, ts - lb, -b, -b), (BN, ts, 0.0, -b)]
+        if con_bi:
+            filas_e.append((BI, ts + min(le * b / e, 20.0), b, -b))
+    else:
+        ipt = pc + (1 - p) * lp
+        bn = ipt - lp
+        filas_e = [(FBN, bn - lb, -b, -b), (BN, bn, 0.0, -b)]
+        if con_bi and lb < lp - TOLERANCIA_M:
+            filas_e.append((BI, bn + lb, b, -b))
+    if st is not None:
+        ls = st - pt
+        fpt = pt
+        filas_s = []
+        if con_bi:
+            filas_s.append((BI, st - min(ls * b / e, 20.0), b, -b))
+        filas_s += [(BN, st, 0.0, -b), (IBN, st + lb, -b, -b)]
+    else:
+        fpt = pt - (1 - p) * lp
+        bn = fpt + lp
+        filas_s = []
+        if con_bi and lb < lp - TOLERANCIA_M:
+            filas_s.append((BI, bn - lb, b, -b))
+        filas_s += [(BN, bn, 0.0, -b), (IBN, bn + lb, -b, -b)]
+    desplazamiento = 0.0
+    if peralte_completo_min and fpt - ipt < peralte_completo_min - TOLERANCIA_M:
+        desplazamiento = (peralte_completo_min - (fpt - ipt)) / 2
+    d = desplazamiento
+    entrada = [(c, ENTRADA, pk - d, ext, inte) for c, pk, ext, inte in filas_e] + [(IPT, ENTRADA, ipt - d, e, -e)]
+    salida = [(FPT, SALIDA, fpt + d, e, -e)] + [(c, SALIDA, pk + d, ext, inte) for c, pk, ext, inte in filas_s]
+    return [{"concepto": c, "nombre": NOMBRES[c], "region": r, "progresiva": n._limpio(pk),
+             "progresiva_texto": n.progresiva_texto(pk), "pendientes": {k: n._limpio(v) for k, v in
+                                                                       _pendientes(giro, ext, inte).items()}}
+            for c, r, pk, ext, inte in entrada + salida]
+
+
+def ajustar_a_la_minima(curvas: list, inicio: float, fin: float, avisos: list) -> None:
+    """1.24.1: si con la transición de diseño una curva se sale del eje o se cruza con la vecina, esa curva (y la vecina)
+    vuelve a la transición mínima de la DG-2018 (F20 con ipmáx y las Tablas 302.13 a 302.18), con aviso. Lo que siga sin
+    caber lo informa después comprobar_cabida. Cambia 'curvas' en el sitio."""
+    con = [c for c in curvas if c.get("estaciones") and c.get("_minima")]
+
+    def a_la_minima(c):
+        if c.get("transicion_minima"):
+            return
+        m = c["_minima"]
+        c.update({"estaciones": m["estaciones"], "longitud_peralte_m": n._limpio(m["longitud_peralte_m"]),
+                  "longitud_bombeo_m": n._limpio(m["longitud_bombeo_m"]), "transicion_minima": True})
+        avisos.append(f"PI {c['pi']}: con la pendiente relativa de diseño las transiciones no caben (salen del eje o se "
+                      f"cruzan con la curva vecina): se usa la transición mínima de la DG-2018 "
+                      f"({n._limpio(m['longitud_peralte_m'])} m de peralte, F20 con ipmáx).")
+
+    for c in con:
+        if c["estaciones"][0]["progresiva"] < inicio - TOLERANCIA_M or c["estaciones"][-1]["progresiva"] > fin + TOLERANCIA_M:
+            a_la_minima(c)
+    for a, b in zip(con, con[1:]):
+        if a["estaciones"][-1]["progresiva"] > b["estaciones"][0]["progresiva"] + TOLERANCIA_M and not (
+                a.get("progresiva_st") is not None and b.get("progresiva_ts") is not None
+                and abs(a["progresiva_st"] - b["progresiva_ts"]) <= 0.5):
+            a_la_minima(a)
+            a_la_minima(b)
+
+
+def unir_curvas_en_s(curvas: list, avisos: list) -> None:
+    """Curvas en S con espirales (Figura 302.16, 1.24.1): si la espiral de salida de una curva acaba donde empieza la
+    de entrada de la siguiente (punto de inflexión, sin recta) y giran al revés, el peralte pasa por 0 en ese punto:
+    la primera curva termina allí con la sección horizontal (los dos carriles en 0 %) y la segunda empieza en su bombeo
+    invertido; se quitan los desvanecimientos del bombeo, que no tienen recta donde ir. Cambia 'curvas' en el sitio."""
+    con = [c for c in curvas if c.get("estaciones")]
+    for a, b in zip(con, con[1:]):
+        st, ts = a.get("progresiva_st"), b.get("progresiva_ts")
+        if st is None or ts is None or abs(st - ts) > 0.5 or a.get("giro") == b.get("giro"):
+            continue
+        inflexion = (st + ts) / 2
+        a["estaciones"] = [e for e in a["estaciones"] if not (e["region"] == SALIDA and e["concepto"] in (BN, IBN))]
+        a["estaciones"].append({"concepto": BN, "nombre": NOMBRES[BN] + " (punto de inflexión de la curva en S)",
+                                "region": SALIDA, "progresiva": n._limpio(inflexion),
+                                "progresiva_texto": n.progresiva_texto(inflexion),
+                                "pendientes": {IZQUIERDO: 0.0, DERECHO: 0.0}})
+        b["estaciones"] = [e for e in b["estaciones"] if not (e["region"] == ENTRADA and e["concepto"] in (FBN, BN))]
+        a["curva_en_s"] = b["curva_en_s"] = True
+        avisos.append(f"PI {a['pi']} y PI {b['pi']}: curva en S con espirales: el peralte pasa por 0 en el punto de "
+                      f"inflexión ({n.progresiva_texto(inflexion)}) (Figura 302.16). Por verificar en Civil 3D.")
+
+
 def unidades_no_metros(resultado) -> str | None:
     """Motivo para no calcular si INSUNITS no es 6 (metros); None si el dibujo está en metros."""
     motivo = ne.unidades_no_metros(resultado)
@@ -672,7 +852,19 @@ def calcular(base: n.BaseNorma, ctx: dict, datos: dict, tabla_pis: dict) -> dict
         avisos.extend(f"PI {curva['pi']}: {a}" for a in pf["avisos"])
         fila = {**curva, "peralte": pf, "peralte_pct": pf["peralte_pct"], "estaciones": []}
         salida.append(fila)
-        if pf["resultado"] in (n.NO_CUMPLE, n.SIN_VALOR):
+        if pf["resultado"] == n.NO_CUMPLE and datos.get("radio_bajo_minimo", "peralte_maximo") == "peralte_maximo":
+            # 1.24.1: la curva se queda con el p máx de la figura (sin pasar del máximo de la T304.05) y un aviso
+            pmax = peralte_maximo_de_figura(base, datos["figura"])
+            maximo = datos.get("maximo_t30405")
+            if pmax is not None and maximo is not None:
+                pmax = min(pmax, maximo)
+            if pmax is not None:
+                pf["peralte_pct"] = fila["peralte_pct"] = float(pmax)
+                pf["radio_bajo_minimo"] = "peralte_maximo"
+                fila["no_cumple_radio_minimo"] = True
+                avisos.append(f"PI {curva['pi']}: «No cumple» el radio mínimo; se le pone el peralte máximo, "
+                              f"{n._limpio(pmax)} % (radio_bajo_minimo = 'peralte_maximo'). Corrige el eje si puedes.")
+        elif pf["resultado"] in (n.NO_CUMPLE, n.SIN_VALOR):
             problemas.append(f"PI {curva['pi']}: {pf['resultado']} ({pf['avisos'][0] if pf['avisos'] else ''})")
             continue
         if pf["resultado"] == SIN_PERALTE:
@@ -683,16 +875,35 @@ def calcular(base: n.BaseNorma, ctx: dict, datos: dict, tabla_pis: dict) -> dict
                              f"la T304.05 ({n._limpio(maximo)} %).")
             continue
         try:
-            v = transicion_de_curva(base, ctx, datos, curva, pf["peralte_pct"])
+            minima = transicion_de_curva(base, ctx, datos, curva, pf["peralte_pct"])
+            v = transicion_de_diseno(base, ctx, datos, curva, pf["peralte_pct"], minima)
         except n.ErrorNorma as e:
             error_tablas = str(e)
             continue
         avisos.extend(v.get("avisos") or [])
-        estaciones = progresivas_criticas(curva, pf["peralte_pct"], v["bombeo_pct"], v["longitud_peralte_m"],
-                                          v["longitud_bombeo_m"], v["proporcion_tangente"], v["peralte_completo_min_m"])
+        con_espiral = curva.get("progresiva_ts") is not None or curva.get("progresiva_st") is not None
+        if con_espiral:
+            for lado, clave in (("entrada", "longitud_espiral_entrada"), ("salida", "longitud_espiral_salida")):
+                if curva.get(clave) is not None and curva[clave] < minima["longitud_peralte_m"] - n.TOLERANCIA:
+                    avisos.append(f"PI {curva['pi']}: la espiral de {lado} mide {n._limpio(curva[clave])} m, menos que la "
+                                  f"transición mínima del peralte ({n._limpio(minima['longitud_peralte_m'])} m, F20): «No "
+                                  "cumple»; el peralte se desarrolla igual en la espiral (302.08).")
+            estaciones = progresivas_criticas_con_espiral(curva, pf["peralte_pct"], v["bombeo_pct"], v["longitud_peralte_m"],
+                                                          v["longitud_bombeo_m"], v["proporcion_tangente"],
+                                                          v["peralte_completo_min_m"])
+            estaciones_min = progresivas_criticas_con_espiral(curva, pf["peralte_pct"], minima["bombeo_pct"],
+                                                              minima["longitud_peralte_m"], minima["longitud_bombeo_m"],
+                                                              minima["proporcion_tangente"], minima["peralte_completo_min_m"])
+            sin_correr = curva["progresiva_pt"] - curva["progresiva_pc"]
+        else:
+            estaciones = progresivas_criticas(curva, pf["peralte_pct"], v["bombeo_pct"], v["longitud_peralte_m"],
+                                              v["longitud_bombeo_m"], v["proporcion_tangente"], v["peralte_completo_min_m"])
+            estaciones_min = progresivas_criticas(curva, pf["peralte_pct"], minima["bombeo_pct"], minima["longitud_peralte_m"],
+                                                  minima["longitud_bombeo_m"], minima["proporcion_tangente"],
+                                                  minima["peralte_completo_min_m"])
+            sin_correr = (curva["progresiva_pt"] - curva["progresiva_pc"]) - 2 * (1 - v["proporcion_tangente"]) * v["longitud_peralte_m"]
         pks = {(e["concepto"], e["region"]): e["progresiva"] for e in estaciones}
         completo = pks[(FPT, SALIDA)] - pks[(IPT, ENTRADA)]
-        sin_correr = (curva["progresiva_pt"] - curva["progresiva_pc"]) - 2 * (1 - v["proporcion_tangente"]) * v["longitud_peralte_m"]
         corrida = completo - sin_correr > TOLERANCIA_M
         if corrida:
             avisos.append(f"PI {curva['pi']}: el tramo con el peralte completo mediría {n._limpio(sin_correr)} m; las "
@@ -706,7 +917,16 @@ def calcular(base: n.BaseNorma, ctx: dict, datos: dict, tabla_pis: dict) -> dict
                      "proporcion_tangente": n._limpio(v["proporcion_tangente"]),
                      "longitud_peralte_completo_m": n._limpio(completo), "transiciones_corridas": corrida,
                      "valores": v.get("valores") or [], "a_confirmar": v.get("a_confirmar") or [],
-                     "estaciones": estaciones})
+                     "pendiente_relativa_pct": n._limpio(v.get("pendiente_relativa_pct")), "con_espiral": con_espiral,
+                     "estaciones": estaciones, "_minima": {"estaciones": estaciones_min,
+                                                           "longitud_peralte_m": minima["longitud_peralte_m"],
+                                                           "longitud_bombeo_m": minima["longitud_bombeo_m"]}})
+    inicio_eje = float(((tabla_pis or {}).get("inicio") or {}).get("progresiva") or 0.0)
+    fin_eje = ((tabla_pis or {}).get("fin") or {}).get("progresiva")
+    ajustar_a_la_minima(salida, inicio_eje, float(fin_eje) if fin_eje is not None else math.inf, avisos)
+    for fila in salida:
+        fila.pop("_minima", None)
+    unir_curvas_en_s(salida, avisos)
     inicio = float(((tabla_pis or {}).get("inicio") or {}).get("progresiva") or 0.0)
     fin = ((tabla_pis or {}).get("fin") or {}).get("progresiva")
     fin = float(fin) if fin is not None else math.inf
@@ -723,9 +943,18 @@ def curvas_del_eje(tabla_pis: dict) -> tuple[list, list]:
             if p.get("progresiva_pc") is None or p.get("progresiva_pt") is None or not p.get("radio"):
                 avisos.append(f"PI {p.get('numero')}: listar_pis no da radio, PC o PT; la curva queda sin peralte.")
                 continue
-            curvas.append({"pi": int(p["numero"]), "radio": float(p["radio"]), "giro": p.get("giro"),
-                           "progresiva_pc": float(p["progresiva_pc"]), "progresiva_pt": float(p["progresiva_pt"]),
-                           "deflexion_grados": p.get("deflexion_grados")})
+            c = {"pi": int(p["numero"]), "radio": float(p["radio"]), "giro": p.get("giro"),
+                 "progresiva_pc": float(p["progresiva_pc"]), "progresiva_pt": float(p["progresiva_pt"]),
+                 "deflexion_grados": p.get("deflexion_grados")}
+            # 1.24.1: espirales de listar_pis (con ellas, PC y PT son el SC y el CS)
+            ee, es = p.get("espiral_entrada") or {}, p.get("espiral_salida") or {}
+            if ee.get("progresiva_ts") is not None:
+                c["progresiva_ts"] = float(ee["progresiva_ts"])
+                c["longitud_espiral_entrada"] = float(ee.get("longitud") or (c["progresiva_pc"] - c["progresiva_ts"]))
+            if es.get("progresiva_st") is not None:
+                c["progresiva_st"] = float(es["progresiva_st"])
+                c["longitud_espiral_salida"] = float(es.get("longitud") or (c["progresiva_st"] - c["progresiva_pt"]))
+            curvas.append(c)
         elif p.get("tipo") not in ("curva", "sin_curva"):
             avisos.append(f"PI {p.get('numero')}: tipo {p.get('tipo')} no soportado (solo curvas circulares); queda sin "
                           "peralte.")

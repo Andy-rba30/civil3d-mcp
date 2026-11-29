@@ -14,11 +14,15 @@ namespace ArbaMcp.Nucleo
     {
         public const string Tangente = "tangente";
         public const string Curva = "curva";
+        /// <summary>1.24.1: una espiral (clotoide), suelta o como subentidad de una SCS.</summary>
+        public const string Espiral = "espiral";
 
-        /// <summary>"tangente", "curva" o, si no es ninguna de las dos, el nombre de la clase de la API (por ejemplo AlignmentSCS).</summary>
+        /// <summary>"tangente", "curva", "espiral" o, si no es ninguna, el nombre de la clase de la API (por ejemplo AlignmentSTS).</summary>
         public string Tipo;
         public double? ProgresivaInicio, ProgresivaFin;
         public Punto2? PuntoInicio, PuntoFin;
+        /// <summary>Solo espiral (1.24.1): longitud, radios en sus extremos (AlignmentSubEntitySpiral.RadiusIn/RadiusOut; 0, null o muy grande = recta) y parámetro A.</summary>
+        public double? Longitud, RadioEntrada, RadioSalida, ParametroA;
         /// <summary>Solo curva: AlignmentArc.Radius.</summary>
         public double Radio;
         /// <summary>Solo curva: AlignmentArc.Delta, en radianes (validado en 1.8.0).</summary>
@@ -48,6 +52,13 @@ namespace ArbaMcp.Nucleo
         /// <summary>Distancia entre el PI calculado y el de Civil 3D (PIPoint); null si no se pudo comparar.</summary>
         public double? DiferenciaPiCivil3d;
         public string Aviso;
+        /// <summary>
+        /// 1.24.1: espirales de entrada (TS → SC) y de salida (CS → ST) de la curva, o null. Con espirales, PC y PT son el
+        /// SC y el CS (los extremos del arco circular), y radio, longitud, tangente, PI y deflexión son los del arco; la
+        /// deflexión de toda la curva va en DeflexionTotalGrados (Δ del arco + L/(2R) de cada espiral).
+        /// </summary>
+        public EspiralPi EspiralEntrada, EspiralSalida;
+        public double? DeflexionTotalGrados;
 
         public Dictionary<string, object> ComoDiccionario() => new Dictionary<string, object>
         {
@@ -69,10 +80,31 @@ namespace ArbaMcp.Nucleo
             ["progresiva_pt"] = R(ProgresivaPt),
             ["progresiva_pt_texto"] = ProgresivaPt.HasValue ? TablaPi.Progresiva(ProgresivaPt.Value) : null,
             ["diferencia_pi_civil3d"] = R(DiferenciaPiCivil3d),
+            ["espiral_entrada"] = EspiralEntrada?.ComoDiccionario(true),
+            ["espiral_salida"] = EspiralSalida?.ComoDiccionario(false),
+            ["deflexion_total_grados"] = R(DeflexionTotalGrados),
             ["aviso"] = Aviso
         };
 
         private static double? R(double? v) => v.HasValue ? Argumentos.Redondear(v.Value) : null;
+    }
+
+    /// <summary>1.24.1: una espiral pegada a una curva circular (de entrada: TS → SC; de salida: CS → ST).</summary>
+    public sealed class EspiralPi
+    {
+        public double ProgresivaInicio, ProgresivaFin;
+        public double Longitud;
+        public double? ParametroA;
+
+        /// <summary>De entrada: progresiva_ts y progresiva_sc; de salida: progresiva_cs y progresiva_st.</summary>
+        public Dictionary<string, object> ComoDiccionario(bool entrada) => new Dictionary<string, object>
+        {
+            [entrada ? "progresiva_ts" : "progresiva_cs"] = Argumentos.Redondear(ProgresivaInicio),
+            [entrada ? "progresiva_sc" : "progresiva_st"] = Argumentos.Redondear(ProgresivaFin),
+            [entrada ? "progresiva_ts_texto" : "progresiva_st_texto"] = TablaPi.Progresiva(entrada ? ProgresivaInicio : ProgresivaFin),
+            ["longitud"] = Argumentos.Redondear(Longitud),
+            ["parametro_a"] = ParametroA.HasValue ? (object)Argumentos.Redondear(ParametroA.Value) : null
+        };
     }
 
     /// <summary>La tabla de PI de un alineamiento: inicio y fin del eje (aparte, no son PI), las filas y los avisos.</summary>
@@ -188,11 +220,40 @@ namespace ArbaMcp.Nucleo
                 return r;
             }
 
+            var pegadas = new HashSet<int>();   // 1.24.1: espirales ya pegadas a una curva (no son PI)
             for (int i = 0; i < entidades.Count; i++)
             {
                 var e = entidades[i];
                 FilaPi fila;
-                if (e.Tipo == EntidadEje.Curva) fila = FilaDeCurva(e, r.Pis.Count + 1);
+                if (e.Tipo == EntidadEje.Curva)
+                {
+                    fila = FilaDeCurva(e, r.Pis.Count + 1);
+                    if (i > 0 && !pegadas.Contains(i - 1) && EsEspiralDeEntrada(entidades[i - 1], e))
+                    {
+                        fila.EspiralEntrada = Espiral(entidades[i - 1]);
+                        pegadas.Add(i - 1);
+                    }
+                    if (i + 1 < entidades.Count && EsEspiralDeSalida(entidades[i + 1], e))
+                    {
+                        fila.EspiralSalida = Espiral(entidades[i + 1]);
+                        pegadas.Add(i + 1);
+                    }
+                    if (fila.EspiralEntrada != null || fila.EspiralSalida != null)
+                    {
+                        double total = e.DeflexionRad;
+                        if (e.Radio > 0)
+                            foreach (var s in new[] { fila.EspiralEntrada, fila.EspiralSalida })
+                                if (s != null) total += s.Longitud / (2 * e.Radio);   // ángulo de una clotoide: θ = L / (2R)
+                        fila.DeflexionTotalGrados = Alineamiento.Grados(total);
+                    }
+                }
+                else if (e.Tipo == EntidadEje.Espiral)
+                {
+                    if (pegadas.Contains(i)) continue;
+                    // de entrada de la curva siguiente: la pega la curva al llegar a ella
+                    if (i + 1 < entidades.Count && entidades[i + 1].Tipo == EntidadEje.Curva && EsEspiralDeEntrada(e, entidades[i + 1])) continue;
+                    fila = FilaNoSoportada(e, r.Pis.Count + 1, "espiral que no une una recta con una curva circular (por ejemplo, entre dos curvas de radio distinto)");
+                }
                 else if (e.Tipo == EntidadEje.Tangente)
                 {
                     if (i + 1 >= entidades.Count || entidades[i + 1].Tipo != EntidadEje.Tangente) continue;
@@ -287,7 +348,7 @@ namespace ArbaMcp.Nucleo
             return f;
         }
 
-        private static FilaPi FilaNoSoportada(EntidadEje e, int numero)
+        private static FilaPi FilaNoSoportada(EntidadEje e, int numero, string motivo = null)
         {
             string rango = e.ProgresivaInicio.HasValue && e.ProgresivaFin.HasValue
                 ? " de " + Progresiva(e.ProgresivaInicio.Value) + " a " + Progresiva(e.ProgresivaFin.Value)
@@ -297,8 +358,31 @@ namespace ArbaMcp.Nucleo
                 Numero = numero,
                 Tipo = string.IsNullOrWhiteSpace(e.Tipo) ? "desconocido" : e.Tipo,
                 TieneCurva = false,
-                Aviso = "PI " + numero + ": entidad " + (string.IsNullOrWhiteSpace(e.Tipo) ? "desconocida" : e.Tipo) + rango + ": tipo no soportado todavía (solo tangentes y curvas circulares); compara este tramo con el informe de alineamiento de Civil 3D."
+                Aviso = "PI " + numero + ": entidad " + (string.IsNullOrWhiteSpace(e.Tipo) ? "desconocida" : e.Tipo) + rango + ": tipo no soportado todavía ("
+                    + (motivo ?? "solo tangentes, curvas circulares y espirales que unen una recta con una curva") + "); compara este tramo con el informe de alineamiento de Civil 3D."
             };
+        }
+
+        // ------------------------------------------------------------------ espirales (1.24.1)
+        /// <summary>Un radio de extremo de espiral que es una recta: sin valor, 0 o negativo, infinito o muy grande.</summary>
+        public static bool EsRecta(double? radio) => !radio.HasValue || radio.Value <= 0 || double.IsInfinity(radio.Value) || double.IsNaN(radio.Value) || radio.Value > 1e6;
+
+        private static bool Contiguas(double? a, double? b) => a.HasValue && b.HasValue && Math.Abs(a.Value - b.Value) <= Tolerancia * 10;
+
+        /// <summary>La espiral 's' llega a la curva 'c' desde una recta: acaba donde empieza la curva y su radio inicial es infinito.</summary>
+        public static bool EsEspiralDeEntrada(EntidadEje s, EntidadEje c)
+            => s != null && c != null && s.Tipo == EntidadEje.Espiral && c.Tipo == EntidadEje.Curva
+               && Contiguas(s.ProgresivaFin, c.ProgresivaInicio) && EsRecta(s.RadioEntrada);
+
+        /// <summary>La espiral 's' sale de la curva 'c' hacia una recta: empieza donde acaba la curva y su radio final es infinito.</summary>
+        public static bool EsEspiralDeSalida(EntidadEje s, EntidadEje c)
+            => s != null && c != null && s.Tipo == EntidadEje.Espiral && c.Tipo == EntidadEje.Curva
+               && Contiguas(c.ProgresivaFin, s.ProgresivaInicio) && EsRecta(s.RadioSalida);
+
+        private static EspiralPi Espiral(EntidadEje s)
+        {
+            double inicio = s.ProgresivaInicio ?? 0, fin = s.ProgresivaFin ?? inicio;
+            return new EspiralPi { ProgresivaInicio = inicio, ProgresivaFin = fin, Longitud = s.Longitud ?? (fin - inicio), ParametroA = s.ParametroA };
         }
 
         private static string Num(double v) => v.ToString("0.###", Inv);

@@ -584,7 +584,9 @@ def test_falta_un_dato_del_peralte_no_llama_al_plugin(servidor, puente, plugin, 
 
 
 def test_sin_correspondencia_el_peralte_y_las_progresivas_van_en_la_propuesta(servidor, puente, plugin, norma_vacia):
-    r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **PERALTE_PROYECTO)
+    # 1.24.1: pendiente_relativa = ipmáx a 60 km/h (1.2 %) para seguir comprobando las longitudes mínimas de la T302.13;
+    # la de diseño por defecto (Green Book) la prueba test_transicion_de_diseno_*
+    r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **PERALTE_PROYECTO, pendiente_relativa=1.2)
     assert herramientas_llamadas(servidor) == ["leer_variable", "listar_pis"]
     assert r["ok"] is False and "Falta la correspondencia" in r["error"]
     curvas = r["propuesta_norma"]["curvas"]
@@ -596,7 +598,9 @@ def test_sin_correspondencia_el_peralte_y_las_progresivas_van_en_la_propuesta(se
 
 def test_curva_por_debajo_del_radio_minimo_no_escribe(servidor, puente, plugin, norma_ejemplo):
     plugin.tabla = tabla_pis({**CURVA_DERECHA, "radio": 100.0})
-    r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **PERALTE_PROYECTO)
+    # 1.24.1: rechazar es ahora una opción (radio_bajo_minimo = 'rechazar'); el valor por defecto lo prueba
+    # test_radio_bajo_minimo_por_defecto_lleva_el_peralte_maximo
+    r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **PERALTE_PROYECTO, radio_bajo_minimo="rechazar")
     assert r["ok"] is False and "no cumple o no cabe" in r["error"] and "PI 1: No cumple" in r["error"]
     assert herramientas_llamadas(servidor) == ["leer_variable", "listar_pis"]
 
@@ -755,3 +759,131 @@ def test_casos_10_a_12_corren_en_el_script_de_casos_reales(memoria):
     assert "[OK   ] fila 10a · p = 7.4 %: esperado No cumple, obtenido No cumple" in texto
     # los valores de control reales no coinciden con los nodos de ejemplo: esos sí fallan, las filas del caso no
     assert codigo == 1 and "[FALLO] fila 10a" not in texto and "Peralte según el radio" in texto
+
+
+# ---------------------------------------------------------------------------------------------- 1.24.1
+def test_pendiente_relativa_de_diseno_del_green_book():
+    assert npe.pendiente_relativa_diseno(80, None)[:2] == (0.50, pytest.approx(1.0))
+    assert npe.pendiente_relativa_diseno(40, None)[0] == 0.70
+    assert npe.pendiente_relativa_diseno(65, None)[0] == pytest.approx(0.575)     # entre 60 y 70: la recta que las une
+    valor, ipmax, origen, avisos = npe.pendiente_relativa_diseno(60, 2.0)          # la del usuario pasa de ipmáx
+    assert (valor, origen) == (pytest.approx(1.2), "usuario") and "ipmáx" in avisos[0]
+
+
+def test_transicion_de_diseno_alarga_la_minima(base_figura):
+    """Caso 7a (60 km/h, b 2 %, p 6 %, B 3,60): la mínima es 6 y 18 m (F20 con ipmáx 1,2 %); la de diseño, con el 0,60 %
+    de la Tabla 3-15, 12 y 36 m."""
+    curva = {"pi": 1, "radio": 400.0, "giro": "derecha", "progresiva_pc": 1000.0, "progresiva_pt": 1200.0}
+    ctx = {"velocidad": 60, "tercera_clase": False}
+    minima = npe.transicion_de_curva(base_figura, ctx, DATOS_7, curva, 6.0)
+    v = npe.transicion_de_diseno(base_figura, ctx, DATOS_7, curva, 6.0, minima)
+    assert (v["longitud_bombeo_m"], v["longitud_peralte_m"]) == (pytest.approx(12), pytest.approx(36))
+    assert v["pendiente_relativa_pct"] == 0.60
+    assert any(x.get("longitud_peralte_minima_m") == 18 for x in v["valores"])
+
+
+def test_transicion_de_diseno_no_baja_de_la_minima_ni_pasa_20_m_de_bombeo(base_figura):
+    curva = {"pi": 1, "radio": 400.0, "giro": "derecha", "progresiva_pc": 1000.0, "progresiva_pt": 1200.0}
+    datos = {**DATOS_7, "pendiente_relativa": 0.2}       # muy suave: el bombeo mediría 36 m
+    ctx = {"velocidad": 60, "tercera_clase": False}
+    v = npe.transicion_de_diseno(base_figura, ctx, datos, curva, 6.0, npe.transicion_de_curva(base_figura, ctx, datos, curva, 6.0))
+    assert v["longitud_bombeo_m"] == 20 and v["longitud_peralte_m"] == pytest.approx(108)
+    assert any("20 m" in a for a in v["avisos"])
+
+
+CURVA_ESPIRAL = {"pi": 1, "radio": 550.0, "giro": "izquierda", "progresiva_ts": 100.0, "progresiva_pc": 165.0,
+                 "progresiva_pt": 365.0, "progresiva_st": 430.0}
+
+
+def test_progresivas_con_espiral_en_los_dos_lados():
+    """302.08 y Figura 302.14: bombeo fuera en la recta antes del TS, de 0 al bombeo en min(Le·b/e, 20 m) y lineal hasta
+    el peralte total en el SC; salida simétrica."""
+    est = por_concepto(npe.progresivas_criticas_con_espiral(CURVA_ESPIRAL, 5.8, 2.5, 41.76, 18.0, 0.7, 80 / 3.6))
+    entrada = [est[(c, npe.ENTRADA)]["progresiva"] for c in (npe.FBN, npe.BN, npe.BI, npe.IPT)]
+    salida = [est[(c, npe.SALIDA)]["progresiva"] for c in (npe.FPT, npe.BI, npe.BN, npe.IBN)]
+    assert entrada == [82.0, 100.0, 120.0, 165.0]      # 65·2,5/5,8 = 28 m > 20 m: el bombeo invertido va a 20 m del TS
+    assert salida == [365.0, 410.0, 430.0, 448.0]
+    # curva a la izquierda: el carril exterior es el derecho y sube hasta +e
+    assert est[(npe.IPT, npe.ENTRADA)]["pendientes"] == {npe.IZQUIERDO: -5.8, npe.DERECHO: 5.8}
+
+
+def test_progresivas_con_espiral_y_curva_corta_se_corren():
+    curva = {**CURVA_ESPIRAL, "progresiva_pt": 175.0, "progresiva_st": 240.0}      # arco de 10 m: menos de 30 m
+    est = por_concepto(npe.progresivas_criticas_con_espiral(curva, 5.8, 2.5, 41.76, 18.0, 0.7, 30.0))
+    assert est[(npe.FPT, npe.SALIDA)]["progresiva"] - est[(npe.IPT, npe.ENTRADA)]["progresiva"] == pytest.approx(30.0)
+    assert est[(npe.BN, npe.ENTRADA)]["progresiva"] == pytest.approx(90.0)        # todo se corre 10 m hacia afuera
+
+
+def test_curva_en_s_con_espirales_pasa_por_cero_en_la_inflexion():
+    a = {**CURVA_ESPIRAL, "pi": 1, "giro": "izquierda", "progresiva_st": 430.0}
+    b = {**CURVA_ESPIRAL, "pi": 2, "giro": "derecha", "progresiva_ts": 430.0, "progresiva_pc": 495.0,
+         "progresiva_pt": 700.0, "progresiva_st": 765.0}
+    for c in (a, b):
+        c["estaciones"] = npe.progresivas_criticas_con_espiral(c, 5.8, 2.5, 41.76, 18.0, 0.7, 80 / 3.6)
+    avisos = []
+    npe.unir_curvas_en_s([a, b], avisos)
+    salida_a = [(e["concepto"], e["progresiva"]) for e in a["estaciones"] if e["region"] == npe.SALIDA]
+    entrada_b = [(e["concepto"], e["progresiva"]) for e in b["estaciones"] if e["region"] == npe.ENTRADA]
+    assert salida_a == [(npe.FPT, 365.0), (npe.BI, 410.0), (npe.BN, 430.0)]
+    assert entrada_b == [(npe.BI, 450.0), (npe.IPT, 495.0)]
+    inflexion = next(e for e in a["estaciones"] if e["region"] == npe.SALIDA and e["concepto"] == npe.BN)
+    assert inflexion["pendientes"] == {npe.IZQUIERDO: 0.0, npe.DERECHO: 0.0}
+    assert "Figura 302.16" in avisos[0]
+
+
+def test_curvas_del_eje_lee_las_espirales():
+    tabla = tabla_pis(CURVA_DERECHA)
+    tabla["pis"][0].update({"espiral_entrada": {"progresiva_ts": 40.0, "progresiva_sc": 100.0, "longitud": 60.0},
+                            "espiral_salida": {"progresiva_cs": 180.0, "progresiva_st": 240.0, "longitud": 60.0}})
+    curvas, avisos = npe.curvas_del_eje(tabla)
+    c = curvas[0]
+    assert (c["progresiva_ts"], c["progresiva_st"], c["longitud_espiral_entrada"], c["longitud_espiral_salida"]) == (40.0, 240.0, 60.0, 60.0)
+    assert avisos == []
+
+
+def test_radio_bajo_minimo_por_defecto_lleva_el_peralte_maximo(servidor, puente, plugin, norma_ejemplo):
+    plugin.tabla = tabla_pis({**CURVA_DERECHA, "radio": 100.0})
+    r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **PERALTE_PROYECTO)
+    assert herramientas_llamadas(servidor) == ["leer_variable", "listar_pis", HERRAMIENTA]
+    curva = r["propuesta_norma"]["curvas"][0]
+    assert curva["no_cumple_radio_minimo"] is True and curva["peralte_pct"] == 8.0 and len(curva["estaciones"]) == 8
+    assert any("No cumple" in a and "peralte máximo" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_radio_bajo_minimo_con_un_valor_no_valido_pregunta(servidor, puente, plugin, norma_ejemplo):
+    r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **PERALTE_PROYECTO, radio_bajo_minimo="saltar")
+    assert r["ok"] is False and r["faltan"][0]["dato"] == "radio_bajo_minimo" and servidor.llamadas == []
+
+
+def test_simulacion_con_espirales_manda_las_progresivas_de_la_espiral(servidor, puente, plugin, norma_ejemplo):
+    curva = {"pi": 1, "radio": 200.0, "giro": "derecha", "progresiva_pc": 165.0, "progresiva_pt": 265.0}
+    plugin.tabla = tabla_pis(curva)
+    plugin.tabla["pis"][0].update({"espiral_entrada": {"progresiva_ts": 100.0, "longitud": 65.0},
+                                   "espiral_salida": {"progresiva_st": 330.0, "longitud": 65.0}})
+    r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **PERALTE_PROYECTO)
+    final = json.loads(servidor.llamadas[2]["args"]["curvas"])
+    progresivas = [e["progresiva"] for e in final[0]["estaciones"]]
+    assert 100.0 in progresivas and 165.0 in progresivas and 265.0 in progresivas and 330.0 in progresivas
+    assert r["propuesta_norma"]["curvas"][0]["con_espiral"] is True
+
+
+def test_si_la_transicion_de_diseno_no_cabe_se_usa_la_minima():
+    """1.24.1: dos curvas cercanas cuyas transiciones de diseño se cruzan vuelven a la mínima de la DG-2018."""
+    def fila(pi, pc, pt, larga, corta):
+        return {"pi": pi, "progresiva_pc": pc, "progresiva_pt": pt,
+                "estaciones": [{"progresiva": pc - larga}, {"progresiva": pt + larga}],
+                "_minima": {"estaciones": [{"progresiva": pc - corta}, {"progresiva": pt + corta}],
+                            "longitud_peralte_m": corta, "longitud_bombeo_m": 5.0}}
+    a, b, c = fila(1, 100, 150, 40, 15), fila(2, 200, 250, 40, 15), fila(3, 600, 650, 40, 15)
+    avisos = []
+    npe.ajustar_a_la_minima([a, b, c], 0.0, 1000.0, avisos)
+    assert a["transicion_minima"] and b["transicion_minima"] and "transicion_minima" not in c
+    assert a["estaciones"][-1]["progresiva"] == 165 and b["estaciones"][0]["progresiva"] == 185
+    assert len(avisos) == 2 and "transición mínima de la DG-2018" in avisos[0]
+
+
+def test_curva_al_inicio_del_eje_usa_la_minima():
+    fila = {"pi": 1, "progresiva_pc": 30, "progresiva_pt": 80, "estaciones": [{"progresiva": -10}, {"progresiva": 120}],
+            "_minima": {"estaciones": [{"progresiva": 12}, {"progresiva": 98}], "longitud_peralte_m": 18, "longitud_bombeo_m": 6}}
+    npe.ajustar_a_la_minima([fila], 0.0, 500.0, [])
+    assert fila["transicion_minima"] is True and fila["estaciones"][0]["progresiva"] == 12
