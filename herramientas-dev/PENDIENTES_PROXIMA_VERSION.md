@@ -127,6 +127,44 @@ listado que ya exista, no una nueva.
 - **Eje sin peralte = carriles planos.** Un eje sin progresivas críticas deja BeginAlignment y EndAlignment en
   0 %, y LaneSuperelevationAOR pone el carril a 0 %. Hay que avisarlo en `crear_corredor`, y en `aplicar_peralte`
   dar una opción `solo_bombeo` que ponga el bombeo normal en el eje sin curvas de peralte.
+- **Comprobar objetivos contra regiones (antes de reconstruir).** Los errores del visor de sucesos salieron de
+  tres casos que se pueden calcular sin reconstruir: (1) el objetivo no cubre el PK de inicio o fin de la región
+  (la isleta empieza 1 cm después que la región) y Civil 3D usa el ancho por defecto en ese PK; (2) el objetivo
+  queda del lado contrario del eje o con desplazamiento 0 (carril de giro que nace con ancho 0); (3) dos objetivos
+  encadenados se cruzan: borde de pavimento igual al borde de carril (±1 cm) y la berma ShoulderExtendAll queda con
+  ancho negativo («El valor está en el lado equivocado… LeftMedianWidth»). Propuesta: acción `verificar` en
+  `listar_objetivos` (o en la herramienta `regiones`) que trace la normal al eje cada 0,25 m y devuelva por región y
+  pieza los PK sin objetivo, con lado equivocado y con ancho < 1 cm entre piezas encadenadas, y proponga los límites
+  de región válidos. En la vía se resolvió con márgenes de 1 cm entre regiones y un ensamblaje «sin berma» en los
+  ~25 m junto al anillo.
+- **Borrar regiones: la API COM no lo permite.** `IAeccBaselineRegions` solo tiene `Item` (sin `Add`/`Remove`) y
+  la línea base no tiene `RemoveRegion`. Para quitar el tramo de una glorieta hubo que borrar el corredor y
+  rehacerlo copiando ensamblajes, objetivos y frecuencias de las regiones que se conservan (script `rehacer`).
+  Propuesta: acción `rehacer` (o `borrar`) en la herramienta `regiones`, con la API .NET si expone el borrado, o
+  con ese mismo flujo de copia: plan `[{region_vieja | null, desde, hasta}]`, copia de seguridad en JSON y
+  reconstrucción al final.
+
+## 6 ter. Glorietas nativas (Vehicle Tracking) — lo que se hizo a mano (29/11/2026)
+
+- Las glorietas se crearon con `ROUNDABOUTCREATE` (Vehicle Tracking; «Crear glorieta» solo dibuja tres
+  círculos). No hay API pública: se hizo con el puntero (computer use). Pasos que una herramienta debería
+  cubrir, o al menos documentar en una receta:
+  1. Centro, norma «Generic → Single Lane Roundabout», diámetro inscrito, isla central, delantal.
+  2. Brazos con `ROUNDABOUTADDAPPROACH` sobre **líneas o polilíneas temporales** que siguen el eje de cada vía
+     (si el eje curva, una polilínea de puntos cada 8–10 m hace que el brazo siga la curva).
+  3. En propiedades (`ROUNDABOUTEDIT`): ancho de carril de entrada/salida, radios de entrada/salida del borde
+     exterior, isleta separadora (longitud, desfases), cotas.
+  4. **Cotas:** anillo con «Elevación definida por el usuario» + «Plano inclinado» (pendiente y dirección WCB
+     de caída). Brazos con «Elevación e inclinación definidas por el usuario» en el punto de unión, tomadas de
+     la rasante de diseño. Ojo con el signo: la «Inclinación (%)» es positiva cuando la vía **sube hacia la
+     glorieta**. Arco de transición vertical: R 1220 (K 12,2) o 4000 según el caso; comprobar después la
+     diferencia con la rasante (aquí quedó ≤ 12 cm).
+  5. «Obra lineal» → crea alineamientos, perfiles y un corredor propio por glorieta.
+- Trampas: `ROUNDABOUTREMOVEAPPROACH` con «Demasiadas entidades designadas» borró brazos de más; para designar
+  la rotonda o las líneas hay que apagar las demás capas (se hizo con `vla-put-LayerOn` y se restauró).
+- Herramienta propuesta: `glorieta` con acciones `crear` (desde un JSON de parámetros, si alguna vez hay API, o
+  generando un guion para el puntero) y `verificar_cotas` (comparar los perfiles «Niveles ajustados» de cada
+  brazo con la rasante de diseño de la vía, como el script `chkz`).
 
 ## 7. Importar LandXML (herramienta nueva, pareja de `exportar_landxml`)
 
