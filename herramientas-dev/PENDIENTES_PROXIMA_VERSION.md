@@ -79,6 +79,18 @@ tramos nuevos sin PVI.
   redondear los quiebres del borde. API: `AlignmentTransition.TransitionType` (escribible) y
   `CurveLineCurveTransitionDescription.EntryCurveRadius/ExitCurveRadius`. Enumerado:
   Linear, CurveLineCurve, CurveCurveReverseCurve, CurveReverseCurve. Probado solo en simulación.
+- **Bordes que se actualicen (prioridad alta).** Los bordes del MCP no se recalculan solos cuando cambian el eje,
+  el peralte o el vehículo; los nativos de Civil 3D con criterios sí. Propuesta en dos partes:
+  1. Guardar en el borde (descripción o XData) los parámetros con que se creó: V, n, calzada, vehículo, L,
+     reducción, tope, longitud de transición y fecha.
+  2. Acción `actualizar` (o `crear_bordes_calzada` con `reemplazar` y sin parámetros): relee esos datos, el eje
+     y su peralte, avisa qué cambió y rehace solo los bordes desactualizados. `listar_bordes_calzada` marca como
+     «desactualizado» el borde cuyo eje o peralte cambió después de crearlo.
+
+  Alternativa a estudiar: que el MCP genere el método DG-2018 (F46 con la L del vehículo, solo en el borde
+  interior) dentro del XML de criterios y use el ensanchamiento dinámico nativo. Falta comprobar que Civil 3D
+  desarrolla así la transición en la espiral o en el peralte (302.09.02) y que no reparte el sobreancho entre
+  los dos bordes.
 - **Explicar el XML:** el método «formula estandar» del XML de criterios (fórmula del Green Book en Civil 3D)
   usa `{w}` = ancho de carril en lugar del ancho del vehículo y sobredimensiona unos 1,4 m en calzadas de 2
   carriles (en R 550 dio 2,00 m contra 0,63 m de la F46). Añadirlo al aviso o a la documentación de la norma.
