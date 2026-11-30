@@ -272,7 +272,7 @@ namespace ArbaMcp
                     P("handle", "string", "Handle de la polilínea de tangentes (se ve con _.LIST). Excluyente con 'capa' y 'vertices'"),
                     P("vertices", "json", "Desde 1.25.0, en lugar de una polilínea: los PI en orden, [[x, y], [x, y], ...]. No hace falta dibujar antes la polilínea con _.PLINE (con OSNAPCOORD = 2 la referencia a objetos podía mover los vértices tecleados): el plugin crea una temporal y la borra en la misma transacción. Excluyente con 'handle' y 'capa'"),
                     P("capa", "string", "Capa que contiene una sola polilínea de tangentes. Si tiene varias o ninguna, error con los handles. Excluyente con 'handle'"),
-                    P("radio", "number", "Radio por defecto (> 0) de la curva de cada PI, en unidades del dibujo", true),
+                    P("radio", "number", "Radio por defecto (> 0) de la curva de cada PI, en unidades del dibujo. Obligatorio si hay algún PI intermedio (tres vértices o más); con dos vértices (una recta) se puede omitir"),
                     P("radios_por_pi", "json", "Radios distintos por PI: lista en orden de PI ([80, 0, 120]; 0 o null = sin curva) o lista de objetos [{\"pi\": 2, \"radio\": 0}] con pi desde 1 (primer PI intermedio). Los PI no nombrados usan 'radio'"),
                     P("estilo", "string", "Estilo de alineamiento del dibujo. Si falta, el de la configuración del dibujo; si no existe, error con la lista"),
                     P("conjunto_etiquetas", "string", "Conjunto de etiquetas de alineamiento del dibujo. Si falta, el de la configuración del dibujo; si no existe, error con la lista"),
@@ -290,9 +290,11 @@ namespace ArbaMcp
                         if (!string.IsNullOrWhiteSpace(handle) || !string.IsNullOrWhiteSpace(capa)) throw new ArgumentException("Indica solo uno: 'vertices', 'handle' o 'capa'.");
                         verticesPedidos = EdicionEjes.LeerVertices(JsonArg(a, "vertices"));
                     }
-                    if (!Tiene(a, "radio")) throw new ArgumentException("Falta el parámetro obligatorio 'radio' (radio por defecto de las curvas, > 0).");
-                    double radio = Num(a, "radio", 0);
-                    Alineamiento.ValidarRadio(radio);
+                    // Validación de la 1.25.0 (F5): 'radio' solo hace falta con algún PI intermedio (se comprueba con los vértices)
+                    bool hayRadio = Tiene(a, "radio");
+                    double radio = hayRadio ? Num(a, "radio", 0) : 0;
+                    if (hayRadio) Alineamiento.ValidarRadio(radio);
+                    if (verticesPedidos != null) Alineamiento.ComprobarRadioNecesario(hayRadio, verticesPedidos.Count);
                     var jsonRadios = JsonArg(a, "radios_por_pi");
                     var db = ctx.Db;
 
@@ -323,7 +325,7 @@ namespace ArbaMcp
 
                     return Escritura.CrearObjeto(ctx, new Escritura.Creacion
                     {
-                        Accion = "Crear el alineamiento '" + nombre + "' desde " + (verticesPedidos != null ? verticesPedidos.Count + " vértices" : "la polilínea " + (string.IsNullOrWhiteSpace(handle) ? "de la capa '" + capa + "'" : "con handle '" + handle + "'")) + " con radio " + radio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + (jsonRadios.ValueKind == System.Text.Json.JsonValueKind.Undefined ? "" : " y radios por PI") + " en cada PI",
+                        Accion = "Crear el alineamiento '" + nombre + "' desde " + (verticesPedidos != null ? verticesPedidos.Count + " vértices" : "la polilínea " + (string.IsNullOrWhiteSpace(handle) ? "de la capa '" + capa + "'" : "con handle '" + handle + "'")) + (hayRadio ? " con radio " + radio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + (jsonRadios.ValueKind == System.Text.Json.JsonValueKind.Undefined ? "" : " y radios por PI") + " en cada PI" : " (una recta, sin curvas)"),
                         Antes = tr =>
                         {
                             if (!BuscarAlineamientoONull(tr, nombre).IsNull) throw new ArgumentException("Ya existe el alineamiento '" + nombre + "'. Usa listar_alineamientos.");
@@ -337,8 +339,9 @@ namespace ArbaMcp
                                 capaPolilinea = pl.Layer;
                                 vertices = VerticesDePolilinea(pl, referencia);
                             }
-                            var radios = Alineamiento.RadiosPorPi(jsonRadios, vertices.Count - 2, radio);
-                            plan = Alineamiento.Planificar(vertices, radio, radios);
+                            double radioPlan = Alineamiento.RadioParaPlan(hayRadio, radio, vertices.Count);
+                            var radios = Alineamiento.RadiosPorPi(jsonRadios, vertices.Count - 2, radioPlan);
+                            plan = Alineamiento.Planificar(vertices, radioPlan, radios);
                             idEstilo = string.IsNullOrWhiteSpace(estilo) ? EstiloAlineamientoPorDefecto(tr, ctx.Avisos, out estiloUsado) : BuscarEstiloAlineamiento(tr, estilo.Trim());
                             idEtiquetas = string.IsNullOrWhiteSpace(conjunto) ? ConjuntoEtiquetasPorDefecto(tr, ctx.Avisos, out conjuntoUsado) : BuscarConjuntoEtiquetasAlineamiento(tr, conjunto.Trim());
                             if (!string.IsNullOrWhiteSpace(sitio)) idSitio = BuscarSitio(tr, sitio.Trim());
@@ -423,7 +426,7 @@ namespace ArbaMcp
                             conjunto_etiquetas = conjuntoUsado ?? "(sin etiquetas)",
                             sitio = sitioLeido,
                             capa = capaEje,
-                            radio,
+                            radio = hayRadio ? radio : (double?)null,
                             longitud_polilinea = N(plan.LongitudPolilinea),
                             longitud_total = N(longitudReal),
                             longitud_prevista = N(plan.LongitudTotal),

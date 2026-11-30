@@ -419,11 +419,12 @@ namespace ArbaMcp
                             idEstilo = string.IsNullOrWhiteSpace(estilo) ? EstiloAlineamientoPorDefecto(tr, ctx.Avisos, out estiloUsado) : BuscarEstiloAlineamiento(tr, estilo.Trim());
                             idCapa = CapaParaAlineamientos(tr, db, ctx.Avisos);
                             try { capaBordes = ((LayerTableRecord)tr.GetObject(idCapa, OpenMode.ForRead)).Name; } catch { capaBordes = null; }
+                            // Validación de la 1.25.0 (F11): con reemplazar, los bordes que se van a rehacer sí existen (antes decía false)
                             return new Dictionary<string, object>
                             {
                                 ["eje"] = eje.Name,
-                                ["existe_izquierdo"] = false,
-                                ["existe_derecho"] = false,
+                                ["existe_izquierdo"] = !BuscarAlineamientoONull(tr, nombreIzq).IsNull,
+                                ["existe_derecho"] = !BuscarAlineamientoONull(tr, nombreDer).IsNull,
                                 ["bordes_existentes"] = existentes
                             };
                         },

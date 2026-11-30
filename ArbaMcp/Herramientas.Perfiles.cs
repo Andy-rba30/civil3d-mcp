@@ -390,7 +390,7 @@ namespace ArbaMcp
 
                     return Escritura.CrearObjeto(ctx, new Escritura.Creacion
                     {
-                        Accion = "Crear el perfil de terreno '" + nombrePerfil + "' del alineamiento '" + nombreAl + "' sobre la superficie '" + nombreSu + "' y su vista de perfil '" + nombreVista + "'" + (puntoAutomatico ? " a la derecha del eje" : " en el punto pedido"),
+                        Accion = "Crear el perfil de terreno '" + nombrePerfil + "' del alineamiento '" + nombreAl + "' sobre la superficie '" + nombreSu + "' y su vista de perfil '" + nombreVista + "'" + PerfilVista.TextoUbicacion(puntoAutomatico, Str(a, "ubicacion"), Str(a, "vista_referencia")),
                         Antes = tr =>
                         {
                             idAl = BuscarAlineamiento(tr, nombreAl);          // "No existe el alineamiento 'X'. Usa listar_alineamientos."

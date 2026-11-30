@@ -29,6 +29,22 @@ namespace ArbaMcp.Pruebas
             Assert.Equal("no function definition: FOO", Comando.ValorLisp(Comando.PrefijoErrorLisp + "no function definition: FOO").error);
         }
 
+        [Fact]
+        public void UnaExpresionLispDemasiadoLargaSeRechazaAntesDeEnviarla()
+        {
+            // Validación de la 1.25.0 (F6): 2066 caracteres esperaron 60 s y «La expresión no terminó (tiempo agotado)»
+            string Lista(int n) => "(list " + string.Join(" ", Enumerable.Repeat("1.2345", n)) + ")";
+            string larga = Lista(295);   // unos 2070 caracteres
+            Assert.True(larga.Length > 2000);
+            var ex = Assert.Throws<ArgumentException>(() => Comando.EnvolverLisp(larga));
+            Assert.Contains("demasiado larga", ex.Message); Assert.Contains("No se envió nada", ex.Message);
+            Assert.Contains(larga.Length + " caracteres", ex.Message);
+            // Una de unos 800 caracteres (las partes que funcionaron) cabe con su envoltorio
+            string media = Lista(112);
+            Assert.InRange(media.Length, 780, 820);
+            Assert.True(Comando.EnvolverLisp(media).Length <= Comando.LimiteLineaLisp);
+        }
+
         private const string Xml3 = @"<?xml version=""1.0""?>
 <LandXML xmlns=""http://www.landxml.org/schema/LandXML-1.2"" version=""1.2"">
   <Alignments name=""Prueba"">
@@ -101,6 +117,28 @@ namespace ArbaMcp.Pruebas
             Assert.Equal("Miscellaneous", LandXml.ElegirNombreEnum(new[] { "Centerline", "Miscellaneous" }, LandXml.TiposAlineamientoPosibles("")));
             Assert.Null(LandXml.ElegirNombreEnum(new[] { "Centerline" }, LandXml.TiposAlineamientoPosibles("acuerdo")));
             Assert.Equal("Offset", LandXml.ElegirNombreEnum(new[] { "Offset" }, new[] { "offset" }));   // con la grafía del enumerado
+        }
+
+        [Fact]
+        public void LaAccionDiceDondeVaLaVista()
+        {
+            // Validación de la 1.25.0 (F14): con ubicacion=vistas decía «a la derecha del eje»
+            Assert.StartsWith(" junto a las vistas de perfil del dibujo", PerfilVista.TextoUbicacion(true, "vistas", null));
+            Assert.Equal(" a la derecha de la vista 'Eje 2 - Vista'", PerfilVista.TextoUbicacion(true, null, "Eje 2 - Vista"));
+            Assert.Equal(" a la derecha del eje", PerfilVista.TextoUbicacion(true, "eje", null));
+            Assert.Equal(" a la derecha del eje", PerfilVista.TextoUbicacion(true, null, null));
+            Assert.Equal(" en el punto pedido", PerfilVista.TextoUbicacion(false, "vistas", null));
+        }
+
+        [Fact]
+        public void SoloLasCurvasCircularesOAsimetricasSeAvisan()
+        {
+            // Validación de la 1.25.0 (F12): «ParabolaSymmetric» contiene «aSymmetric» (ProfileEntityType de 2027)
+            Assert.False(Rasante.CurvaQueSeRehace("ParabolaSymmetric"));
+            Assert.False(Rasante.CurvaQueSeRehace("Tangent"));
+            Assert.False(Rasante.CurvaQueSeRehace(null));
+            Assert.True(Rasante.CurvaQueSeRehace("ParabolaAsymmetric"));
+            Assert.True(Rasante.CurvaQueSeRehace("Circular"));
         }
 
         [Fact]
