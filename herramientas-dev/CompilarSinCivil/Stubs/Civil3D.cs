@@ -46,6 +46,7 @@ namespace Autodesk.Civil
     // 1.25.0 (regiones verificar): puntos de una línea característica (por verificar el nombre del valor)
     public enum FeatureLinePointType { AllPoints, PIPoints, ElevationPoints }
     public enum SuperelevationTransitionRegionType { }
+    public enum SurfaceBoundaryType { Outer, Hide, Show, DataClip }
 }
 
 namespace Autodesk.Civil.Settings
@@ -377,7 +378,7 @@ namespace Autodesk.Civil.DatabaseServices
         public AlignmentLine AddFixedLine(int previousEntityId, double distance) => new AlignmentLine();
         // 1.25.0 (landxml importar): entidades fijas por puntos (por verificar)
         public AlignmentLine AddFixedLine(Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
-        public AlignmentArc AddFixedCurve(Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d middlePoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentArc();
+        public AlignmentArc AddFixedCurve(Autodesk.AutoCAD.Geometry.Point3d passThroughPoint1, Autodesk.AutoCAD.Geometry.Point3d passThroughPoint2, double radius, bool isClockwise) => new AlignmentArc();
         public AlignmentLine AddFixedLine(int previousEntityId, Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
     }
     public class Site : Entity { }
@@ -406,7 +407,6 @@ namespace Autodesk.Civil.DatabaseServices
     }
     public class SurfaceDefinitionBoundaries : DefinicionConCuenta { }
     // 1.25.0 (superficie contorno): se llama por reflexión (AddBoundaries, RemoveAt); el enumerado sí se nombra
-    public enum SurfaceBoundaryType { Outer, Hide, Show, DataClip }
     public class SurfaceOperationCollection : DefinicionConCuenta { }
     public class TinSurface : Surface
     {
@@ -484,7 +484,7 @@ namespace Autodesk.Civil.DatabaseServices
         public SubassemblyTargetToOption TargetToOption { get; set; }
         public bool UseSameSideTarget { get; set; }
     }
-    public class SubassemblyTargetInfoCollection : IEnumerable { public int Count => 0; public SubassemblyTargetInfo this[int i] => new SubassemblyTargetInfo(); public IEnumerator GetEnumerator() => new List<SubassemblyTargetInfo>().GetEnumerator(); }
+    public class SubassemblyTargetInfoCollection : IEnumerable { private SubassemblyTargetInfoCollection() { } internal static SubassemblyTargetInfoCollection Vacia() => new SubassemblyTargetInfoCollection(); public int Count => 0; public SubassemblyTargetInfo this[int i] => new SubassemblyTargetInfo(); public IEnumerator GetEnumerator() => new List<SubassemblyTargetInfo>().GetEnumerator(); }
     public class AppliedAssemblySetting
     {
         public double FrequencyAlongTangents { get; set; } public double FrequencyAlongCurves { get; set; }
@@ -495,7 +495,7 @@ namespace Autodesk.Civil.DatabaseServices
         public string Name { get; set; } public double StartStation { get; set; } public double EndStation { get; set; }
         public ObjectId AssemblyId { get; set; }
         public AppliedAssemblySetting AppliedAssemblySetting => new AppliedAssemblySetting();
-        public SubassemblyTargetInfoCollection GetTargets() => new SubassemblyTargetInfoCollection();
+        public SubassemblyTargetInfoCollection GetTargets() => SubassemblyTargetInfoCollection.Vacia();
         public void SetTargets(SubassemblyTargetInfoCollection c) { }
         public double[] AdditionalStations() => new double[0];
         public void AddStation(double pk, string descripcion) { }

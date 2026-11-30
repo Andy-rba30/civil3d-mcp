@@ -149,7 +149,19 @@ namespace ArbaMcp
                             try
                             {
                                 if (e.Tipo == "Line") al.Entities.AddFixedLine(new Point3d(e.Inicio.X, e.Inicio.Y, 0), new Point3d(e.Fin.X, e.Fin.Y, 0));
-                                else { var m = LandXml.PuntoMedio(e); al.Entities.AddFixedCurve(new Point3d(e.Inicio.X, e.Inicio.Y, 0), new Point3d(m.X, m.Y, 0), new Point3d(e.Fin.X, e.Fin.Y, 0)); }
+                                else
+                                {
+                                    // No hay AddFixedCurve por tres puntos: (inicio, fin, radio, horario). Un arco de más de 180° se parte en el punto medio.
+                                    bool horario = string.Equals(e.Giro, "cw", StringComparison.OrdinalIgnoreCase);
+                                    double r = e.Radio.Value;
+                                    if (LandXml.LongitudArco(e) / r > Math.PI)
+                                    {
+                                        var m = LandXml.PuntoMedio(e);
+                                        al.Entities.AddFixedCurve(new Point3d(e.Inicio.X, e.Inicio.Y, 0), new Point3d(m.X, m.Y, 0), r, horario);
+                                        al.Entities.AddFixedCurve(new Point3d(m.X, m.Y, 0), new Point3d(e.Fin.X, e.Fin.Y, 0), r, horario);
+                                    }
+                                    else al.Entities.AddFixedCurve(new Point3d(e.Inicio.X, e.Inicio.Y, 0), new Point3d(e.Fin.X, e.Fin.Y, 0), r, horario);
+                                }
                             }
                             catch (Exception ex) { throw new InvalidOperationException("No se pudo crear un elemento " + e.Tipo + " de '" + nombre + "' (AddFixed" + (e.Tipo == "Line" ? "Line" : "Curve") + ": " + Raiz(ex).Message + "). Nada queda escrito."); }
                         }

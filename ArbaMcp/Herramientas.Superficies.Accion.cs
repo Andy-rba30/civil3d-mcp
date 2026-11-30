@@ -223,7 +223,7 @@ namespace ArbaMcp
                         {
                             var tin = (Civ.TinSurface)su;
                             var ids = new ObjectIdCollection { Poligono(tr) };
-                            var tipoApi = Enum.Parse(typeof(Civ.SurfaceBoundaryType), tipo.Api, true);
+                            var tipoApi = Enum.Parse(typeof(Autodesk.Civil.SurfaceBoundaryType), tipo.Api, true);
                             // API .NET: AddBoundaries(entidades, mid-ordinate, tipo, no destructivo). Por COM falló con un error de tipo.
                             var op = Api.Invocar(tin.BoundariesDefinition, new[] { "AddBoundaries" }, ids, 1.0, tipoApi, true);
                             if (!string.IsNullOrWhiteSpace(nombreContorno) && op != null)

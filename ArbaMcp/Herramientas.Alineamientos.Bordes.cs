@@ -255,8 +255,12 @@ namespace ArbaMcp
                     bool usa = false;
                     foreach (Autodesk.Civil.DatabaseServices.Baseline bl in cor.Baselines)
                         foreach (Autodesk.Civil.DatabaseServices.BaselineRegion reg in bl.BaselineRegions)
-                            foreach (Autodesk.Civil.DatabaseServices.SubassemblyTargetInfo info in Seguro(() => reg.GetTargets(), null) ?? new Autodesk.Civil.DatabaseServices.SubassemblyTargetInfoCollection())
+                        {
+                            var objetivos = Seguro(() => reg.GetTargets(), null);
+                            if (objetivos == null) continue;
+                            foreach (Autodesk.Civil.DatabaseServices.SubassemblyTargetInfo info in objetivos)
                                 if (IdsObjetivo(info).Any(ids.Contains)) usa = true;
+                        }
                     if (usa) l.Add(cor.Name);
                 }
             }
