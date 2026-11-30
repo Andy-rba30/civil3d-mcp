@@ -1,0 +1,119 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ArbaMcp.Nucleo;
+using Xunit;
+
+namespace ArbaMcp.Pruebas
+{
+    /// <summary>1.25.0, bloque E: LISP de ejecutar_comando, LandXML, ubicación de la vista de perfil y verificar_cotas.</summary>
+    public class BloqueEPruebas
+    {
+        [Fact]
+        public void LispSeEnvuelveYSuValorSeLee()
+        {
+            string e = Comando.EnvolverLisp("(+ 1 2)");
+            Assert.Contains("(lambda () (+ 1 2))", e);
+            Assert.Contains(Comando.SimboloLisp, e);
+            Assert.EndsWith("(princ))\n", e);
+            Assert.Equal(e.Count(c => c == '('), e.Count(c => c == ')'));
+            Assert.Throws<ArgumentException>(() => Comando.EnvolverLisp("+ 1 2"));
+            Assert.Throws<ArgumentException>(() => Comando.EnvolverLisp("(+ 1 2"));
+            Assert.Throws<ArgumentException>(() => Comando.EnvolverLisp("(+ 1 2) ; suma"));
+            Comando.EnvolverLisp("(strcat \"(\" \"a\")");   // los paréntesis dentro de un texto no cuentan
+            Assert.Equal((object)3L, Comando.ValorLisp("3").valor);
+            Assert.Equal((object)2.5, Comando.ValorLisp("2.5").valor);
+            Assert.Null(Comando.ValorLisp("nil").valor);
+            Assert.Equal("hola", Comando.ValorLisp("\"hola\"").valor);
+            Assert.Equal("(1 2 3)", Comando.ValorLisp("(1 2 3)").valor);
+            Assert.Equal("no function definition: FOO", Comando.ValorLisp(Comando.PrefijoErrorLisp + "no function definition: FOO").error);
+        }
+
+        private const string Xml3 = @"<?xml version=""1.0""?>
+<LandXML xmlns=""http://www.landxml.org/schema/LandXML-1.2"" version=""1.2"">
+  <Alignments name=""Prueba"">
+    <Alignment name=""Borde 1"" length=""100"" staStart=""0"">
+      <CoordGeom><Line length=""100""><Start>2000 1000</Start><End>2000 1100</End></Line></CoordGeom>
+    </Alignment>
+    <Alignment name=""Isleta 1"" staStart=""10"">
+      <CoordGeom>
+        <Line><Start>2000 1100</Start><End>2000 1150</End></Line>
+        <Curve rot=""ccw"" radius=""50""><Start>2000 1150</Start><Center>2050 1150</Center><End>2050 1200</End></Curve>
+      </CoordGeom>
+      <Profile><ProfAlign name=""Rasante isleta""><PVI>10 100</PVI><ParaCurve length=""20"">60 102</ParaCurve><PVI>128.54 101</PVI></ProfAlign></Profile>
+    </Alignment>
+    <Alignment name=""Anillo 1"">
+      <CoordGeom><Spiral length=""30""><Start>0 0</Start><End>30 0</End></Spiral></CoordGeom>
+    </Alignment>
+  </Alignments>
+  <Surfaces><Surface name=""Terreno""><Definition><Pnts><P id=""1"">0 0 0</P><P id=""2"">1 0 0</P><P id=""3"">0 1 0</P></Pnts><Faces><F>1 2 3</F></Faces></Definition></Surface></Surfaces>
+</LandXML>";
+
+        [Fact]
+        public void LandXmlConTresAlineamientos()
+        {
+            var a = LandXml.Leer(Xml3);
+            Assert.Equal(3, a.Alineamientos.Count);
+            var b = a.Alineamientos[0];
+            Assert.Equal("Borde 1", b.Nombre); Assert.Equal(100, b.Longitud);
+            Assert.Equal(1000, b.Elementos[0].Inicio.X); Assert.Equal(2000, b.Elementos[0].Inicio.Y);   // «norte este» → (este, norte)
+            var i = a.Alineamientos[1];
+            Assert.Equal(10, i.ProgresivaInicial);
+            Assert.Equal(50 + 50 * Math.PI / 2, i.Longitud, 6);
+            var m = LandXml.PuntoMedio(i.Elementos[1]);
+            // centro (1150, 2050), de −90° a 0° en sentido antihorario: el medio en −45°
+            Assert.Equal(1150 + 50 * Math.Cos(Math.PI / 4), m.X, 6); Assert.Equal(2050 - 50 * Math.Sin(Math.PI / 4), m.Y, 6);
+            Assert.Equal(50, Math.Sqrt(Math.Pow(m.X - 1150, 2) + Math.Pow(m.Y - 2050, 2)), 6);
+            Assert.Single(i.Perfiles); Assert.Equal(3, i.Perfiles[0].Pvis.Count); Assert.Equal(20, i.Perfiles[0].Pvis[1].LongitudCurva);
+            Assert.Contains(a.Alineamientos[2].Avisos, x => x.Contains("espirales"));
+            Assert.Equal(3, a.Superficies[0]["puntos"]); Assert.Equal(1, a.Superficies[0]["caras"]);
+            Assert.Throws<ArgumentException>(() => LandXml.Leer("<no/>"));
+            Assert.Throws<ArgumentException>(() => LandXml.Leer("<LandXML"));
+        }
+
+        [Fact]
+        public void FiltroNombresYTipos()
+        {
+            Assert.True(LandXml.PasaFiltro("Isleta 1", "isleta"));
+            Assert.True(LandXml.PasaFiltro("Borde 12", "Borde*"));
+            Assert.False(LandXml.PasaFiltro("Anillo", "Borde*"));
+            Assert.True(LandXml.PasaFiltro("x", null));
+            var ex = new List<string> { "Eje 1", "Eje 1 (LandXML)" };
+            Assert.Equal("Eje 1 (LandXML 2)", LandXml.NombreLibre("Eje 1", ex, "renombrar"));
+            Assert.Null(LandXml.NombreLibre("Eje 1", ex, "omitir"));
+            Assert.Throws<ArgumentException>(() => LandXml.NombreLibre("Eje 1", ex, null));
+            Assert.Equal("Eje 2", LandXml.NombreLibre("Eje 2", ex, null));
+            Assert.Equal("Miscellaneous", LandXml.TipoAlineamiento(null));
+            Assert.Equal("CurbReturn", LandXml.TipoAlineamiento("acuerdo"));
+            Assert.Throws<ArgumentException>(() => LandXml.TipoAlineamiento("rampa"));
+        }
+
+        [Fact]
+        public void LaVistaVaJuntoALasVistasDelDibujo()
+        {
+            var vistas = new Extension2?[] { new Extension2(0, 0, 500, 100), new Extension2(600, 10, 900, 120), new Extension2(0, 300, 2000, 400), null };
+            var p = PerfilVista.PuntoJuntoAVistas(vistas, null).Value;
+            Assert.Equal(900 + PerfilVista.Margen(300), p.X); Assert.Equal(0, p.Y);
+            var r = PerfilVista.PuntoJuntoAVistas(vistas, new Extension2(0, 300, 2000, 400)).Value;
+            Assert.Equal(2000 + 200, r.X); Assert.Equal(300, r.Y);
+            Assert.Null(PerfilVista.PuntoJuntoAVistas(new Extension2?[0], null));
+        }
+
+        [Fact]
+        public void VerificarCotasResumeLasDiferencias()
+        {
+            var m = new List<VerificacionCotas.Muestra>
+            {
+                new VerificacionCotas.Muestra { Pk = 0, Cota = 100, CotaOtra = 100.05, Desplazamiento = 0.5 },
+                new VerificacionCotas.Muestra { Pk = 5, Cota = 100.2, CotaOtra = 100.0, Desplazamiento = 0.4 },
+                new VerificacionCotas.Muestra { Pk = 10, Cota = 101, CotaOtra = null, Desplazamiento = 0.4 },
+                new VerificacionCotas.Muestra { Pk = 15, Cota = 101, CotaOtra = 90, Desplazamiento = 30 }
+            };
+            var r = VerificacionCotas.Resumen(m, 0.12, 15);
+            Assert.Equal(2, r["comparadas"]); Assert.Equal(2, r["sin_comparar"]);
+            Assert.Equal(0.2, (double)r["diferencia_maxima"], 6); Assert.Equal(5.0, r["pk_diferencia_maxima"]);
+            Assert.False((bool)r["cumple"]);
+            Assert.Single((System.Collections.IList)r["fuera_de_tolerancia"]);
+        }
+    }
+}

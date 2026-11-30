@@ -1204,3 +1204,18 @@ Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.m
 | método | `Baseline.SetAlignmentAndProfile(ObjectId, ObjectId)` | 2027 | `editar_rasante` | usado en obra con `ejecutar_codigo` (28/11/2026) |
 | propiedad | `Profile.Name` (escritura) y `DBObject.Erase()` de un perfil en la misma transacción | 2027 | `editar_rasante` | usado en obra; por verificar desde la herramienta |
 | propiedad | `Profile.LayerId` y `Entity.StyleId` de un perfil leídos para copiarlos | 2027 | `editar_rasante` | por verificar |
+
+## 1.25.0, bloque E: LISP, vistas de perfil, `landxml`, cotas (escrita sin probar en Civil 3D)
+
+Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.md`.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| evento | `Document.LispEnded` y `Document.LispCancelled` (EventHandler) | AutoCAD 2027 | `ejecutar_comando` (lisp) | por verificar |
+| método | `Document.GetLispSymbol(string)` | AutoCAD 2027 | `ejecutar_comando` (lisp) | por verificar; si falla, se lee `USERS5` |
+| método | `Alignment.Create(CivilDocument, string, ObjectId sitio, ObjectId capa, ObjectId estilo, ObjectId etiquetas)` y, por reflexión, la sobrecarga con `AlignmentType` | 2027 | `landxml` (importar) | por verificar |
+| método | `AlignmentEntityCollection.AddFixedLine(Point3d, Point3d)` y `AddFixedCurve(Point3d inicio, Point3d medio, Point3d fin)` | 2027 | `landxml` (importar) | por verificar |
+| propiedad | `Alignment.ReferencePointStation` (escritura, por reflexión) | 2027 | `landxml` (importar) | por verificar; si falla, el eje empieza en 0 con aviso |
+| propiedad | `Civil.Entity.Description` (escritura) en un alineamiento | 2027 | `landxml` (importar) | por verificar |
+| propiedad | `ProfileView.Name` y `Entity.GeometricExtents` de cada vista de perfil del dibujo | 2027 | `listar_alineamientos` (vistas_perfil), `crear_perfil_terreno_y_vista` (ubicacion) | `GeometricExtents` ya usado desde 1.14.1 en las vistas de un eje |
+| método | `Profile.ElevationAt` en otro perfil tras `StationOffset` de otro eje | 2027 | `listar_pvis` (comparar_con) | ya usados por separado |

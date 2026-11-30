@@ -112,6 +112,27 @@ namespace ArbaMcp.Nucleo
             return new Punto2(total.Value.MaxX + Margen(total.Value.Ancho), total.Value.MinY);
         }
 
+        /// <summary>
+        /// 1.25.0 (E, P§6): punto junto a otras vistas de perfil, no a la derecha del eje (en obra la vista caía encima de la
+        /// planta y la ortofoto). Con 'referencia' (una vista nombrada), a su derecha alineada por abajo; con 'vistas' (todas
+        /// las vistas de perfil del dibujo), a la derecha de la fila de abajo: x = el extremo derecho de las vistas cuyo borde
+        /// inferior está en la fila más baja (±la mitad del alto de la más baja) + margen; y = ese borde inferior. Así se sigue
+        /// la fila de vistas que ya hay sin pisar ninguna. Null si no hay ninguna vista legible.
+        /// </summary>
+        public static Punto2? PuntoJuntoAVistas(IEnumerable<Extension2?> vistas, Extension2? referencia)
+        {
+            if (referencia.HasValue && referencia.Value.EsValida)
+                return new Punto2(referencia.Value.MaxX + Margen(referencia.Value.Ancho), referencia.Value.MinY);
+            var l = new List<Extension2>();
+            foreach (var v in vistas ?? new Extension2?[0]) if (v.HasValue && v.Value.EsValida) l.Add(v.Value);
+            if (l.Count == 0) return null;
+            double minY = double.MaxValue, altoFila = 0;
+            foreach (var v in l) if (v.MinY < minY) { minY = v.MinY; altoFila = v.Alto; }
+            double tol = Math.Max(1, altoFila / 2), maxX = double.MinValue, ancho = 0;
+            foreach (var v in l) if (Math.Abs(v.MinY - minY) <= tol && v.MaxX > maxX) { maxX = v.MaxX; ancho = v.Ancho; }
+            return new Punto2(maxX + Margen(ancho), minY);
+        }
+
         /// <summary>El 10 % del ancho, nunca menos de MargenMinimo.</summary>
         public static double Margen(double ancho) => Math.Max(MargenMinimo, FraccionMargen * Math.Max(0, ancho));
 

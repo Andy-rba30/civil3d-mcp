@@ -9,6 +9,7 @@ dependencies = [
     "httpx",
     "uvicorn",
     "pyyaml",
+    "pillow>=10",
 ]
 
 [dependency-groups]

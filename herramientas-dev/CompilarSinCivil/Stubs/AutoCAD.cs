@@ -232,6 +232,10 @@ namespace Autodesk.AutoCAD.ApplicationServices
         public event CommandEventHandler CommandEnded;
         public event CommandEventHandler CommandCancelled;
         public event CommandEventHandler CommandFailed;
+        // 1.25.0 (ejecutar_comando con lisp=true): por verificar
+        public event EventHandler LispEnded;
+        public event EventHandler LispCancelled;
+        public object GetLispSymbol(string nombre) => null;
     }
     public class DocumentCollectionEventArgs : EventArgs { public Document Document => new Document(); }
     public delegate void DocumentCollectionEventHandler(object sender, DocumentCollectionEventArgs e);

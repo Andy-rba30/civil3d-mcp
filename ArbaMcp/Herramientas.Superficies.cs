@@ -899,21 +899,7 @@ namespace ArbaMcp
             });
 
             // ============================================================== exportación (por comando: no hay API .NET de exportación)
-            Registrar(new Herramienta
-            {
-                Nombre = "exportar_landxml",
-                Descripcion = "Exporta a LandXML enviando el comando LANDXMLOUT (no hay API .NET directa). El cuadro de selección de objetos lo debe completar el usuario en Civil 3D; los parámetros 'alineamientos' y 'superficies' son informativos para indicarle qué marcar. Devuelve si el archivo apareció.",
-                Parametros =
-                {
-                    P("ruta", "string", "Ruta completa del .xml de salida", true),
-                    P("alineamientos", "string", "Nombres de alineamientos separados por ';' (informativo)"),
-                    P("superficies", "string", "Nombres de superficies separados por ';' (informativo)"),
-                    P("timeout_s", "number", "Segundos máximos de espera (por defecto 300)"),
-                    P("comando", "string", "Comando a enviar (por defecto LANDXMLOUT)"),
-                    P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
-                },
-                EjecutarAsync = a => ExportarPorComando("exportar_landxml", a, "LANDXMLOUT")
-            });
+            // 1.25.0: exportar_landxml pasa a ser la acción 'exportar' de la herramienta landxml (Herramientas.LandXml.cs).
 
             Registrar(new Herramienta
             {

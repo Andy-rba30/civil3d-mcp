@@ -8,6 +8,7 @@ La construcción del servidor está separada de uvicorn para poder probar el pue
 import os
 import sys
 import json
+import math
 import time
 import asyncio
 import typing
@@ -24,6 +25,7 @@ import norma as norma_vial  # herramienta local del puente (1.18.0): verificar_n
 import norma_alineamiento as norma_eje  # 1.19.0: crear_alineamiento_desde_polilinea con velocidad_diseno (DG-2018)
 import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
+import ortofoto  # 1.25.0: comparar_con_ortofoto (herramienta local del puente, con Pillow)
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
 
 __version__ = "1.25.0"
@@ -70,7 +72,7 @@ def ruta_token() -> str:
 TIMEOUT_LECTURA = 30
 TIMEOUT_ESCRITURA = 120
 TIMEOUT_LARGO = 300
-HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "exportar_landxml", "exportar_imx"}
+HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx"}
 HERRAMIENTAS_ESCRITURA_SIN_SIMULAR = {"ejecutar_comando", "abrir_dibujo"}
 
 
@@ -242,7 +244,8 @@ def type_to_python(t: str):
 # ---------------------------------------------------------------------------------------------- herramientas locales
 # Herramientas que viven en el puente y no en el plugin: se registran al arrancar, están disponibles aunque Civil 3D
 # esté cerrado y la sincronización con GET /tools nunca las quita (no están en known_tools).
-HERRAMIENTAS_LOCALES = {"buscar_api", "guardar_receta", "ejecutar_receta", "verificar_norma", "comprobar_pkt"}
+HERRAMIENTAS_LOCALES = {"buscar_api", "guardar_receta", "ejecutar_receta", "verificar_norma", "comprobar_pkt",
+                        "comparar_con_ortofoto"}
 
 
 async def buscar_api(consulta: str, limite: int = memoria_firma.LIMITE_POR_DEFECTO) -> str:
@@ -401,6 +404,71 @@ async def comprobar_pkt(ruta: str, lado: str = "ambos") -> dict:
 
 
 mcp.add_tool(comprobar_pkt)
+
+
+# ---------------------------------------------------------------------------------------------- ortofoto (1.25.0)
+async def comparar_con_ortofoto(modo: str, alineamiento: str, carpeta: str, desde: typing.Optional[float] = None,
+                                hasta: typing.Optional[float] = None, paso: float = 10.0,
+                                media_calzada: typing.Optional[float] = None, semiancho: float = ortofoto.SEMIANCHO_M,
+                                ancho_mediana: float = ortofoto.ANCHO_MEDIANA_M, ancho_min: float = ortofoto.ANCHO_MIN_M,
+                                ancho_max: float = ortofoto.ANCHO_MAX_M, tolerancia: float = 0.5,
+                                pedido: typing.Optional[str] = None) -> str:
+    """Compara un eje con el asfalto existente en la ortofoto (JPG con su .jgw, en la carpeta del mosaico; el ECW no).
+    modo 'verificar': cada 'paso' m, los bordes del asfalto medidos respecto al eje (negativo a la izquierda), la
+    desviación del centro, el ancho y, con 'media_calzada', si los bordes del diseño caen dentro del asfalto. modo
+    'trazar': propone el eje del asfalto existente (centros medidos → Douglas-Peucker con 'tolerancia' m → PI con el radio
+    que mejor ajusta) y lo devuelve como 'vertices' y 'radios_por_pi' para crear_alineamiento_desde_polilinea. Método de
+    obra: franjas de ±'semiancho' m (7), mediana del gris en 'ancho_mediana' m (4) a lo largo del eje, el gradiente más
+    fuerte a cada lado, dos iteraciones, y se descartan los anchos fuera de 'ancho_min'–'ancho_max' (5,8–7,7 m). Precisión
+    de ±0,2–0,4 m. Solo lee: no usa Civil 3D salvo pk_a_punto del plugin (dos lecturas por progresiva). Los argumentos
+    van directos, no dentro de 'args'."""
+    inicio = time.perf_counter()
+    modo = (modo or "").strip().lower()
+    if modo not in ("verificar", "trazar"):
+        return _a_texto(_error("'modo' debe ser 'verificar' o 'trazar'."))
+    try:
+        mosaico = await anyio.to_thread.run_sync(ortofoto.Mosaico, carpeta)
+    except ortofoto.ErrorOrtofoto as e:
+        return _a_texto(_error(str(e) + " No se llamó a Civil 3D."))
+    if desde is None or hasta is None:
+        r = await _ejecutar("listar_alineamientos", _args_lectura({}, pedido), TIMEOUT_LECTURA)
+        if "error" in r:
+            return _a_texto(con_tiempos(r, int((time.perf_counter() - inicio) * 1000)))
+        eje = next((a for a in r["resultado"] or [] if str(a.get("nombre", "")).lower() == alineamiento.lower()), None)
+        if eje is None:
+            return _a_texto(_error(f"No existe el alineamiento '{alineamiento}'. Usa listar_alineamientos."))
+        desde = eje.get("inicio") if desde is None else desde
+        hasta = eje.get("fin") if hasta is None else hasta
+    try:
+        pks = ortofoto.progresivas(float(desde), float(hasta), float(paso))
+    except ortofoto.ErrorOrtofoto as e:
+        return _a_texto(_error(str(e)))
+    muestras = []
+    for pk in pks:
+        r0 = await _ejecutar("pk_a_punto", _args_lectura({"alineamiento": alineamiento, "pk": pk}, pedido), TIMEOUT_LECTURA)
+        r1 = await _ejecutar("pk_a_punto", _args_lectura({"alineamiento": alineamiento, "pk": pk, "desplazamiento": 1}, pedido), TIMEOUT_LECTURA)
+        if "error" in r0 or "error" in r1:
+            return _a_texto(con_tiempos(r0 if "error" in r0 else r1, int((time.perf_counter() - inicio) * 1000)))
+        p0, p1 = r0["resultado"], r1["resultado"]
+        nx, ny = p1["x"] - p0["x"], p1["y"] - p0["y"]
+        m = math.hypot(nx, ny) or 1.0
+        muestras.append({"pk": pk, "x": p0["x"], "y": p0["y"], "nx": nx / m, "ny": ny / m})
+    parametros = {"semiancho": semiancho, "ancho_mediana": ancho_mediana, "ancho_min": ancho_min, "ancho_max": ancho_max}
+    try:
+        if modo == "verificar":
+            salida = await anyio.to_thread.run_sync(lambda: ortofoto.verificar(mosaico, muestras, media_calzada, **parametros))
+        else:
+            salida = await anyio.to_thread.run_sync(lambda: ortofoto.trazar(mosaico, muestras, tolerancia, **parametros))
+            salida["siguiente_paso"] = ("crear_alineamiento_desde_polilinea con 'vertices' y 'radios_por_pi' (simular=true "
+                                        "primero), o editar_alineamiento accion=reemplazar si el eje ya existe.")
+    except ortofoto.ErrorOrtofoto as e:
+        return _a_texto(_error(str(e)))
+    salida.update({"ok": True, "modo": modo, "alineamiento": alineamiento, "desde": desde, "hasta": hasta, "paso": paso,
+                   "teselas": len(mosaico.teselas), "ms_puente": int((time.perf_counter() - inicio) * 1000)})
+    return _a_texto(salida)
+
+
+mcp.add_tool(comparar_con_ortofoto)
 
 
 # ---------------------------------------------------------------------------------------------- eje con la norma (1.19.0)
@@ -875,6 +943,7 @@ HERRAMIENTAS_RETIRADAS = {
     "pegar_superficie": "superficie(accion=\"pegar\", superficie=<destino>, origen=...)",
     "agregar_linea_rotura_superficie": "superficie(accion=\"rotura\", superficie=..., corredor=..., codigo=... | polilineas=[...])",
     "agregar_contorno_superficie_corredor": "superficie(accion=\"contorno\", superficie=<la del corredor>, tipo=..., poligono=...)",
+    "exportar_landxml": "landxml(accion=\"exportar\", ruta=...)",
 }
 
 

@@ -257,9 +257,11 @@ namespace ArbaMcp
             {
                 Nombre = "listar_alineamientos",
                 Contexto = ContextoEjecucion.Aplicacion,   // lectura: sin entrada en el menú Deshacer (ver CONTRATO, Contextos)
-                Descripcion = "Lista los alineamientos del dibujo activo con sus progresivas inicial y final y sus perfiles.",
+                Descripcion = "Lista los alineamientos del dibujo activo con sus progresivas inicial y final y sus perfiles. Desde 1.25.0, con vistas_perfil=true, también sus vistas de perfil (nombre y extensión en planta), lo que antes se hacía con LISP.",
+                Parametros = { P("vistas_perfil", "boolean", "Con true, cada eje trae 'vistas_perfil': [{nombre, extension: [minx, miny, maxx, maxy]}] (por defecto false)") },
                 Ejecutar = a =>
                 {
+                    bool conVistas = Bool(a, "vistas_perfil", false);
                     var doc = DocActivo();
                     var lista = new List<object>();
                     using (BloquearParaLeer(doc))
@@ -271,13 +273,30 @@ namespace ArbaMcp
                             var perfiles = new List<string>();
                             foreach (ObjectId pid in al.GetProfileIds())
                                 if (tr.GetObject(pid, OpenMode.ForRead) is CivProfile pr) perfiles.Add(pr.Name);
+                            List<object> vistas = null;
+                            if (conVistas)
+                            {
+                                vistas = new List<object>();
+                                try
+                                {
+                                    foreach (ObjectId vid in al.GetProfileViewIds())
+                                    {
+                                        if (!(tr.GetObject(vid, OpenMode.ForRead) is Civ.ProfileView v)) continue;
+                                        double?[] ext = null;
+                                        try { var e = v.GeometricExtents; ext = new[] { N(e.MinPoint.X), N(e.MinPoint.Y), N(e.MaxPoint.X), N(e.MaxPoint.Y) }; } catch { }
+                                        vistas.Add(new { nombre = v.Name, extension = ext });
+                                    }
+                                }
+                                catch (Exception ex) { vistas.Add(new { nombre = (string)null, extension = (double?[])null, error = ex.Message }); }
+                            }
                             lista.Add(new
                             {
                                 nombre = al.Name,
                                 inicio = N(al.StartingStation),
                                 fin = N(al.EndingStation),
                                 longitud = N(al.Length),
-                                perfiles
+                                perfiles,
+                                vistas_perfil = vistas
                             });
                         }
                         tr.Commit();
@@ -399,15 +418,21 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = "ejecutar_comando",
-                Descripcion = "Último recurso; usa primero las herramientas de API. Envía un comando a la línea de comandos del dibujo activo y espera a que termine. Devuelve 'terminado', 'cancelado', 'fallido', 'el comando no se inició en N s' o 'timeout con ESC'. Solo con undo=true la orden va en un grupo de UNDO (un solo Ctrl+Z la revierte). Los espacios finales se conservan (un espacio equivale a Enter): '_.PLINE 1000,2000 1300,2000  ' cierra la polilínea con el segundo espacio; si el texto no termina en espacio ni salto de línea se añade un Enter.",
+                Descripcion = "Último recurso; usa primero las herramientas de API. Con lisp=true (1.25.0) evalúa una expresión LISP y devuelve su valor. Envía un comando a la línea de comandos del dibujo activo y espera a que termine. Devuelve 'terminado', 'cancelado', 'fallido', 'el comando no se inició en N s' o 'timeout con ESC'. Solo con undo=true la orden va en un grupo de UNDO (un solo Ctrl+Z la revierte). Los espacios finales se conservan (un espacio equivale a Enter): '_.PLINE 1000,2000 1300,2000  ' cierra la polilínea con el segundo espacio; si el texto no termina en espacio ni salto de línea se añade un Enter.",
                 Parametros =
                 {
                     P("comando", "string", "Texto del comando, por ejemplo 'REGEN', '_.ZOOM E' o '_.PLINE 1000,2000 1300,2000  ' (los espacios finales equivalen a Enter y se conservan)", true),
                     P("timeout_s", "number", "Segundos máximos de espera (por defecto 60). Si se agota, se envían dos ESC para cancelar"),
-                    P("undo", "boolean", "Con true envuelve la orden en _.UNDO _BE / _.UNDO _E (por defecto false)")
+                    P("undo", "boolean", "Con true envuelve la orden en _.UNDO _BE / _.UNDO _E (por defecto false)"),
+                    P("lisp", "boolean", "Desde 1.25.0: con true, 'comando' es una expresión LISP, por ejemplo (+ 1 2): no espera a que empiece un comando y devuelve su valor en 'valor' (y en 'texto' como lo imprime LISP); un error de la expresión vuelve en 'error_lisp'. Sin (command \"_.REGEN\") ni archivos en %TEMP%")
                 },
                 EjecutarAsync = a =>
                 {
+                    if (Bool(a, "lisp", false))
+                    {
+                        string envuelta = Comando.EnvolverLisp(Requerido(a, "comando"));
+                        return EvaluarLisp(envuelta, (int)(Math.Max(1, Num(a, "timeout_s", 60)) * 1000));
+                    }
                     // 1.10.1: sin Trim. Los espacios finales cierran las entradas de una orden interactiva (ArbaMcp.Nucleo.Comando)
                     string comando = Comando.Preparar(Requerido(a, "comando"));
                     int timeoutMs = (int)(Math.Max(1, Num(a, "timeout_s", 60)) * 1000);
@@ -467,6 +492,7 @@ namespace ArbaMcp
             RegistrarRegiones();        // 1.25.0: regiones (Herramientas.Corredores.Regiones.cs)
             RegistrarSuperficie();      // 1.25.0: superficie (Herramientas.Superficies.Accion.cs)
             RegistrarEdicionEjes();     // 1.25.0: editar_alineamiento y editar_rasante (Herramientas.Alineamientos.Editar.cs)
+            RegistrarLandXml();         // 1.25.0: landxml (Herramientas.LandXml.cs)
             RegistrarEnsamblajes();     // 1.23.0: listar_paleta_subensamblajes, crear_ensamblaje y cambiar_parametros_subensamblaje (Herramientas.Ensamblajes.cs)
         }
 
@@ -477,16 +503,21 @@ namespace ArbaMcp
             {
                 Nombre = "listar_pvis",
                 Contexto = ContextoEjecucion.Aplicacion,   // lectura: sin entrada en el menú Deshacer (ver CONTRATO, Contextos)
-                Descripcion = "Devuelve la geometría vertical de un perfil: cada PVI con progresiva, cota, pendientes de entrada y salida, y la curva vertical que lo contiene (tipo y longitud) si existe.",
+                Descripcion = "Devuelve la geometría vertical de un perfil: cada PVI con progresiva, cota, pendientes de entrada y salida, y la curva vertical que lo contiene (tipo y longitud) si existe. Desde 1.25.0, con 'comparar_con' ({\"alineamiento\": .., \"perfil\": ..}) compara cada 'paso' m la cota de este perfil con la del otro en el mismo punto en planta (verificar_cotas de las glorietas: los «Niveles ajustados» de un brazo contra la rasante de la vía) y devuelve {pvis, verificar_cotas}.",
                 Parametros =
                 {
                     P("alineamiento", "string", "Nombre del alineamiento", true),
-                    P("perfil", "string", "Nombre del perfil", true)
+                    P("perfil", "string", "Nombre del perfil", true),
+                    P("comparar_con", "json", "Desde 1.25.0: {\"alineamiento\": \"Via 1\", \"perfil\": \"Rasante 1\"}: compara las cotas con ese perfil"),
+                    P("paso", "number", "Con comparar_con: separación de las muestras en m (por defecto 5)"),
+                    P("tolerancia", "number", "Con comparar_con: diferencia admitida en m (por defecto 0.12, la de la obra)"),
+                    P("desplazamiento_maximo", "number", "Con comparar_con: una muestra a más de estos m del otro eje no se compara (por defecto 15)")
                 },
                 Ejecutar = a =>
                 {
                     var doc = DocActivo();
                     var lista = new List<object>();
+                    object comparacion = null;
                     using (BloquearParaLeer(doc))
                     using (var tr = doc.Database.TransactionManager.StartTransaction())
                     {
@@ -526,8 +557,43 @@ namespace ArbaMcp
                                 longitud_curva = lCurva.HasValue ? N(lCurva.Value) : null
                             });
                         }
+                        // 1.25.0 (E): verificar_cotas contra otro perfil en el mismo punto en planta
+                        var otro = JsonArg(a, "comparar_con");
+                        if (otro.ValueKind == System.Text.Json.JsonValueKind.Object)
+                        {
+                            var al = (CivAlignment)tr.GetObject(idAl, OpenMode.ForRead);
+                            var idAl2 = BuscarAlineamiento(tr, Requerido(otro, "alineamiento"));
+                            var al2 = (CivAlignment)tr.GetObject(idAl2, OpenMode.ForRead);
+                            var pr2 = (CivProfile)tr.GetObject(BuscarPerfil(tr, idAl2, Requerido(otro, "perfil")), OpenMode.ForRead);
+                            double paso = Math.Max(0.1, Num(a, "paso", 5));
+                            var muestras = new List<VerificacionCotas.Muestra>();
+                            for (double s = pr.StartingStation; ; s += paso)
+                            {
+                                double pk = Math.Min(s, pr.EndingStation);
+                                var m = new VerificacionCotas.Muestra { Pk = pk };
+                                try { m.Cota = pr.ElevationAt(pk); } catch { }
+                                try
+                                {
+                                    double x = 0, y = 0, s2 = 0, o2 = 0;
+                                    al.PointLocation(pk, 0, ref x, ref y);
+                                    al2.StationOffset(x, y, ref s2, ref o2);
+                                    m.PkOtra = s2; m.Desplazamiento = o2;
+                                    if (s2 >= pr2.StartingStation - 1e-6 && s2 <= pr2.EndingStation + 1e-6) m.CotaOtra = pr2.ElevationAt(s2);
+                                }
+                                catch { }
+                                muestras.Add(m);
+                                if (pk >= pr.EndingStation) break;
+                            }
+                            comparacion = new
+                            {
+                                con = al2.Name + " / " + pr2.Name,
+                                resumen = VerificacionCotas.Resumen(muestras, Num(a, "tolerancia", 0.12), Num(a, "desplazamiento_maximo", 15)),
+                                muestras = muestras.Select(m => new { pk = N(m.Pk), cota = m.Cota.HasValue ? N(m.Cota.Value) : null, pk_otra = m.PkOtra.HasValue ? N(m.PkOtra.Value) : null, desplazamiento = m.Desplazamiento.HasValue ? N(m.Desplazamiento.Value) : null, cota_otra = m.CotaOtra.HasValue ? N(m.CotaOtra.Value) : null, diferencia = m.Diferencia.HasValue ? N(m.Diferencia.Value) : null }).ToList()
+                            };
+                        }
                         tr.Commit();
                     }
+                    if (comparacion != null) return new { pvis = lista, verificar_cotas = comparacion };
                     return lista;
                 }
             });
@@ -667,6 +733,46 @@ namespace ArbaMcp
             });
 
             return await tcs.Task;
+        }
+
+        // ------------------------------------------------------------------ 1.25.0 (E, P§5): ejecutar_comando con lisp=true
+        /// <summary>
+        /// Envía la expresión LISP ya envuelta (Comando.EnvolverLisp), espera al evento Document.LispEnded (o LispCancelled)
+        /// y lee el valor del símbolo MCP:TXT con Document.GetLispSymbol; si no se puede, de la variable USERS5 (255
+        /// caracteres). Como ejecutar_comando, todo lo de AutoCAD va por HiloPrincipal.
+        /// </summary>
+        internal static async Task<object> EvaluarLisp(string envuelta, int timeoutMs)
+        {
+            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Document doc = null;
+            void Fin(object s, EventArgs e) => tcs.TrySetResult("terminado");
+            void Cancelado(object s, EventArgs e) => tcs.TrySetResult("cancelado");
+            var reloj = System.Diagnostics.Stopwatch.StartNew();
+            await HiloPrincipal.Encolar(() =>
+            {
+                var d = DocActivo();
+                if (Convert.ToInt32(AcApp.GetSystemVariable("CMDACTIVE")) > 0)
+                    throw new InvalidOperationException("Hay un comando activo en Civil 3D; termínalo o cancélalo antes de evaluar LISP.");
+                d.LispEnded += Fin;
+                d.LispCancelled += Cancelado;
+                doc = d;
+                d.SendStringToExecute(envuelta, true, false, false);
+                return true;
+            }, ContextoEjecucion.Aplicacion, "ejecutar_comando (lisp)").Tarea;
+            string estado = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs)) == tcs.Task ? tcs.Task.Result : "tiempo agotado";
+            var leido = await HiloPrincipal.Ejecutar(() =>
+            {
+                doc.LispEnded -= Fin;
+                doc.LispCancelled -= Cancelado;
+                string texto = null, fuente = null;
+                try { texto = doc.GetLispSymbol(Comando.SimboloLisp) as string; fuente = "Document.GetLispSymbol"; }
+                catch (Exception ex) { Historial.Registrar("ejecutar_comando (lisp): GetLispSymbol falló, se lee " + Comando.VariableRespaldo + ": " + ex.Message); }
+                if (texto == null) { texto = Convert.ToString(AcApp.GetSystemVariable(Comando.VariableRespaldo)); fuente = Comando.VariableRespaldo + " (recortado a 255 caracteres)"; }
+                return new[] { texto, fuente };
+            }, ContextoEjecucion.Inmediato, "ejecutar_comando (lisp, leer)");
+            var arr = (string[])leido;
+            var (valor, error) = Comando.ValorLisp(arr[0]);
+            return new { resultado = estado, valor, texto = arr[0], error_lisp = error, fuente = arr[1], ms = reloj.ElapsedMilliseconds };
         }
 
         private static string TipoSuperficie(CivSurface su)

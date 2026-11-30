@@ -259,6 +259,8 @@ namespace Autodesk.Civil.DatabaseServices
         public void PointLocation(double pk, double desplazamiento, double tol, ref double x, ref double y, ref double rumbo) { }
         // 1.8.0 (crear_alineamiento_desde_polilinea)
         public static ObjectId Create(Autodesk.Civil.ApplicationServices.CivilDocument doc, PolylineOptions opciones, string nombre, ObjectId sitio, ObjectId capa, ObjectId estilo, ObjectId etiquetas) => ObjectId.Null;
+        // 1.25.0 (landxml importar): eje vacío (por verificar; con AlignmentType se busca por reflexión)
+        public static ObjectId Create(Autodesk.Civil.ApplicationServices.CivilDocument doc, string nombre, ObjectId sitio, ObjectId capa, ObjectId estilo, ObjectId etiquetas) => ObjectId.Null;
         public AlignmentEntityCollection Entities => new AlignmentEntityCollection();
         public string SiteName => "";
         // 1.20.0 (listar_peralte, aplicar_peralte): confirmados en el catálogo (consulta de la orquestadora, 17/11/2026); por verificar
@@ -373,6 +375,9 @@ namespace Autodesk.Civil.DatabaseServices
         public AlignmentArc AddFreeCurve(int anterior, int siguiente, double valor, CurveParamType tipoParametro, bool mayorDe180, CurveType tipoCurva) => new AlignmentArc();
         // 1.25.0 (editar_alineamiento): usados en obra con ejecutar_codigo (28 y 29/11/2026); por verificar desde la herramienta
         public AlignmentLine AddFixedLine(int previousEntityId, double distance) => new AlignmentLine();
+        // 1.25.0 (landxml importar): entidades fijas por puntos (por verificar)
+        public AlignmentLine AddFixedLine(Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
+        public AlignmentArc AddFixedCurve(Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d middlePoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentArc();
         public AlignmentLine AddFixedLine(int previousEntityId, Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
     }
     public class Site : Entity { }

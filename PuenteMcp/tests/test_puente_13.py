@@ -87,7 +87,8 @@ def test_esperar_plugin_hasta_que_arranca_y_releer_el_token(puente, tmp_path, mo
 
 # ---------------------------------------------------------------------------------------------- nombres retirados
 RETIRADAS_125 = {"dividir_region": "regiones", "establecer_rango_region": "regiones", "pegar_superficie": "superficie",
-                 "agregar_linea_rotura_superficie": "superficie", "agregar_contorno_superficie_corredor": "superficie"}
+                 "agregar_linea_rotura_superficie": "superficie", "agregar_contorno_superficie_corredor": "superficie",
+                 "exportar_landxml": "landxml"}
 
 
 def test_tabla_de_retiradas_y_mecanismo_instalado(puente):
