@@ -187,6 +187,12 @@ Lo que fue fallando por el camino y cómo quedó resuelto:
   `EXPORTTOAUTOCAD2000`). Hay que vaciar la selección antes de los comandos que la usan, comprobar al final que no
   quede nada en marcha y, en la herramienta real, preferir enviar cada entrada solo cuando se lee la petición que le
   corresponde (ver el esbozo).
+- **Posible efecto en la sesión de Civil 3D (sin confirmar).** Después de estas pruebas, otra sesión vio que el MCP
+  respondía «CivilException: Retrieve attribute failed» al leer o crear ensamblajes en el dibujo de obra, incluso con
+  uno mínimo, y reinició Civil 3D. No se sabe la causa. Lo que estas pruebas dejaron en la sesión, fuera de la copia:
+  el módulo «Descomposición objetos AEC» cargado por los dos `EXPORTTOAUTOCAD2000` no pedidos (cancelados), la norma
+  de Vehicle Tracking copiada «to pool» y dos variables de sistema supervisadas cambiadas (no se miró cuáles). Hasta
+  aclararlo: después de probar glorietas, reiniciar Civil 3D antes de seguir con corredores o ensamblajes.
 - **No escribir nunca en el cuadro de la línea de comandos con UI Automation.** No llega a AutoCAD y el texto se queda
   en el cuadro; el prototipo lo vacía antes de empezar.
 - **El servidor del plugin corta la respuesta HTTP a los 120 s** aunque `ejecutar_comando` siga esperando el comando;
