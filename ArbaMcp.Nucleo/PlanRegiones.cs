@@ -24,6 +24,10 @@ namespace ArbaMcp.Nucleo
         public List<JsonElement> Objetivos = new List<JsonElement>();
         /// <summary>Nombre de la región (por defecto R01, R02... por orden); null en un hueco.</summary>
         public string Nombre;
+        /// <summary>True si el nombre no vino en el plan (lo puso Leer); rehacer conserva entonces el de la región vieja.</summary>
+        public bool NombreAutomatico;
+        /// <summary>Objetivos que se copian de la región vieja (los rellena rehacer); null si no se sabe o no hay región vieja.</summary>
+        public int? ObjetivosCopiados;
 
         public Dictionary<string, object> ComoDiccionario() => new Dictionary<string, object>
         {
@@ -35,7 +39,9 @@ namespace ArbaMcp.Nucleo
             ["hueco"] = Hueco,
             ["region_vieja"] = RegionVieja,
             ["frecuencias"] = Frecuencias.Count == 0 ? null : Frecuencias.ToDictionary(k => k.Key, k => (object)k.Value),
-            ["objetivos"] = Objetivos.Count
+            ["objetivos"] = Objetivos.Count,
+            // validación de la 1.25.0 (F13): 'objetivos' cuenta solo los del plan; los que se copian de la región vieja, aquí
+            ["objetivos_copiados"] = ObjetivosCopiados
         };
     }
 
@@ -105,12 +111,54 @@ namespace ArbaMcp.Nucleo
                 string n;
                 do n = NombreRegion(k++); while (usados.Contains(n));
                 t.Nombre = n;
+                t.NombreAutomatico = true;
                 usados.Add(n);
             }
             var repetido = l.Where(x => !x.Hueco).GroupBy(x => x.Nombre, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
             if (repetido != null) throw new ArgumentException("El nombre de región '" + repetido.Key + "' está repetido en el plan.");
             if (!l.Any(x => !x.Hueco)) throw new ArgumentException("El plan no tiene ninguna región (todos los tramos son huecos).");
             return l;
+        }
+
+        /// <summary>
+        /// Validación de la 1.25.0 (F13): en rehacer, un tramo con region_vieja y sin 'nombre' conserva el nombre de su región
+        /// vieja (antes, R03 pasaba a llamarse R02). Si dos tramos vienen de la misma región, solo el primero lo conserva.
+        /// Los demás tramos sin nombre toman el R01, R02... libre más bajo. 'nombreDeVieja' da el nombre real de una
+        /// region_vieja (nombre o índice de listar_regiones).
+        /// </summary>
+        public static void ConservarNombresViejos(IList<TramoPlan> plan, Func<string, string> nombreDeVieja)
+        {
+            var regiones = plan.Where(t => !t.Hueco).ToList();
+            var usados = new HashSet<string>(regiones.Where(t => !t.NombreAutomatico).Select(t => t.Nombre), StringComparer.OrdinalIgnoreCase);
+            var conservados = new HashSet<TramoPlan>();
+            foreach (var t in regiones.Where(t => t.NombreAutomatico && t.RegionVieja != null))
+            {
+                string n = nombreDeVieja(t.RegionVieja);
+                if (string.IsNullOrWhiteSpace(n) || usados.Contains(n)) continue;
+                t.Nombre = n;
+                usados.Add(n);
+                conservados.Add(t);
+            }
+            int k = 1;
+            foreach (var t in regiones.Where(t => t.NombreAutomatico && !conservados.Contains(t)))
+            {
+                string n;
+                do n = NombreRegion(k++); while (usados.Contains(n));
+                t.Nombre = n;
+                usados.Add(n);
+            }
+        }
+
+        /// <summary>
+        /// Validación de la 1.25.0 (F3): posición de una región en la lista leída de la línea base, por nombre y rango
+        /// (±1e-6). Cada recorrido de BaselineRegions da objetos nuevos, así que ReferenceEquals nunca coincide. −1 si no está.
+        /// </summary>
+        public static int IndiceRegion(IList<(string nombre, double inicio, double fin)> regiones, string nombre, double inicio, double fin)
+        {
+            for (int i = 0; i < regiones.Count; i++)
+                if (string.Equals(regiones[i].nombre, nombre, StringComparison.Ordinal) && Math.Abs(regiones[i].inicio - inicio) <= Tolerancia && Math.Abs(regiones[i].fin - fin) <= Tolerancia)
+                    return i;
+            return -1;
         }
 
         /// <summary>En orden, sin solapes (un tramo empieza donde acaba el anterior o después) y dentro de [inicio, fin].</summary>
