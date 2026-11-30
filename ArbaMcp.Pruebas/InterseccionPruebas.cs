@@ -146,6 +146,38 @@ namespace ArbaMcp.Pruebas
         }
 
         [Fact]
+        public void TresCurvasEnElNombreEsTresCentros()
+        {
+            // auditoría 1.27.0, I3: «CurveCurveCurve» no contiene CCC ni Compound ni Three
+            var n = new[] { "Curve", "CurveCurveCurve", "SpiralCurveSpiral" };
+            Assert.Equal("Curve", Interseccion.ElegirTipoCurva(n, false));
+            Assert.Equal("CurveCurveCurve", Interseccion.ElegirTipoCurva(n, true));
+        }
+
+        [Fact]
+        public void ConvencionesDelDesplazamiento()
+        {
+            // auditoría 1.27.0, I5: el signo de OffsetIn/OffsetOut puede ir por progresivas, por circulación o sin signo
+            var e = Interseccion.Esquinas(new V2(0, 0), Interseccion.Ramas(Via("A", 1, 0), Via("B", 0, 1)))
+                                .Single(x => x.Entrada.Eje == "A" && x.Entrada.Sentido == 1);
+            Interseccion.AplicarRadios(e, new V2(0, 0), new Interseccion.Radios { Radio = 15 });
+            Assert.Equal((-3.6, 3.6), Interseccion.DesplazamientosApi(e, "progresivas"));
+            // la entrada se recorre hacia atrás (contra las progresivas de A): su izquierda es la derecha de A
+            Assert.Equal((3.6, 3.6), Interseccion.DesplazamientosApi(e, "circulacion"));
+            Assert.Equal((3.6, 3.6), Interseccion.DesplazamientosApi(e, "sin_signo"));
+            Assert.Throws<ArgumentException>(() => Interseccion.DesplazamientosApi(e, "otra"));
+        }
+
+        [Fact]
+        public void GiroRealConLasDireccionesEnLasConexiones()
+        {
+            // C1: con un eje curvo, el giro entre las direcciones en los puntos de tangencia no es el del cruce
+            Assert.Equal(90.0, Interseccion.AnguloGiro(new V2(1, 0), new V2(0, 1)), 9);
+            double a = 97.9 * Math.PI / 180;
+            Assert.Equal(180 - 97.9, Interseccion.AnguloGiro(new V2(1, 0), new V2(Math.Cos(a), Math.Sin(a))), 9);
+        }
+
+        [Fact]
         public void PendientesDe502_12()
         {
             var p = Via("Eje 1", 1, 0);

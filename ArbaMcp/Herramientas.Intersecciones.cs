@@ -45,7 +45,13 @@ namespace ArbaMcp
             public List<Interseccion.Esquina> Esquinas;
             public double AnguloCruce;
             public int NumeroCruce, NCruces;
+            public List<string> Avisos = new List<string>();
+            public bool PeralteP, PeralteS;   // el eje tiene una curva de peralte en la progresiva del cruce (C2)
         }
+
+        /// <summary>auditoría 1.27.0, I9: una rama cuenta si el eje sigue al menos esto más allá del borde de la otra vía
+        /// (la parte más corta es una cola de dibujo: el cruce se trata como una T, con aviso).</summary>
+        private const double LargoMinimoRama = 10.0;
 
         /// <summary>Cruces de dos ejes (IntersectWith; si no da nada, muestreo cada 0.5 m), como interseccion_ejes.</summary>
         private static List<Point2d> CrucesDeEjes(CivAlignment a, CivAlignment b)
@@ -59,7 +65,10 @@ namespace ArbaMcp
             }
             catch (Exception ex) { Historial.Registrar(HerramientaInterseccion + ": IntersectWith falló (" + ex.Message + "); se muestrea"); puntos.Clear(); }
             if (puntos.Count == 0) puntos = CrucesPorMuestreo(a, b, 0.5);
-            return puntos;
+            // auditoría 1.27.0, M8: el mismo cruce no cuenta dos veces
+            var unicos = new List<Point2d>();
+            foreach (var p in puntos) if (!unicos.Any(q => q.GetDistanceTo(p) < 0.01)) unicos.Add(p);
+            return unicos;
         }
 
         /// <summary>Dirección de avance del eje en la progresiva pk (diferencia de PointLocation a ±0.5 m, dentro del eje).</summary>
@@ -70,6 +79,22 @@ namespace ArbaMcp
             al.PointLocation(s0, 0, ref x0, ref y0);
             al.PointLocation(s1, 0, ref x1, ref y1);
             return new V2(x1 - x0, y1 - y0).Unitario;
+        }
+
+        /// <summary>
+        /// auditoría 1.27.0, C2: el eje tiene una curva de peralte que cubre la progresiva (Alignment.SuperelevationCurves,
+        /// ya leído por listar_peralte). Entonces el carril no tiene bombeo y ni el perfil de los acuerdos ni 502.12 se pueden
+        /// calcular con 'bombeo': se avisa y 502.12 queda «no comprobado».
+        /// </summary>
+        private static bool TienePeralteEn(CivAlignment al, double pk)
+        {
+            try
+            {
+                foreach (var c in al.SuperelevationCurves)
+                    if (pk >= c.StartStation - 1e-6 && pk <= c.EndStation + 1e-6) return true;
+            }
+            catch (Exception ex) { Historial.Registrar(HerramientaInterseccion + ": no se pudo leer el peralte de '" + al.Name + "' (SuperelevationCurves): " + ex.Message); }
+            return false;
         }
 
         private static DatosInterseccion LeerInterseccion(Transaction tr, JsonElement a)
@@ -104,9 +129,17 @@ namespace ArbaMcp
             else throw new ArgumentException("Los ejes se cruzan " + lista.Count + " veces, en las progresivas de '" + alP.Name + "' " + string.Join(", ", lista.Select(c => F3(c.pkP))) + ". Pasa 'cruce' (1 a " + lista.Count + ").");
             var c0 = lista[n - 1];
 
-            // una rama existe si el eje sigue más allá del borde de la otra vía y de 1 m (en una T, uno de los dos lados no)
+            // una rama existe si el eje sigue al menos LargoMinimoRama más allá del borde de la otra vía (en una T, uno de los
+            // dos lados no); una cola más corta se avisa y no cuenta (auditoría 1.27.0, I9)
+            var avisos = new List<string>();
             Func<CivAlignment, double, double, (bool adelante, bool atras)> ramas = (al, pk, otraMedia) =>
-                (al.EndingStation - pk > otraMedia + 1.0, pk - al.StartingStation > otraMedia + 1.0);
+            {
+                double adelante = al.EndingStation - pk - otraMedia, atras = pk - al.StartingStation - otraMedia;
+                foreach (var (largo, lado) in new[] { (adelante, "hacia delante"), (atras, "hacia atrás") })
+                    if (largo > 0.01 && largo < LargoMinimoRama)
+                        avisos.Add("'" + al.Name + "' sigue solo " + F3(largo) + " m " + lado + " más allá del borde de la otra vía: esa cola no cuenta como rama (menos de " + F3(LargoMinimoRama) + " m) y el cruce se trata como una T. Si es una rama de verdad, alarga el eje.");
+                return (adelante >= LargoMinimoRama, atras >= LargoMinimoRama);
+            };
             var rP = ramas(alP, c0.pkP, mS);
             var rS = ramas(alS, c0.pkS, mP);
             var viaP = new Interseccion.Via { Nombre = alP.Name, Direccion = DireccionEn(alP, c0.pkP), ProgresivaCruce = c0.pkP, MediaCalzada = mP, RamaAdelante = rP.adelante, RamaAtras = rP.atras };
@@ -117,7 +150,8 @@ namespace ArbaMcp
             {
                 Principal = alP, Secundaria = alS, ViaP = viaP, ViaS = viaS, Cruce = cruce, Ramas = listaRamas,
                 Esquinas = Interseccion.Esquinas(cruce, listaRamas), AnguloCruce = Interseccion.AnguloCruce(viaP, viaS),
-                NumeroCruce = n, NCruces = lista.Count
+                NumeroCruce = n, NCruces = lista.Count, Avisos = avisos,
+                PeralteP = TienePeralteEn(alP, c0.pkP), PeralteS = TienePeralteEn(alS, c0.pkS)
             };
         }
 
@@ -157,13 +191,22 @@ namespace ArbaMcp
             try { al.StationOffset(c.Punto.X, c.Punto.Y, ref pk, ref off); } catch { ok = false; }
             bool dentro = ok && pk >= al.StartingStation - 1e-6 && pk <= al.EndingStation + 1e-6;
             if (!dentro) avisos.Add("Esquina " + esquina + ": la conexión con '" + al.Name + "' (" + F3(c.Progresiva) + ") cae fuera del eje (" + F3(al.StartingStation) + "-" + F3(al.EndingStation) + "): el acuerdo no cabe con ese radio.");
-            else if (Math.Abs(pk - c.Progresiva) > 0.5 || Math.Abs(Math.Abs(off) - Math.Abs(c.Desplazamiento)) > 0.25)
-                avisos.Add("Esquina " + esquina + ": el eje '" + al.Name + "' es curvo cerca del cruce (conexión a " + F3(pk) + " frente a " + F3(c.Progresiva) + " con el eje recto); Civil 3D ajusta el acuerdo al eje real.");
             return new Dictionary<string, object>
             {
                 ["eje"] = c.Eje, ["pk"] = N(dentro ? pk : c.Progresiva), ["pk_eje_recto"] = N(c.Progresiva),
                 ["desplazamiento"] = N(c.Desplazamiento), ["x"] = N(c.Punto.X), ["y"] = N(c.Punto.Y), ["dentro_del_eje"] = dentro
             };
+        }
+
+        /// <summary>auditoría 1.27.0, C1: diferencia (°) entre el giro real y el del cruce a partir de la cual se avisa.</summary>
+        private const double ToleranciaGiro = 0.5;
+
+        /// <summary>Bombeo en tanto por uno (parámetro en %, por defecto 2; ≥ 0 y ≤ 10, M10).</summary>
+        private static double LeerBombeo(JsonElement a)
+        {
+            double b = Num(a, "bombeo", 2.0);
+            if (double.IsNaN(b) || b < 0 || b > 10) throw new ArgumentException("'bombeo' debe ser un % entre 0 y 10 (lo que baja la calzada del eje al borde; por defecto 2).");
+            return b / 100.0;
         }
 
         /// <summary>Cota de la rasante en pk o null (fuera de rango o sin rasante).</summary>
@@ -198,13 +241,16 @@ namespace ArbaMcp
         {
             var prP = RasanteOpcional(tr, a, "rasante_principal", d.Principal);
             var prS = RasanteOpcional(tr, a, "rasante_secundaria", d.Secundaria);
-            double bombeo = Num(a, "bombeo", 2.0) / 100.0;
+            double bombeo = LeerBombeo(a);
             double? dpP = Tiene(a, "dp_principal") ? Num(a, "dp_principal", double.NaN) : (double?)null;
             double? dpS = Tiene(a, "dp_secundaria") ? Num(a, "dp_secundaria", double.NaN) : (double?)null;
-            // DG-2018, 502.02.01: «Las Intersecciones en ángulo recto, por lo general son las que proporcionan mayor seguridad»
-            // (sin un ángulo mínimo). El límite de 60° es del Green Book (2011, 9.4: ramas con PARE), no de la DG-2018.
-            if (d.AnguloCruce < 85) avisos.Add("Los ejes se cruzan a " + F3(d.AnguloCruce) + "°: la DG-2018 (502.02.01) dice que las intersecciones en ángulo recto son por lo general las más seguras (no da un ángulo mínimo)"
-                + (d.AnguloCruce < 60 ? "; el Green Book (AASHTO 2011, 9.4) pide no bajar de 60° en las ramas con PARE: conviene corregir el trazado de la secundaria cerca del cruce." : "."));
+            avisos.AddRange(d.Avisos);
+            // DG-2018, 502.03.03: «Se considerarán inconvenientes los ángulos inferiores a 60º o superiores a su suplemento»;
+            // 502.05.01: el ángulo de cruzamiento puede variar entre 60º y 120º; 502.02.01: en ángulo recto, por lo general, la
+            // mayor seguridad (auditoría 1.27.0, I1: la cita de la 774122a era equivocada)
+            if (d.AnguloCruce < 60) avisos.Add("Los ejes se cruzan a " + F3(d.AnguloCruce) + "°: la DG-2018 considera inconvenientes los ángulos de menos de 60° (502.03.03; el cruce sin canalizar admite de 60° a 120°, 502.05.01) y prefiere el ángulo recto (502.02.01): corrige el trazado de la secundaria cerca del cruce.");
+            if (d.PeralteP || d.PeralteS)
+                avisos.Add("En el cruce " + (d.PeralteP && d.PeralteS ? "los dos ejes tienen" : "'" + (d.PeralteP ? d.Principal.Name : d.Secundaria.Name) + "' tiene") + " peralte, no bombeo: las cotas del perfil de los acuerdos (que usan 'bombeo') no valen allí y 502.12 queda sin comprobar. Revisa el perfil de cada acuerdo con listar_peralte y editar_rasante.");
 
             var esquinas = new List<object>();
             foreach (var e in d.Esquinas)
@@ -231,6 +277,16 @@ namespace ArbaMcp
                     fila["longitud"] = N(e.Longitud);
                     fila["conexion_entrada"] = cIn;
                     fila["conexion_salida"] = cOut;
+                    // C1: el giro real entre las direcciones de los ejes en las conexiones (en ejes curvos no es el del cruce)
+                    if ((bool)cIn["dentro_del_eje"] && (bool)cOut["dentro_del_eje"])
+                    {
+                        var dirIn = e.Entrada.Sentido * DireccionEn(alIn, (double)cIn["pk"]);
+                        var dirOut = e.Salida.Sentido * DireccionEn(alOut, (double)cOut["pk"]);
+                        double real = Interseccion.AnguloGiro(dirIn, dirOut);
+                        fila["angulo_giro_real"] = N(real);
+                        if (Math.Abs(real - e.AnguloGiro) > ToleranciaGiro)
+                            avisos.Add("Esquina " + e.Numero + ": con los ejes curvos cerca del cruce, el giro real del acuerdo es de " + F3(real) + "° (en el cruce, " + F3(e.AnguloGiro) + "°); Civil 3D ajusta el acuerdo a los ejes reales y su longitud será distinta de la calculada. Elige el radio con el giro real.");
+                    }
                     var prIn = alIn == d.Principal ? prP : prS; var prOut = alOut == d.Principal ? prP : prS;
                     if (prIn != null && prOut != null)
                     {
@@ -238,7 +294,7 @@ namespace ArbaMcp
                         if (zIn.HasValue && zOut.HasValue)
                         {
                             double z1 = zIn.Value - bombeo * Math.Abs(e.ConexionEntrada.Desplazamiento), z2 = zOut.Value - bombeo * Math.Abs(e.ConexionSalida.Desplazamiento);
-                            fila["perfil"] = new { cota_inicio = N(z1), cota_fin = N(z2), pendiente_pct = N((z2 - z1) / Math.Max(e.Longitud, 1e-6) * 100) };
+                            fila["perfil"] = new { cota_inicio = N(z1), cota_fin = N(z2), pendiente_pct = N((z2 - z1) / Math.Max(e.Longitud, 1e-6) * 100), con_bombeo = !(d.PeralteP || d.PeralteS) };
                         }
                         else avisos.Add("Esquina " + e.Numero + ": una conexión cae fuera de la rasante de su eje; el acuerdo se crearía sin perfil.");
                     }
@@ -266,7 +322,9 @@ namespace ArbaMcp
                     var gS = PendienteRasante(prS, pkR);
                     if (!gP.HasValue || !gS.HasValue) { avisos.Add("502.12: no se pudo leer la pendiente de las rasantes en la rama " + (rama.Sentido > 0 ? "adelante" : "atrás") + " de la secundaria."); continue; }
                     var (carril, sec) = Interseccion.Pendientes502_12(d.ViaP, gP.Value, bombeo, rama, gS.Value);
-                    p502.Add(new { rama = rama.Sentido > 0 ? "adelante" : "atras", pendiente_carril_prolongado_pct = N(carril * 100), pendiente_secundaria_pct = N(sec * 100), diferencia_pct = N(Math.Abs(sec - carril) * 100) });
+                    // C2: con peralte en la principal el carril prolongado no tiene bombeo: sin veredicto
+                    p502.Add(new { rama = rama.Sentido > 0 ? "adelante" : "atras", pendiente_carril_prolongado_pct = N(carril * 100), pendiente_secundaria_pct = N(sec * 100), diferencia_pct = N(Math.Abs(sec - carril) * 100), comprobado = !d.PeralteP,
+                                   motivo = d.PeralteP ? "la principal tiene peralte en el cruce: el carril prolongado no tiene la pendiente del bombeo" : null });
                 }
             }
             else if (prP != null || prS != null) avisos.Add("502.12: pasa las dos rasantes ('rasante_principal' y 'rasante_secundaria') para comparar las pendientes.");
@@ -314,7 +372,13 @@ namespace ArbaMcp
             }
             catch (Exception ex) { e["error_info"] = ex.Message; }
             // radios medidos en las curvas del propio acuerdo (no depende de las clases de info)
-            try { e["curvas"] = CurvasDelAlineamiento(al).Select(c => c.TryGetValue("radio", out var r) ? r : null).ToList(); } catch { }
+            try
+            {
+                var arcos = ArcosDelAcuerdo(al);
+                e["curvas"] = arcos.Select(x => (object)N(x.radio)).ToList();
+                e["giro_medido"] = N(arcos.Sum(x => Math.Abs(x.delta)) * 180 / Math.PI);
+            }
+            catch (Exception ex) { e["error_curvas"] = ex.Message; }
             var perfiles = new List<object>();
             foreach (ObjectId id in al.GetProfileIds())
                 if (tr.GetObject(id, OpenMode.ForRead) is CivProfile pr)
@@ -334,8 +398,42 @@ namespace ArbaMcp
         }
 
         /// <summary>
-        /// Mide un acuerdo recién creado (en la misma transacción, antes de confirmar): su inicio debe caer sobre el borde de
-        /// la entrada y su final sobre el de la salida, con el desplazamiento pedido y su signo. Devuelve el error o null.
+        /// auditoría 1.27.0, I7: radio y deflexión (rad) de cada arco del acuerdo, por subentidades (AlignmentEntity.SubEntityCount
+        /// y AlignmentSubEntityArc, ya validados en listar_pis): un grupo de tres centros puede llegar como una sola entidad
+        /// con varias subentidades. Si una entidad no tiene subentidades y es un AlignmentArc, el arco entero.
+        /// </summary>
+        private static List<(double radio, double delta)> ArcosDelAcuerdo(CivAlignment al)
+        {
+            var lista = new List<(double, double)>();
+            var entidades = al.Entities;
+            for (int i = 0; i < entidades.Count; i++)
+            {
+                var e = entidades.GetEntityByOrder(i);
+                int n = 0;
+                try { n = e.SubEntityCount; } catch { n = 0; }
+                if (n > 0)
+                {
+                    for (int j = 0; j < n; j++) if (e[j] is Civ.AlignmentSubEntityArc sub) lista.Add((sub.Radius, sub.Delta));
+                }
+                else if (e is Civ.AlignmentArc arco) lista.Add((arco.Radius, arco.Delta));
+            }
+            return lista;
+        }
+
+        /// <summary>Ángulo (°) entre dos direcciones, de 0 a 180.</summary>
+        private static double AnguloEntre(V2 a, V2 b) => Math.Acos(Math.Max(-1.0, Math.Min(1.0, a.Unitario.Dot(b.Unitario)))) * 180 / Math.PI;
+
+        private const double ToleranciaRumbo = 2.0;   // ° : tangencia en los extremos y giro total del acuerdo
+
+        /// <summary>
+        /// Mide un acuerdo recién creado, en la misma transacción y ANTES de confirmar (auditoría 1.27.0, C1 e I4). Comprueba:
+        /// (1) que el inicio cae sobre el borde de la entrada y el final sobre el de la salida, con el desplazamiento pedido y
+        /// su signo (±0,05 m), y si salió al revés; (2) que es tangente a los dos ejes en sus extremos: el rumbo del acuerdo en
+        /// el inicio es el de un vehículo que va hacia el cruce por la entrada, y en el final el de uno que se aleja por la
+        /// salida (±2°), en el eje real (también curvo); (3) que tiene los radios pedidos (±0,01 m, por subentidades) y (4) que
+        /// gira lo que hay entre los dos ejes en las conexiones (±2°: un arco que diera la vuelta por fuera tendría los mismos
+        /// extremos). No compara la longitud con la de los ejes rectos: en ejes curvos Civil 3D la ajusta. Devuelve el error o
+        /// null.
         /// </summary>
         private static string ComprobarAcuerdo(CivAlignment ac, CivAlignment alIn, CivAlignment alOut, Interseccion.Esquina e)
         {
@@ -345,14 +443,37 @@ namespace ArbaMcp
             var mi = Medir(alIn, xi, yi); var mf = Medir(alOut, xf, yf);
             double esperadoIn = e.ConexionEntrada.Desplazamiento, esperadoOut = e.ConexionSalida.Desplazamiento;
             if (mi == null || mf == null) return "no se pudo medir el acuerdo sobre sus ejes (StationOffset)";
-            string que = null;
-            if (Math.Abs(mi.Value.off - esperadoIn) > ToleranciaAcuerdo)
-                que = "su inicio queda a " + F3(mi.Value.off) + " m de '" + alIn.Name + "' y se pidió " + F3(esperadoIn);
-            else if (Math.Abs(mf.Value.off - esperadoOut) > ToleranciaAcuerdo)
-                que = "su final queda a " + F3(mf.Value.off) + " m de '" + alOut.Name + "' y se pidió " + F3(esperadoOut);
-            if (que == null) return null;
-            bool alReves = Math.Abs(mi.Value.off + esperadoIn) <= ToleranciaAcuerdo || Math.Abs(mf.Value.off + esperadoOut) <= ToleranciaAcuerdo;
-            return que + (alReves ? " (salió en el lado contrario: repite con signo_desplazamiento = -1 y anótalo en el informe)" : "");
+            string consejo = " Prueba convencion_desplazamiento = circulacion o sin_signo (paso 0 de VALIDACION_127) y anótalo en el informe.";
+            // (1) extremos sobre los bordes
+            if (Math.Abs(mi.Value.off - esperadoIn) > ToleranciaAcuerdo || Math.Abs(mf.Value.off - esperadoOut) > ToleranciaAcuerdo)
+            {
+                var ri = Medir(alOut, xi, yi); var rf = Medir(alIn, xf, yf);
+                if (ri != null && rf != null && Math.Abs(ri.Value.off - esperadoOut) <= ToleranciaAcuerdo && Math.Abs(rf.Value.off - esperadoIn) <= ToleranciaAcuerdo)
+                    return "salió al revés: empieza en el borde de '" + alOut.Name + "' y termina en el de '" + alIn.Name + "' (la entrada y la salida de ConnectedAlignmentParams no son las que supone el plugin)";
+                string que = Math.Abs(mi.Value.off - esperadoIn) > ToleranciaAcuerdo
+                    ? "su inicio queda a " + F3(mi.Value.off) + " m de '" + alIn.Name + "' y se pidió " + F3(esperadoIn)
+                    : "su final queda a " + F3(mf.Value.off) + " m de '" + alOut.Name + "' y se pidió " + F3(esperadoOut);
+                bool contrario = Math.Abs(mi.Value.off + esperadoIn) <= ToleranciaAcuerdo || Math.Abs(mf.Value.off + esperadoOut) <= ToleranciaAcuerdo;
+                return que + (contrario ? " (salió del lado contrario)." + consejo : "");
+            }
+            // (2) tangencia: rumbos del acuerdo y de los ejes en las conexiones medidas
+            var ramaIn = e.Entrada.Sentido * DireccionEn(alIn, mi.Value.pk);    // la entrada, saliendo del cruce
+            var ramaOut = e.Salida.Sentido * DireccionEn(alOut, mf.Value.pk);
+            var rumboIni = DireccionEn(ac, ac.StartingStation); var rumboFin = DireccionEn(ac, ac.EndingStation);
+            double dIni = AnguloEntre(rumboIni, -1 * ramaIn), dFin = AnguloEntre(rumboFin, ramaOut);
+            if (dIni > ToleranciaRumbo || dFin > ToleranciaRumbo)
+                return "no es tangente a los ejes: su rumbo difiere " + F3(dIni) + "° del de '" + alIn.Name + "' en el inicio y " + F3(dFin) + "° del de '" + alOut.Name + "' en el final (máximo " + F3(ToleranciaRumbo) + "°)"
+                       + (dIni > 178 || dFin > 178 ? "; va en sentido contrario." + consejo : "");
+            // (3) radios y (4) giro total
+            var arcos = ArcosDelAcuerdo(ac);
+            var pedidos = e.Radios.TresCentros ? new[] { e.Radios.RadioExtremo.Value, e.Radios.RadioCentral.Value } : new[] { e.Radios.Radio.Value };
+            foreach (double rp in pedidos)
+                if (!arcos.Any(x => Math.Abs(x.radio - rp) <= 0.01))
+                    return "no tiene ninguna curva de radio " + F3(rp) + " (curvas medidas por subentidades: " + (arcos.Count == 0 ? "ninguna" : string.Join(", ", arcos.Select(x => F3(x.radio)))) + ")";
+            double giroMedido = arcos.Sum(x => Math.Abs(x.delta)) * 180 / Math.PI, giroReal = Interseccion.AnguloGiro(ramaIn, ramaOut);
+            if (Math.Abs(giroMedido - giroReal) > ToleranciaRumbo)
+                return "sus curvas giran " + F3(giroMedido) + "° y entre los ejes hay " + F3(giroReal) + "° (¿dio la vuelta por fuera?)";
+            return null;
         }
 
         private static void RegistrarIntersecciones()
@@ -361,7 +482,7 @@ namespace ArbaMcp
             {
                 Nombre = HerramientaInterseccion,
                 EsLectura = a => { string ac = (Argumentos.Str(a, "accion") ?? "").Trim().ToLowerInvariant(); return ac == "proponer" || ac == "listar"; },
-                Descripcion = "Intersección a nivel de dos ejes (1.27.0; DG-2018, 502). La API de Civil 3D no crea el objeto Intersección: esta herramienta crea los ACUERDOS DE ESQUINA (alineamientos conectados, Alignment.CreateConnectedAlignment) y su perfil. accion = 'proponer' (solo lee, sin Deshacer: cruce, ángulo, ramas, esquinas numeradas con su ángulo de giro, y con 'radio' o 'esquinas' la tangente, la longitud y la conexión con cada eje; con 'dp_principal'/'dp_secundaria' el triángulo de visibilidad, 502.03.02; con las dos rasantes, el perfil de cada acuerdo y las pendientes de 502.12), 'crear' (escritura: un acuerdo '<nombre> - Esquina <n>' por esquina con radio y, con las dos rasantes, su perfil de dos PVI, cota de la rasante del eje menos bombeo × desplazamiento; todo en UNA entrada de Deshacer; antes de confirmar mide cada acuerdo sobre sus ejes y, si sale en otra esquina, no escribe nada) y 'listar' (solo lee: los acuerdos del dibujo). Los radios de la norma (Tabla 502.02 por vehículo VL/VP/VA y ángulo de giro; Tabla 502.04 con velocidad de giro) los propone el puente con velocidad_diseno o vehiculo_diseno; aquí se dan en metros.",
+                Descripcion = "Intersección a nivel de dos ejes (1.27.0; DG-2018, 502). La API de Civil 3D no crea el objeto Intersección: esta herramienta crea los ACUERDOS DE ESQUINA (alineamientos conectados, Alignment.CreateConnectedAlignment) y su perfil. accion = 'proponer' (solo lee, sin Deshacer: cruce, ángulo, ramas, esquinas numeradas con su ángulo de giro, y con 'radio' o 'esquinas' la tangente, la longitud y la conexión con cada eje; con 'dp_principal'/'dp_secundaria' el triángulo de visibilidad, 502.03.02; con las dos rasantes, el perfil de cada acuerdo y las pendientes de 502.12), 'crear' (escritura: un acuerdo '<nombre> - Esquina <n>' por esquina con radio y, con las dos rasantes, su perfil de dos PVI, cota de la rasante del eje menos bombeo × desplazamiento; todo en UNA entrada de Deshacer; antes de confirmar mide cada acuerdo sobre sus ejes —bordes, tangencia, radios y giro— y, si algo no cuadra, no escribe nada). La secundaria debe llegar al EJE de la principal (en una T, empezar o acabar en él); una cola de menos de 10 m más allá del borde no cuenta como rama y 'listar' (solo lee: los acuerdos del dibujo). Los radios de la norma (Tabla 502.02 por vehículo VL/VP/VA y ángulo de giro; Tabla 502.04 con velocidad de giro) los propone el puente con velocidad_diseno o vehiculo_diseno; aquí se dan en metros.",
                 Parametros =
                 {
                     P("accion", "string", "proponer, crear o listar", true),
@@ -380,8 +501,9 @@ namespace ArbaMcp
                     P("nombre", "string", "crear: nombre base de los acuerdos (por defecto '<principal> x <secundaria>'); cada uno se llama '<nombre> - Esquina <n>'"),
                     P("estilo", "string", "crear: estilo de alineamiento de los acuerdos (por defecto el de la principal)"),
                     P("parametros_norma", "json", "Lo pasa el puente: con qué datos de la DG-2018 se eligieron los radios; se guarda en la descripción de cada acuerdo"),
-                    P("tipo_curva_api", "string", "Solo si el plugin no reconoce el valor de CurbReturnCurveGroupType: el nombre literal (paso 0 de VALIDACION_127)"),
-                    P("signo_desplazamiento", "number", "Solo para la validación: 1 (por defecto) o -1 si Civil 3D toma OffsetIn/OffsetOut con el signo contrario"),
+                    P("tipo_curva_api", "string", "Solo si el plugin no reconoce el valor de CurbReturnCurveGroupType de la curva SIMPLE: el nombre literal (tipos_curva_api; paso 0 de VALIDACION_127)"),
+                    P("tipo_curva_api_tres_centros", "string", "Igual, para la curva de TRES CENTROS"),
+                    P("convencion_desplazamiento", "string", "Signo de OffsetIn/OffsetOut que espera Civil 3D (por verificar, paso 0 de VALIDACION_127): progresivas (por defecto: negativo a la izquierda del avance de las progresivas del eje), circulacion (negativo a la izquierda del sentido en que el vehículo recorre el eje) o sin_signo"),
                     P("simular", "boolean", "crear: con true devuelve los acuerdos previstos sin tocar el dibujo (ni copia)")
                 },
                 Ejecutar = a =>
@@ -440,8 +562,12 @@ namespace ArbaMcp
             Dictionary<string, object> propuesta = null;
             var creados = new List<ObjectId>();
             string[] tipos = NombresTipoCurva();
-            double signo = Num(a, "signo_desplazamiento", 1) < 0 ? -1 : 1;
-            string forzado = Str(a, "tipo_curva_api");
+            string convencion = (Str(a, "convencion_desplazamiento") ?? "progresivas").Trim().ToLowerInvariant();
+            if (!Interseccion.Convenciones.Contains(convencion)) throw new ArgumentException("convencion_desplazamiento '" + convencion + "' no existe: " + string.Join(", ", Interseccion.Convenciones) + ".");
+            string forzadoSimple = Str(a, "tipo_curva_api"), forzadoTres = Str(a, "tipo_curva_api_tres_centros");
+            Func<bool, string> tipoCurva = tres => Interseccion.ElegirTipoCurva(tipos, tres, tres ? forzadoTres : forzadoSimple);
+            ObjectId idEstilo = ObjectId.Null;
+            double bombeo = LeerBombeo(a);
             string notaNorma = Tiene(a, "parametros_norma") ? JsonArg(a, "parametros_norma").GetRawText() : null;
 
             Func<Transaction, Dictionary<string, object>> preparar = tr =>
@@ -452,6 +578,9 @@ namespace ArbaMcp
                 propuesta = Propuesta(tr, a, d, radios, ctx.Avisos);
                 nombreBase = (Str(a, "nombre") ?? "").Trim();
                 if (nombreBase.Length == 0) nombreBase = d.Principal.Name + " x " + d.Secundaria.Name;
+                // auditoría 1.27.0, M4: el estilo se comprueba aquí, en la simulación y antes de la copia
+                string estilo = Str(a, "estilo");
+                idEstilo = string.IsNullOrWhiteSpace(estilo) ? d.Principal.StyleId : BuscarEstiloAlineamiento(tr, estilo.Trim());
                 var existentes = NombresAlineamientos(tr);
                 plan = new List<(Interseccion.Esquina, string)>();
                 foreach (var e in d.Esquinas.Where(x => radios.ContainsKey(x.Numero)))
@@ -465,7 +594,7 @@ namespace ArbaMcp
                         if (m == null || m.Value.pk < al.StartingStation - 1e-6 || m.Value.pk > al.EndingStation + 1e-6)
                             throw new ArgumentException("Esquina " + e.Numero + ": la conexión con '" + al.Name + "' cae fuera del eje; con ese radio el acuerdo no cabe. Usa un radio menor o alarga el eje.");
                     }
-                    Interseccion.ElegirTipoCurva(tipos, e.Radios.TresCentros, forzado);   // falla aquí, sin tocar nada, si no se reconoce
+                    tipoCurva(e.Radios.TresCentros);   // falla aquí, sin tocar nada, si no se reconoce
                     plan.Add((e, n));
                 }
                 return new Dictionary<string, object> { ["acuerdos"] = plan.Select(p => p.nombre).ToList(), ["existen"] = false };
@@ -485,12 +614,11 @@ namespace ArbaMcp
                 {
                     var db = doc.Database;
                     var alP = (CivAlignment)tr.GetObject(d.Principal.ObjectId, OpenMode.ForRead);
-                    string estilo = Str(a, "estilo");
-                    ObjectId idEstilo = string.IsNullOrWhiteSpace(estilo) ? alP.StyleId : BuscarEstiloAlineamiento(tr, estilo.Trim());
                     ObjectId idCapa = alP.LayerId, idSitio = alP.SiteId;
+                    // auditoría 1.27.0, I6: el conjunto de etiquetas de alineamiento de la configuración (ya validado), no ObjectId.Null
+                    ObjectId idEtiquetas = ConjuntoEtiquetasPorDefecto(tr, ctx.Avisos, out _);
                     var prP = RasanteOpcional(tr, a, "rasante_principal", d.Principal);
                     var prS = RasanteOpcional(tr, a, "rasante_secundaria", d.Secundaria);
-                    double bombeo = Num(a, "bombeo", 2.0) / 100.0;
                     ObjectId idEstiloPr = ObjectId.Null, idEtiqPr = ObjectId.Null, idCapaPr = ObjectId.Null;
                     if (prP != null && prS != null)
                     {
@@ -510,9 +638,10 @@ namespace ArbaMcp
                         p.IncomingParentAlignmentStation = mIn.pk;
                         p.OutgoingParentAlignmentId = alOut.ObjectId;
                         p.OutgoingParentAlignmentStation = mOut.pk;
-                        p.OffsetIn = signo * e.ConexionEntrada.Desplazamiento;
-                        p.OffsetOut = signo * e.ConexionSalida.Desplazamiento;
-                        string tipo = Interseccion.ElegirTipoCurva(tipos, e.Radios.TresCentros, forzado);
+                        var (offIn, offOut) = Interseccion.DesplazamientosApi(e, convencion);
+                        p.OffsetIn = offIn;
+                        p.OffsetOut = offOut;
+                        string tipo = tipoCurva(e.Radios.TresCentros);
                         p.CurveGroupType = (Autodesk.Civil.CurbReturnCurveGroupType)Enum.Parse(typeof(Autodesk.Civil.CurbReturnCurveGroupType), tipo);
                         if (e.Radios.TresCentros)
                         {
@@ -520,9 +649,9 @@ namespace ArbaMcp
                             p.ArcInLength = e.LongitudExtremo; p.ArcOutLength = e.LongitudExtremo;
                         }
                         else p.CurveRadius = e.Radios.Radio.Value;
-                        string que = "Alignment.CreateConnectedAlignment('" + nombre + "', entrada '" + alIn.Name + "' pk " + F3(mIn.pk) + " desplazamiento " + F3(p.OffsetIn) + ", salida '" + alOut.Name + "' pk " + F3(mOut.pk) + " desplazamiento " + F3(p.OffsetOut) + ", tipo " + tipo + ")";
+                        string que = "Alignment.CreateConnectedAlignment('" + nombre + "', entrada '" + alIn.Name + "' pk " + F3(mIn.pk) + " desplazamiento " + F3(p.OffsetIn) + ", salida '" + alOut.Name + "' pk " + F3(mOut.pk) + " desplazamiento " + F3(p.OffsetOut) + ", tipo " + tipo + ", convención " + convencion + ")";
                         ObjectId id;
-                        try { id = CivAlignment.CreateConnectedAlignment(nombre, idSitio, idCapa, idEstilo, ObjectId.Null, p); }
+                        try { id = CivAlignment.CreateConnectedAlignment(nombre, idSitio, idCapa, idEstilo, idEtiquetas, p); }
                         catch (Exception ex) { throw ErrorDeCivil3d(ex, "Civil 3D no dejó crear el acuerdo de la esquina " + e.Numero + " con " + que); }
                         if (id.IsNull) throw new InvalidOperationException(que + " no devolvió el acuerdo. Nada queda escrito (la transacción se descarta) y no se reintenta.");
                         var ac = (CivAlignment)tr.GetObject(id, OpenMode.ForWrite);
@@ -556,24 +685,15 @@ namespace ArbaMcp
                     var estados = creados.Select(x => EstadoAcuerdo(tr, (CivAlignment)tr.GetObject(x, OpenMode.ForRead))).ToList();
                     return new Dictionary<string, object> { ["acuerdos"] = estados.Select(x => x["nombre"]).ToList(), ["existen"] = estados.Count == plan.Count && estados.All(x => Equals(x["conectado"], true)), ["n_acuerdos"] = estados.Count, ["detalle"] = estados };
                 },
+                // auditoría 1.27.0, C1: la geometría (bordes, tangencia, radios y giro) se comprueba ANTES de confirmar, en Crear;
+                // aquí, ya confirmado, solo la relectura, y el error dice que los acuerdos quedaron en el dibujo
                 Verificar = despues =>
                 {
                     var det = (List<Dictionary<string, object>>)despues["detalle"];
-                    for (int i = 0; i < det.Count; i++)
-                    {
-                        var (e, nombre) = plan[i];
-                        if (!Equals(det[i]["conectado"], true)) throw new InvalidOperationException("El acuerdo '" + nombre + "' se creó pero Civil 3D no lo da como conectado (IsConnectedAlignment). No se reintenta.");
-                        double largo = Convert.ToDouble(det[i]["longitud"] ?? 0.0, CultureInfo.InvariantCulture);
-                        if (largo < e.Longitud - 0.05) throw new InvalidOperationException("El acuerdo '" + nombre + "' mide " + F3(largo) + " m y la curva pedida " + F3(e.Longitud) + " m. No se reintenta.");
-                        if (!e.Radios.TresCentros && det[i].TryGetValue("radio", out var r) && r is double rr && Math.Abs(rr - e.Radios.Radio.Value) > 0.01)
-                            throw new InvalidOperationException("El acuerdo '" + nombre + "' tiene radio " + F3(rr) + " (ConnectedAlignmentInfo) y se pidió " + F3(e.Radios.Radio.Value) + ". No se reintenta.");
-                        // radios medidos en las curvas del acuerdo: deben estar los pedidos (simple: R; tres centros: R1 y R2)
-                        var medidos = det[i].TryGetValue("curvas", out var cv) && cv is List<object> lc ? lc.OfType<double>().ToList() : new List<double>();
-                        var pedidos = e.Radios.TresCentros ? new[] { e.Radios.RadioExtremo.Value, e.Radios.RadioCentral.Value } : new[] { e.Radios.Radio.Value };
-                        foreach (double rp in pedidos)
-                            if (!medidos.Any(m => Math.Abs(m - rp) <= 0.01))
-                                throw new InvalidOperationException("El acuerdo '" + nombre + "' no tiene ninguna curva de radio " + F3(rp) + " (curvas medidas: " + (medidos.Count == 0 ? "ninguna" : string.Join(", ", medidos.Select(F3))) + "). No se reintenta.");
-                    }
+                    var malos = det.Where(x => !Equals(x["conectado"], true)).Select(x => (string)x["nombre"]).ToList();
+                    if (det.Count != plan.Count || malos.Count > 0)
+                        throw new InvalidOperationException("Los acuerdos se crearon y quedaron en el dibujo, pero al releerlos " + (det.Count != plan.Count ? "solo hay " + det.Count + " de " + plan.Count : "Civil 3D no da como conectados (IsConnectedAlignment) " + string.Join(", ", malos))
+                            + ". No se reintenta. Para quitarlos, un _.UNDO 1 (sin zoom antes) quita la entrada entera; compruébalo con interseccion accion=listar.");
                 },
                 Extra = () => new { propuesta, tipos_curva_api = tipos }
             });

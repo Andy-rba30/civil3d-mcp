@@ -10,9 +10,10 @@ alguno de ellos, el puente:
 2. pide al plugin la geometría (accion=proponer, solo lectura): las esquinas con su ángulo de giro;
 3. elige el radio de cada esquina:
    - giro hasta 15 km/h (sin 'velocidad_giro', o ≤ 15): la Tabla 502.02 por tipo de vehículo (VL, VP o VA, 502.08.01) y
-     ángulo de giro. La tabla va de 15° en 15° y la norma no interpola: si el ángulo no es de la tabla se prueban las
-     dos filas vecinas y se toma la más holgada (la de mayor tangente al ángulo real: el acuerdo queda más lejos de la
-     esquina y deja más pavimento para el giro), descartando la curva de tres centros que no cabe;
+     ángulo de giro (filas de 25, 45, 60, 75, 90, 105, 120, 135, 150 y 180°). La norma no se interpola: a menos de 1° de
+     una fila, esa fila; entre dos, la del ángulo mayor (el giro más cerrado, la más exigente; PLAN_1.27), siempre con
+     aviso; si su curva de tres centros no cabe, la otra de la fila. El ángulo es el giro real entre los ejes en las
+     conexiones (en ejes curvos no es el del cruce: el puente vuelve a elegir con él);
    - con 'velocidad_giro' > 15 km/h: la Tabla 502.04 (radio mínimo con peralte 0 % u 8 %), la fila de esa velocidad o
      la siguiente mayor (la más exigente);
 4. con velocidad_diseno: el triángulo de visibilidad de cada esquina (502.03.02: lados = Dp de la Tabla 205.01);
@@ -22,8 +23,9 @@ alguno de ellos, el puente:
 7. llama al plugin con esos radios ('esquinas'): proponer (otra lectura, con tangentes y conexiones) o crear.
 
 Funciones puras sobre lo que devuelve el plugin y la base de la norma (dg2018.sqlite de memoria-firma, versión 1.4 de la
-extracción, con las Tablas 502.02 a 502.07 y las reglas R502.*). Ningún valor de la norma está escrito aquí, salvo los
-umbrales que cita el texto (15 km/h de 502.05 y 30 km/h de 502.07, que además se leen de las reglas).
+extracción, con las Tablas 502.02 a 502.07 y las reglas R502.*). Los valores de la norma se leen de la base; en el código
+solo quedan, como respaldo si una regla no trae valor_num, los umbrales que cita el texto (15 km/h de 502.05, 30 km/h de
+502.07, 4 % y 0,5 % de 502.12) y las dos columnas de peralte de la Tabla 502.04 (0 y 8 %).
 """
 import json
 import math
@@ -36,8 +38,8 @@ import trafico
 CLASES = ("VL", "VP", "VA")
 CAMPOS_PROYECTO = {
     "vehiculo_diseno": (str, "Vehículo tipo del giro (DG-2018, 502.08.01): VL (ligero), VP (camiones y buses rígidos) o "
-                             "VA (articulados), o un código de la T202.01 (B2, C2, T2S1...), que se convierte (rígido → VP, "
-                             "articulado → VA). Con él el puente toma los radios de la Tabla 502.02"),
+                             "VA (articulados), o un código de vehículo (B2, T2S1... de la T202.01; C2 y C3 del RNV), que se "
+                             "convierte (rígido → VP, articulado → VA). Con él el puente toma los radios de la Tabla 502.02"),
     "trafico_por_tipo": (typing.Union[dict, str], "Opcional, en lugar de vehiculo_diseno: el conteo por tipo de vehículo "
                          "(vehículos/día), como en crear_bordes_calzada; se elige el de mayor L entre los que llegan a "
                          "'umbral_pct' % del IMDA y se convierte a VL, VP o VA"),
@@ -52,6 +54,8 @@ CAMPOS_PROYECTO = {
                             "defecto 0)"),
     "tipo_acuerdo": (str, "simple o tres_centros. Por defecto, la curva simple si la Tabla 502.02 la da para ese ángulo y "
                           "vehículo; si no, la de tres centros"),
+    "solo_esquinas": (typing.Union[list, str], "Opcional: los números de las esquinas (de accion=proponer) a las que se "
+                                               "pone radio y que se crean; sin él, todas"),
     "control": (str, "pare o ceda: control de la vía secundaria, para el límite de 502.12 (4 % con PARE, 0,5 % con CEDA "
                      "EL PASO). Sin él se dan los dos límites"),
 }
@@ -73,7 +77,7 @@ REFERENCIAS_USADAS = (REF_SIN_CANALIZAR, REF_CANALIZADA, REF_CLOTOIDE, REF_PARAD
                       REGLA_ENLACE, REGLA_PARE, REGLA_CEDA)
 TABLAS = ("radios_interseccion_sin_canalizar", "radios_interseccion_canalizada", "clotoide_interseccion",
           "visibilidad_parada", "vehiculos_diseno")
-TOLERANCIA_ANGULO = 0.5   # ° : un ángulo a menos de esto de una fila de la tabla usa esa fila
+TOLERANCIA_ANGULO = 1.0   # ° : un ángulo a menos de esto de una fila usa esa fila (precisión de dibujo; a confirmar por el dueño)
 
 DESCRIPCION = (
     "\n\nCON LA NORMA DG-2018 (puente, desde 1.27.0): con 'vehiculo_diseno' (VL, VP o VA, o un código de la T202.01) o "
@@ -213,6 +217,16 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         control = {"pare": "pare", "stop": "pare", "ceda": "ceda", "ceda el paso": "ceda"}.get(control)
         if control is None:
             faltan.append(n._falta("control", "Control de la secundaria: pare o ceda.", ["pare", "ceda"]))
+    solo = proyecto.get("solo_esquinas")
+    solo_esquinas = None
+    if solo is not None:
+        try:
+            lista_solo = json.loads(solo) if isinstance(solo, str) else solo
+            solo_esquinas = sorted({int(x) for x in lista_solo}) if isinstance(lista_solo, list) and lista_solo else None
+        except (ValueError, TypeError):
+            solo_esquinas = None
+        if solo_esquinas is None:
+            faltan.append(n._falta("solo_esquinas", "Lista de números de esquina de accion=proponer, por ejemplo [1, 3]."))
     if faltan:
         return None, faltan
     avisos = []
@@ -221,7 +235,16 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         avisos.append("Sin 'velocidad_secundaria' se usa la velocidad de la principal para la Dp de la secundaria.")
     return {"clase": clase, "clase_origen": origen, "vehiculo": vehiculo["codigo"] if vehiculo else None,
             "eleccion_vehiculo": eleccion, "velocidad": v, "velocidad_secundaria": vs, "velocidad_giro": vg,
-            "peralte_giro": pg, "tipo": tipo, "control": control, "avisos": avisos}, []
+            "peralte_giro": pg, "tipo": tipo, "control": control, "solo_esquinas": solo_esquinas, "avisos": avisos}, []
+
+
+def faltan_esquinas(ctx: dict, geometria: dict) -> list:
+    """'faltan' si 'solo_esquinas' pide una esquina que la intersección no tiene."""
+    if not ctx.get("solo_esquinas"):
+        return []
+    hay = [e["esquina"] for e in geometria.get("esquinas") or []]
+    malas = [k for k in ctx["solo_esquinas"] if k not in hay]
+    return [n._falta("solo_esquinas", f"La intersección no tiene la(s) esquina(s) {malas}: tiene {hay}.", hay)] if malas else []
 
 
 # ---------------------------------------------------------------------------------------------- geometría de un acuerdo
@@ -233,8 +256,10 @@ def tangente(radios: dict, angulo_giro: float) -> float | None:
     if radios.get("radio") is not None:
         return radios["radio"] * math.tan(d / 2)
     r1, r2, p = radios["radio_extremo"], radios["radio_central"], radios["desplazamiento"]
+    if r1 <= r2:          # auditoría 1.27.0, M7: sin dividir entre cero
+        return None
     c = 1 - p / (r1 - r2)
-    if r1 <= r2 or c < -1:
+    if c < -1:
         return None
     a = math.acos(c)
     if 2 * a >= d:
@@ -266,51 +291,62 @@ def _texto_radios(r: dict) -> str:
     return f"{n._limpio(r['radio_extremo'])}-{n._limpio(r['radio_central'])}-{n._limpio(r['radio_extremo'])} m con {n._limpio(r['desplazamiento'])} m"
 
 
+def _probar(f: dict, tipo: str | None, angulo: float) -> dict:
+    """Radios de una fila con el tipo pedido y su tangente al ángulo real (None si los tres centros no caben)."""
+    r, aviso = _radios_de_fila(f, tipo)
+    t = tangente(r, angulo) if r else None
+    return {"angulo_tabla": f["angulo_giro_grados"], "radios": r, "tangente": None if t is None else round(t, 3),
+            "cabe": t is not None, "aviso": aviso}
+
+
 def radios_sin_canalizar(filas: list[dict], clase: str, angulo: float, tipo: str | None) -> dict:
-    """Radios de la T502.02 para una esquina. La tabla no se interpola: con un ángulo que no es de la tabla se prueban las
-    dos filas vecinas y se toma la de mayor tangente al ángulo real (la más holgada), descartando la que no cabe."""
+    """Radios de la T502.02 para una esquina, sin interpolar (auditoría 1.27.0, I2). Un ángulo a menos de
+    TOLERANCIA_ANGULO de una fila usa esa fila; si cae entre dos, la del ángulo MAYOR (el giro más cerrado: la más
+    exigente de las dos vecinas, PLAN_1.27, 502.05), siempre con aviso. Si su curva no cabe en el giro real (tres centros
+    con 2α ≥ Δ), el otro tipo de la misma fila y, si tampoco, la fila de ángulo menor."""
     propias = sorted([f for f in filas if f["vehiculo_tipo"] == clase], key=lambda f: f["angulo_giro_grados"])
     avisos = []
-    exacta = [f for f in propias if abs(f["angulo_giro_grados"] - angulo) <= TOLERANCIA_ANGULO]
-    if exacta:
-        candidatas, criterio = exacta, "fila del ángulo"
+    cercana = min(propias, key=lambda f: abs(f["angulo_giro_grados"] - angulo))
+    if abs(cercana["angulo_giro_grados"] - angulo) <= TOLERANCIA_ANGULO:
+        orden, criterio = [cercana], "fila del ángulo"
     elif angulo < propias[0]["angulo_giro_grados"]:
-        candidatas, criterio = [propias[0]], "ángulo menor que la primera fila"
+        orden, criterio = [propias[0]], "ángulo menor que la primera fila"
         avisos.append(f"El giro de {round(angulo, 2)}° es menor que el primero de la {REF_SIN_CANALIZAR} "
                       f"({n._limpio(propias[0]['angulo_giro_grados'])}°): se usa esa fila.")
     elif angulo > propias[-1]["angulo_giro_grados"]:
-        candidatas, criterio = [propias[-1]], "ángulo mayor que la última fila"
+        orden, criterio = [propias[-1]], "ángulo mayor que la última fila"
     else:
-        baja = max((f for f in propias if f["angulo_giro_grados"] < angulo), key=lambda f: f["angulo_giro_grados"])
         alta = min((f for f in propias if f["angulo_giro_grados"] > angulo), key=lambda f: f["angulo_giro_grados"])
-        candidatas, criterio = [baja, alta], "filas vecinas, la de mayor tangente (sin interpolar)"
+        baja = max((f for f in propias if f["angulo_giro_grados"] < angulo), key=lambda f: f["angulo_giro_grados"])
+        orden, criterio = [alta, baja], "entre dos filas: la del ángulo mayor, la más exigente (sin interpolar)"
+        avisos.append(f"El giro de {round(angulo, 2)}° no está en la {REF_SIN_CANALIZAR} (filas de "
+                      f"{', '.join(str(n._limpio(f['angulo_giro_grados'])) for f in propias)}°): se usa la fila de "
+                      f"{n._limpio(alta['angulo_giro_grados'])}°, la más exigente de las dos vecinas (la norma no se "
+                      f"interpola). Criterio a confirmar por el dueño.")
     probadas = []
-    for f in candidatas:
-        r, aviso = _radios_de_fila(f, tipo)
-        t = tangente(r, angulo) if r else None
-        probadas.append({"angulo_tabla": f["angulo_giro_grados"], "radios": r, "tangente": None if t is None else round(t, 3),
-                         "cabe": t is not None, "aviso": aviso, "orden": f.get("orden")})
-    validas = [p for p in probadas if p["cabe"]]
-    if not validas:
-        # ninguna fila cabe con el tipo pedido: se prueba el otro tipo en las mismas filas
-        for f, pr in zip(candidatas, probadas):
-            otro = "tres_centros" if (pr["radios"] or {}).get("radio") is not None else "simple"
+    for f in orden:
+        p = _probar(f, tipo, angulo)
+        probadas.append(p)
+        if not p["cabe"]:
+            otro = "simple" if (p["radios"] or {}).get("radio") is None else "tres_centros"
             r = _tipo_de_fila(f, otro)
             t = tangente(r, angulo) if r else None
             if t is not None:
-                validas.append({"angulo_tabla": f["angulo_giro_grados"], "radios": r, "tangente": round(t, 3), "cabe": True,
-                                "aviso": f"Con el giro de {round(angulo, 2)}° la curva de la fila de "
-                                         f"{n._limpio(f['angulo_giro_grados'])}° no cabe: se usa la otra que da la tabla.",
-                                "orden": f.get("orden")})
-    if not validas:
-        return {"radios": None, "probadas": probadas, "criterio": criterio,
-                "avisos": avisos + [f"Ninguna curva de la {REF_SIN_CANALIZAR} cabe en un giro de {round(angulo, 2)}°: da "
-                                    "'esquinas' con tus radios (sin la norma)."]}
-    mejor = max(validas, key=lambda p: p["tangente"])
-    if mejor.get("aviso"):
-        avisos.append(mejor["aviso"])
-    return {"radios": mejor["radios"], "angulo_tabla": mejor["angulo_tabla"], "tangente": mejor["tangente"],
-            "probadas": probadas, "criterio": criterio, "avisos": avisos}
+                p = {"angulo_tabla": f["angulo_giro_grados"], "radios": r, "tangente": round(t, 3), "cabe": True,
+                     "aviso": f"Con el giro de {round(angulo, 2)}° la curva de la fila de {n._limpio(f['angulo_giro_grados'])}° "
+                              "no cabe (tres centros con 2α ≥ Δ): se usa la otra que da la tabla en esa fila."}
+                probadas.append(p)
+        if p["cabe"]:
+            if p.get("aviso"):
+                avisos.append(p["aviso"])
+            if f is not orden[0]:
+                avisos.append(f"En la fila de {n._limpio(orden[0]['angulo_giro_grados'])}° no cabe ninguna curva: se usa "
+                              f"la de {n._limpio(f['angulo_giro_grados'])}°.")
+            return {"radios": p["radios"], "angulo_tabla": p["angulo_tabla"], "tangente": p["tangente"],
+                    "probadas": probadas, "criterio": criterio, "avisos": avisos}
+    return {"radios": None, "probadas": probadas, "criterio": criterio,
+            "avisos": avisos + [f"Ninguna curva de la {REF_SIN_CANALIZAR} cabe en un giro de {round(angulo, 2)}°: da "
+                                "'esquinas' con tus radios (sin la norma)."]}
 
 
 def radio_canalizado(filas: list[dict], velocidad_giro: float, peralte: float) -> dict:
@@ -359,7 +395,15 @@ def proponer(base: n.BaseNorma, ctx: dict, geometria: dict) -> dict:
     filas_04 = base.filas("SELECT * FROM radios_interseccion_canalizada ORDER BY orden")
     esquinas, para_plugin = [], []
     for e in geometria.get("esquinas") or []:
-        ang = float(e["angulo_giro"])
+        if ctx.get("solo_esquinas") and e["esquina"] not in ctx["solo_esquinas"]:
+            continue
+        # auditoría 1.27.0, C1: con radios, el plugin da el giro real entre los ejes en las conexiones (en ejes curvos no
+        # es el del cruce) y la fila se elige con él
+        ang_cruce = float(e["angulo_giro"])
+        ang = float(e["angulo_giro_real"]) if e.get("angulo_giro_real") is not None else ang_cruce
+        if abs(ang - ang_cruce) > 0.5:
+            avisos.append(f"Esquina {e['esquina']}: el giro real entre los ejes en las conexiones es de {n._limpio(round(ang, 2))}° "
+                          f"(en el cruce, {n._limpio(round(ang_cruce, 2))}°; ejes curvos): la fila se elige con el giro real.")
         if canalizada:
             sel = radio_canalizado(filas_04, ctx["velocidad_giro"], ctx["peralte_giro"])
             sel["tangente"] = round(tangente(sel["radios"], ang), 3)
@@ -367,7 +411,8 @@ def proponer(base: n.BaseNorma, ctx: dict, geometria: dict) -> dict:
         else:
             sel = radios_sin_canalizar(filas_02, ctx["clase"], ang, ctx["tipo"])
             ref = REF_SIN_CANALIZAR
-        fila = {"esquina": e["esquina"], "etiqueta": e.get("etiqueta"), "angulo_giro": ang, "tabla": ref, **sel}
+        fila = {"esquina": e["esquina"], "etiqueta": e.get("etiqueta"), "angulo_giro": ang, "angulo_giro_cruce": ang_cruce,
+                "tabla": ref, **sel}
         if sel["radios"] is not None:
             fila["texto"] = _texto_radios(sel["radios"])
             para_plugin.append({"esquina": e["esquina"], **sel["radios"]})
@@ -377,25 +422,43 @@ def proponer(base: n.BaseNorma, ctx: dict, geometria: dict) -> dict:
                       "medidos al borde interior del pavimento, y valen «siempre que se consideren carriles de "
                       f"deceleración» ({_cita(base, REGLA_RADIOS_MINIMOS)}). La 1.27.0 no crea esos carriles (fase 2, 1.28.0).")
     # 502.07: curvas de enlace
+    if canalizada:
+        avisos.append(f"La {REF_CANALIZADA} es de intersecciones canalizadas (con isla y ancho de ramal, 502.06): la 1.27.0 "
+                      "crea el acuerdo con ese radio pero no la isla ni el ancho de ramal (fase 2, 1.28.0).")
+    # 502.07: curvas de enlace si una de las vías va 30 km/h o más por encima del giro (auditoría 1.27.0, I10)
     v_ramal = ctx["velocidad_giro"] if ctx["velocidad_giro"] is not None else v15
     dif = _umbral(base, REGLA_ENLACE, 30.0)
     enlace = None
-    if ctx["velocidad"] is not None and ctx["velocidad"] - v_ramal >= dif - 1e-9:
+    vias = [(nombre, v) for nombre, v in (("principal", ctx["velocidad"]), ("secundaria", ctx["velocidad_secundaria"]))
+            if v is not None and v - v_ramal >= dif - 1e-9]
+    if vias:
         filas_a = sorted(base.filas("SELECT velocidad_kmh, radio_minimo_m, a_adoptado_m FROM clotoide_interseccion"),
                          key=lambda f: f["velocidad_kmh"])
-        fa = next((f for f in filas_a if f["velocidad_kmh"] >= v_ramal - 1e-9), filas_a[0] if filas_a else None)
-        enlace = {"diferencia_kmh": ctx["velocidad"] - v_ramal, "a_clotoide_m": fa["a_adoptado_m"] if fa else None,
-                  "fila_velocidad": fa["velocidad_kmh"] if fa else None}
-        avisos.append(f"La principal ({n._limpio(ctx['velocidad'])} km/h) va {n._limpio(ctx['velocidad'] - v_ramal)} km/h por "
-                      f"encima del giro: conviene intercalar curvas de enlace ({_cita(base, REGLA_ENLACE)}), de preferencia "
-                      f"clotoides con A ≥ {n._limpio(fa['a_adoptado_m']) if fa else '?'} m ({REF_CLOTOIDE}). La 1.27.0 crea "
-                      "acuerdos circulares o de tres centros, sin clotoides.")
+        # la fila de la velocidad del ramal o la siguiente (más exigente); por encima de la última, la última
+        fa = next((f for f in filas_a if f["velocidad_kmh"] >= v_ramal - 1e-9), filas_a[-1] if filas_a else None)
+        nota = ""
+        if fa is not None and fa["velocidad_kmh"] != v_ramal:
+            nota = (f" (la {REF_CLOTOIDE} no tiene {n._limpio(v_ramal)} km/h: fila de {fa['velocidad_kmh']} km/h, "
+                    + ("la primera" if fa is filas_a[0] else "la última" if v_ramal > fa["velocidad_kmh"] else "la siguiente") + ")")
+        mayor = max(v for _, v in vias)
+        enlace = {"vias": [x for x, _ in vias], "diferencia_kmh": mayor - v_ramal,
+                  "a_clotoide_m": fa["a_adoptado_m"] if fa else None, "fila_velocidad": fa["velocidad_kmh"] if fa else None}
+        avisos.append(f"La {' y la '.join(x for x, _ in vias)} va{'n' if len(vias) > 1 else ''} {n._limpio(dif)} km/h o más "
+                      f"por encima del giro ({n._limpio(v_ramal)} km/h): conviene intercalar curvas de enlace "
+                      f"({_cita(base, REGLA_ENLACE)}), de preferencia clotoides con A ≥ "
+                      f"{n._limpio(fa['a_adoptado_m']) if fa else '?'} m ({REF_CLOTOIDE}){nota}. La 1.27.0 crea acuerdos "
+                      "circulares o de tres centros, sin clotoides.")
     # 502.12
     lim_pare, lim_ceda = _umbral(base, REGLA_PARE, 4.0), _umbral(base, REGLA_CEDA, 0.5)
     p502 = []
     for f in geometria.get("pendientes_502_12") or []:
         d = float(f["diferencia_pct"])
         fila = {**f, "limite_pare_pct": lim_pare, "limite_ceda_pct": lim_ceda}
+        if f.get("comprobado") is False:      # auditoría 1.27.0, C2: con peralte en la principal no hay veredicto
+            fila["resultado"] = "No comprobado (peralte en la principal)"
+            fila["referencia"] = _cita(base, REGLA_PARE) + "; " + _cita(base, REGLA_CEDA)
+            p502.append(fila)
+            continue
         if ctx["control"] is not None:
             lim = lim_pare if ctx["control"] == "pare" else lim_ceda
             fila["control"] = ctx["control"]

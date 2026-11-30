@@ -339,6 +339,7 @@ def crear_base(carpeta_memoria: str, sin_tablas: tuple = ()) -> str:
     ins("radios_interseccion_sin_canalizar", [
         ("T502.02", 222, o, veh, ang, rc, r1, r2, p, None) for o, (veh, ang, rc, r1, r2, p) in enumerate((
             ("VL", 25.0, 18.0, None, None, None), ("VP", 25.0, 30.0, None, None, None), ("VA", 25.0, 60.0, None, None, None),
+            ("VA", 45.0, 50.0, 60.0, 30.0, 0.9),
             ("VL", 60.0, 12.0, None, None, None), ("VP", 60.0, 18.0, None, None, None), ("VA", 60.0, None, 60.0, 22.5, 1.65),
             ("VL", 75.0, 10.5, 30.0, 7.5, 0.6), ("VP", 75.0, 16.5, 36.0, 13.5, 0.6), ("VA", 75.0, None, 45.0, 15.0, 1.8),
             ("VL", 90.0, 9.0, 30.0, 6.0, 0.75), ("VP", 90.0, 15.0, 36.0, 12.0, 0.6), ("VA", 90.0, None, 55.0, 18.0, 1.8),
@@ -348,7 +349,8 @@ def crear_base(carpeta_memoria: str, sin_tablas: tuple = ()) -> str:
     ins("radios_interseccion_canalizada", [
         ("T502.04", 227, 1, 25, 0.31, 15.0, None, "(*) ejemplo de nota"), ("T502.04", 227, 2, 30, 0.28, 25.0, 20.0, None),
         ("T502.04", 227, 3, 35, 0.25, 40.0, 30.0, None), ("T502.04", 227, 4, 40, 0.23, 55.0, 40.0, None)])
-    ins("clotoide_interseccion", [("T502.05", 232, 1, 30, 25.0, 20.0), ("T502.05", 232, 2, 35, 35.0, 30.0)])
+    ins("clotoide_interseccion", [("T502.05", 232, 1, 30, 25.0, 20.0), ("T502.05", 232, 2, 35, 35.0, 30.0),
+                                  ("T502.05", 232, 7, 60, 120.0, 70.0)])
     con.executemany("INSERT INTO reglas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
         (i, s_, None, None, None, None, None, op, None, num, None, "permiso", None, "ejemplo", None, None, None, None)
         for i, s_, op, num in (("R502.03.02-1", "502.03.02", "=", None), ("R502.05-1", "502.05", "≤", 15.0),

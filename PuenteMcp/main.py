@@ -868,12 +868,41 @@ async def _interseccion_con_norma(nombre: str, parametros: list, datos: dict) ->
             return con_tiempos(r_geo, int((time.perf_counter() - inicio) * 1000))
         lecturas = {"interseccion_proponer": r_geo.get(CLAVE_ID_LOG)}
         geometria = r_geo["resultado"] if isinstance(r_geo.get("resultado"), dict) else {}
+        faltan = norma_interseccion.faltan_esquinas(ctx, geometria)
+        if faltan:
+            return con_ms(norma_interseccion.respuesta_faltan(faltan))
         propuesta = norma_interseccion.proponer(base, ctx, geometria)
+        if not propuesta["para_plugin"]:
+            propuesta["avisos"][:0] = avisos_dp
+            return con_ms({"ok": False, "error": "Ninguna esquina tiene radio de la DG-2018 (ver propuesta_norma.avisos). "
+                                                 "No se llamó a crear.",
+                           "propuesta_norma": norma_interseccion.bloque_propuesta(base, ctx, propuesta, dps, lecturas)})
+        # auditoría 1.27.0, C1: otra lectura con esos radios da el giro real entre los ejes en las conexiones (ejes
+        # curvos); si con él cambia la fila de alguna esquina, se elige otra vez y se lee una tercera vez (una sola)
+        lectura_radios = norma_interseccion.argumentos_plugin({**args, "accion": "proponer"}, propuesta, dps, ctx)
+        for k in ("simular", "nombre", "estilo"):
+            lectura_radios.pop(k, None)
+        r_prop = await _ejecutar(nombre, lectura_radios, TIMEOUT_LECTURA)
+        if "error" in r_prop:
+            return con_tiempos(r_prop, int((time.perf_counter() - inicio) * 1000))
+        lecturas["interseccion_proponer_radios"] = r_prop.get(CLAVE_ID_LOG)
+        if isinstance(r_prop.get("resultado"), dict):
+            reelegida = norma_interseccion.proponer(base, ctx, r_prop["resultado"])
+            if reelegida["para_plugin"] != propuesta["para_plugin"]:
+                propuesta = reelegida
+                lectura_radios = norma_interseccion.argumentos_plugin({**args, "accion": "proponer"}, propuesta, dps, ctx)
+                for k in ("simular", "nombre", "estilo"):
+                    lectura_radios.pop(k, None)
+                r_prop = await _ejecutar(nombre, lectura_radios, TIMEOUT_LECTURA)
+                lecturas["interseccion_proponer_giro_real"] = r_prop.get(CLAVE_ID_LOG)
+            else:
+                propuesta = reelegida
         propuesta["avisos"][:0] = avisos_dp
         bloque = norma_interseccion.bloque_propuesta(base, ctx, propuesta, dps, lecturas)
-        if not propuesta["para_plugin"]:
-            return con_ms({"ok": False, "error": "Ninguna esquina tiene radio de la DG-2018 (ver propuesta_norma.avisos). "
-                                                 "No se llamó a crear.", "propuesta_norma": bloque})
+        if accion == "proponer":
+            salida = con_tiempos(r_prop, int((time.perf_counter() - inicio) * 1000))
+            salida["propuesta_norma"] = bloque
+            return salida
         final = norma_interseccion.argumentos_plugin(args, propuesta, dps, ctx)
         r_final = await _ejecutar(nombre, final, _timeout_s(nombre, parametros, final))
         salida = con_tiempos(r_final, int((time.perf_counter() - inicio) * 1000))

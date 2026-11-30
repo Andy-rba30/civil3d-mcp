@@ -248,8 +248,10 @@ namespace ArbaMcp.Nucleo
                 if (f == null) throw new ArgumentException("tipo_curva_api '" + forzado + "' no es un valor de CurbReturnCurveGroupType. Valores: " + lista + ".");
                 return f;
             }
+            // auditoría 1.27.0, I3: también tres «Curve» seguidas (CurveCurveCurve)
             Func<string, bool> esTres = n => n.IndexOf("CCC", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Compound", StringComparison.OrdinalIgnoreCase) >= 0
-                                          || n.IndexOf("Three", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Tres", StringComparison.OrdinalIgnoreCase) >= 0;
+                                          || n.IndexOf("Three", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Tres", StringComparison.OrdinalIgnoreCase) >= 0
+                                          || System.Text.RegularExpressions.Regex.Matches(n, "Curve", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count >= 3;
             Func<string, bool> esEspiral = n => n.IndexOf("Spiral", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("SCS", StringComparison.OrdinalIgnoreCase) >= 0;
             var candidatos = tresCentros
                 ? l.Where(esTres).ToList()
@@ -258,6 +260,37 @@ namespace ArbaMcp.Nucleo
             if (candidatos.Count == 1) return candidatos[0];
             throw new ArgumentException("No se pudo elegir el tipo de curva " + (tresCentros ? "de tres centros" : "simple") + " de CurbReturnCurveGroupType ("
                 + (candidatos.Count == 0 ? "ninguno encaja" : "encajan " + string.Join(", ", candidatos)) + "). Valores: " + lista + ". Pasa tipo_curva_api con el que corresponda.");
+        }
+
+        /// <summary>Convenciones posibles del signo de OffsetIn/OffsetOut (por verificar, VALIDACION_127 paso 0).</summary>
+        public static readonly string[] Convenciones = { "progresivas", "circulacion", "sin_signo" };
+
+        /// <summary>
+        /// OffsetIn y OffsetOut para ConnectedAlignmentParams según la convención (auditoría 1.27.0, I5): 'progresivas' (por
+        /// defecto) = negativo a la izquierda del sentido de avance de las progresivas del eje padre, como
+        /// CreateOffsetAlignment; 'circulacion' = negativo a la izquierda del sentido en que el vehículo recorre el padre (la
+        /// entrada se recorre hacia el cruce, la salida alejándose); 'sin_signo' = la distancia sin signo, como AddWidening.
+        /// </summary>
+        public static (double entrada, double salida) DesplazamientosApi(Esquina e, string convencion)
+        {
+            double dIn = e.ConexionEntrada.Desplazamiento, dOut = e.ConexionSalida.Desplazamiento;
+            switch ((convencion ?? "progresivas").Trim().ToLowerInvariant())
+            {
+                case "progresivas": return (dIn, dOut);
+                // entrada: el vehículo va hacia el cruce, es decir, contra la rama; si la rama va hacia delante, al revés de las progresivas
+                case "circulacion": return (e.Entrada.Sentido > 0 ? -dIn : dIn, e.Salida.Sentido > 0 ? dOut : -dOut);
+                case "sin_signo": return (Math.Abs(dIn), Math.Abs(dOut));
+                default: throw new ArgumentException("convencion_desplazamiento '" + convencion + "' no existe: " + string.Join(", ", Convenciones) + ".");
+            }
+        }
+
+        /// <summary>Ángulo de giro (DG-2018, Tabla 502.02) entre dos ramas dadas por su dirección saliendo del cruce: 180° menos
+        /// el ángulo entre ellas. Con las direcciones reales de los ejes en los puntos de conexión da el giro real de un acuerdo
+        /// en ejes curvos (auditoría 1.27.0, C1).</summary>
+        public static double AnguloGiro(V2 ramaEntrada, V2 ramaSalida)
+        {
+            double c = Math.Max(-1.0, Math.Min(1.0, ramaEntrada.Unitario.Dot(ramaSalida.Unitario)));
+            return 180.0 - Math.Acos(c) * 180 / Math.PI;
         }
 
         private static V2 CortarRectas(V2 p, V2 u, V2 q, V2 v)

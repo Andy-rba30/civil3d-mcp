@@ -42,6 +42,8 @@ class PluginFalso:
         self.servidor = servidor
         self.angulos = angulos
         self.diferencias = (0.3, 2.5)
+        self.giro_real = {}        # esquina → ángulo de giro real que devuelve con radios (ejes curvos, C1)
+        self.comprobado = True     # False: la principal tiene peralte en el cruce (C2)
         servidor.herramienta(HERRAMIENTA, PARAMETROS, "Intersección a nivel de dos ejes.")
         servidor.respuestas[HERRAMIENTA] = self.responder
 
@@ -54,10 +56,11 @@ class PluginFalso:
         for e in esquinas:
             if e["esquina"] in radios:
                 e.update({k: v for k, v in radios[e["esquina"]].items() if k != "esquina"})
+                e["angulo_giro_real"] = self.giro_real.get(e["esquina"], e["angulo_giro"])
         geo = {"principal": a["principal"], "secundaria": a["secundaria"], "esquinas": esquinas, "pendientes_502_12": []}
         if a.get("rasante_principal") and a.get("rasante_secundaria"):
-            geo["pendientes_502_12"] = [{"rama": "adelante", "diferencia_pct": self.diferencias[0]},
-                                        {"rama": "atras", "diferencia_pct": self.diferencias[1]}]
+            geo["pendientes_502_12"] = [{"rama": "adelante", "diferencia_pct": self.diferencias[0], "comprobado": self.comprobado},
+                                        {"rama": "atras", "diferencia_pct": self.diferencias[1], "comprobado": self.comprobado}]
         if a["accion"] == "crear":
             return {"ok": True, "tool": HERRAMIENTA, "id_log": "id-crear",
                     "result": {"simulado": bool(a.get("simular")), "despues": {"existen": True, "propuesta": geo}}}
@@ -102,6 +105,7 @@ def test_tangente_simple_y_tres_centros():
         pytest.approx(12.6 + 24 * math.sin(a))
     # tres centros que no caben en un giro de 28°: 2α ≈ 34°
     assert ni.tangente({"radio_extremo": 60, "radio_central": 22.5, "desplazamiento": 1.65}, 28) is None
+    assert ni.tangente({"radio_extremo": 12, "radio_central": 12, "desplazamiento": 0.6}, 90) is None   # M7
 
 
 def test_clase_del_vehiculo(base):
@@ -125,20 +129,39 @@ def test_fila_exacta_simple_por_defecto_o_tres_centros(base):
     assert r["radios"]["radio_extremo"] == 55.0 and any("no da curva simple" in x for x in r["avisos"])
 
 
-def test_entre_filas_la_vecina_mas_holgada_sin_interpolar(base):
+def test_entre_filas_la_mas_exigente_con_aviso(base):
+    """Auditoría 1.27.0, I2: entre dos filas, la del ángulo mayor (el giro más cerrado, la más exigente; PLAN_1.27, 502.05),
+    sin interpolar y siempre con aviso; antes se tomaba la de mayor tangente, que no es la más holgada."""
     r = ni.radios_sin_canalizar(filas(base), "VP", 97, None)
-    t90 = 15 * math.tan(math.radians(97) / 2)
-    t105 = ni.tangente({"radio_extremo": 30, "radio_central": 10.5, "desplazamiento": 0.9}, 97)
-    assert {p["angulo_tabla"] for p in r["probadas"]} == {90.0, 105.0}
-    assert r["tangente"] == pytest.approx(max(t90, t105), abs=1e-3)
-    assert r["angulo_tabla"] == (90.0 if t90 > t105 else 105.0)
-    assert "sin interpolar" in r["criterio"]
+    assert r["angulo_tabla"] == 105.0 and r["radios"] == {"radio_extremo": 30.0, "radio_central": 10.5, "desplazamiento": 0.9}
+    assert any("no está en la T502.02" in a for a in r["avisos"])
+    # VA entre 45° y 60°: la fila de 60° (tres centros), no la circular R 50 de 45° que la tabla ya no da a 60°
+    r = ni.radios_sin_canalizar(filas(base), "VA", 50, None)
+    assert r["angulo_tabla"] == 60.0 and r["radios"]["radio_extremo"] == 60.0
+
+
+def test_un_cruce_dibujado_casi_recto_usa_la_fila_de_90(base):
+    for angulo in (89.4, 90.6):
+        r = ni.radios_sin_canalizar(filas(base), "VP", angulo, None)
+        assert r["angulo_tabla"] == 90.0 and r["radios"] == {"radio": 15.0}, angulo
 
 
 def test_la_curva_que_no_cabe_se_descarta(base):
-    r = ni.radios_sin_canalizar(filas(base), "VA", 28, None)
-    assert r["radios"] == {"radio": 60.0} and r["angulo_tabla"] == 25.0
-    assert [p["cabe"] for p in r["probadas"]] == [True, False]
+    # VA a 28°: la fila de 45° (la más exigente); sus tres centros 60-30-60 con 0,90 m giran 2α ≈ 28,1° y no caben en
+    # un giro de 28°: se usa la circular de esa fila (R 50), con aviso
+    r = ni.radios_sin_canalizar(filas(base), "VA", 28, "tres_centros")
+    assert r["angulo_tabla"] == 45.0 and r["radios"] == {"radio": 50.0}
+    assert any("no cabe" in a for a in r["avisos"])
+    assert ni.tangente({"radio_extremo": 60, "radio_central": 30, "desplazamiento": 0.9}, 28) is None
+
+
+def test_curvas_de_enlace_con_la_fila_mas_exigente(base):
+    """Auditoría 1.27.0, I10: V 100 y giro a 65 km/h → la última fila de la T502.05 (A 70), no la primera."""
+    ctx = {"avisos": [], "velocidad_giro": 65.0, "peralte_giro": 0.0, "clase": "VP", "tipo": None, "control": None,
+           "velocidad": 100.0, "velocidad_secundaria": 100.0}
+    p = ni.proponer(base, ctx, {"esquinas": [{"esquina": 1, "angulo_giro": 90}]})
+    assert p["curvas_de_enlace"]["a_clotoide_m"] == 70.0
+    assert any("canalizadas" in a for a in p["avisos"])       # I11: la 502.04 es de intersecciones canalizadas
 
 
 def test_angulo_menor_que_la_tabla(base):
@@ -214,10 +237,11 @@ def test_proponer_con_la_tabla_502_02(servidor, puente, plugin):
 def test_crear_pasa_los_radios_y_simular(servidor, puente, plugin):
     r = llamar(puente, **{**BASE_ARGS, "accion": "crear", "simular": True, "nombre": "Cruce 1"}, vehiculo_diseno="VA")
     ll = llamadas(servidor)
-    assert [c["args"]["accion"] for c in ll] == ["proponer", "crear"]
-    assert "simular" not in ll[0]["args"] and "nombre" not in ll[0]["args"]
-    assert ll[1]["args"]["simular"] is True and ll[1]["args"]["nombre"] == "Cruce 1"
-    assert json.loads(ll[1]["args"]["esquinas"])[0] == {"esquina": 1, "radio_extremo": 55.0, "radio_central": 18.0,
+    # auditoría 1.27.0, C1: una lectura más con los radios (giro real) antes de crear
+    assert [c["args"]["accion"] for c in ll] == ["proponer", "proponer", "crear"]
+    assert all("simular" not in c["args"] and "nombre" not in c["args"] for c in ll[:2])
+    assert ll[2]["args"]["simular"] is True and ll[2]["args"]["nombre"] == "Cruce 1"
+    assert json.loads(ll[2]["args"]["esquinas"])[0] == {"esquina": 1, "radio_extremo": 55.0, "radio_central": 18.0,
                                                         "desplazamiento": 1.8}
     assert r["simulado"] is True and r["propuesta_norma"]["proyecto"]["clase_vehiculo"] == "VA"
 
@@ -256,3 +280,30 @@ def test_base_sin_tablas_de_la_502(servidor, puente, plugin, memoria):
     crear_base(str(memoria), sin_tablas=("radios_interseccion_sin_canalizar",))
     r = llamar(puente, **BASE_ARGS, vehiculo_diseno="VP")
     assert r["ok"] is False and "tablas de intersecciones" in r["error"] and llamadas(servidor) == []
+
+
+def test_eje_curvo_se_elige_con_el_giro_real(servidor, puente, plugin):
+    """Auditoría 1.27.0, C1: si el giro real en las conexiones cambia de fila, el puente vuelve a elegir y a proponer."""
+    plugin.giro_real = {1: 97.9}
+    r = llamar(puente, **BASE_ARGS, vehiculo_diseno="VP")
+    ll = llamadas(servidor)
+    assert [c["args"]["accion"] for c in ll] == ["proponer", "proponer", "proponer"]
+    assert json.loads(ll[2]["args"]["esquinas"])[0]["radio_extremo"] == 30.0     # fila de 105° (VP)
+    e1 = r["propuesta_norma"]["esquinas"][0]
+    assert e1["angulo_giro"] == 97.9 and any("giro real" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_502_12_sin_veredicto_con_peralte(servidor, puente, plugin):
+    """Auditoría 1.27.0, C2: con peralte en la principal el plugin marca comprobado = false y no hay veredicto."""
+    plugin.comprobado = False
+    r = llamar(puente, **BASE_ARGS, rasante_principal="R1", rasante_secundaria="R2", vehiculo_diseno="VP", control="pare")
+    assert {x["resultado"] for x in r["propuesta_norma"]["pendientes_502_12"]} == {"No comprobado (peralte en la principal)"}
+
+
+def test_solo_algunas_esquinas_con_la_norma(servidor, puente, plugin):
+    """Auditoría 1.27.0, I9: con la norma se pueden pedir solo algunas esquinas."""
+    llamar(puente, **{**BASE_ARGS, "accion": "crear", "simular": True}, vehiculo_diseno="VP", solo_esquinas=[2, 4])
+    final = llamadas(servidor)[-1]
+    assert final["args"]["accion"] == "crear" and [e["esquina"] for e in json.loads(final["args"]["esquinas"])] == [2, 4]
+    r = llamar(puente, **BASE_ARGS, vehiculo_diseno="VP", solo_esquinas=[7])
+    assert r["ok"] is False and r["faltan"][0]["dato"] == "solo_esquinas"
