@@ -70,3 +70,41 @@ puente 446/446 y del evaluador 21/21. `ping` responde `"version": "1.25.0"` y `t
 (glorietas y T, sin API) y la superficie de las glorietas. Lo usado hoy funciona, pero `superficie` informa errores
 falsos que confunden al agente y hay que corregirlos antes del merge. El resto está sin probar en Civil 3D: falta
 correr `VALIDACION_125.md` con un dibujo genérico.
+
+## 5. Correcciones (30/11/2026, commit fa07318)
+
+Hechas en local, compilando contra las DLL reales de Civil 3D 2027, sin instalar el plugin ni tocar el dibujo de obra.
+
+**Causa común de los fallos 1 a 3.** En Civil 3D 2027 la lista de operaciones de una superficie
+(`Surface.Operations`, `SurfaceOperationCollection`) y la de contornos (`BoundariesDefinition`,
+`SurfaceDefinitionBase<SurfaceOperationAddBoundary>`) **no se pueden recorrer** como una lista (no implementan
+`IEnumerable`): solo tienen `Count` y un índice `[i]`. El plugin las recorría con `Api.Lista` (un `foreach`), que
+devolvía una lista vacía sin dar error. Comprobado con `buscar_api` y con `InspectC3D`. Los sustitutos de
+`CompilarSinCivil` sí se podían recorrer, por eso no se vio antes.
+
+| Fallo | Corrección |
+|---|---|
+| 1. `pegar`: «origen_pegado: se pidió True y tiene False» | Las operaciones se leen con `Count` + índice (`Herramientas.Superficies.cs`, `OperacionesSuperficie`). El pegado se reconoce por la operación `SurfaceOperationPasteSurface` con `SurfaceId` = origen; si no se reconociera, por una operación más que antes (con aviso), como ya estaba previsto |
+| 2. `contorno`: «n_contornos: se pidió 1 y tiene 0» | Los contornos se leen con `Count` + índice (`LeerContornosTin` en `Herramientas.Superficies.Accion.cs`), igual que `listar_superficies`; nombre y tipo salen de cada operación de contorno |
+| 3. `quitar_contorno` no veía los contornos | Misma lectura; el contorno se quita con `BoundariesDefinition.RemoveAt(índice)` llamado directamente (antes, por reflexión sobre una lista vacía) |
+| 4. Contorno con la polilínea borrada: «SurfaceException: Failure» | `contorno` avisa siempre de que la polilínea no se debe borrar. Un contorno ilegible o sin vértices sale en la lista como «(posiblemente roto: ...)» y genera un aviso. Si Civil 3D rechaza el contorno nuevo, el error dice «Civil 3D no pudo añadir el contorno (...). La superficie no cambia.», nombra el contorno roto y pide quitarlo con `superficie accion=quitar_contorno` (contorno = su índice) |
+
+Lógica nueva en el núcleo (`ArbaMcp.Nucleo/SuperficieAcciones.cs`: `ContornoLeido`, `Describir`, `PareceRoto`,
+`AvisoNoBorrarPoligono`, `AvisoContornosRotos`, `ErrorContornoRechazado`) con 3 pruebas xUnit nuevas. Sustitutos
+alineados con la API real (sin `IEnumerable`). Miembros anotados en `miembros_por_verificar_civil3d.md`, sección
+«1.25.0, correcciones del uso real».
+
+**Pruebas:** compilación contra las DLL reales sin errores (2 advertencias anteriores, de otros archivos); xUnit
+884/884; `CompilarSinCivil` sin errores; pytest del puente 446/446 y del evaluador 21/21.
+
+**Queda por verificar en Civil 3D** (con un dibujo genérico, dentro de `VALIDACION_125.md`):
+
+1. `superficie pegar` sobre una TIN vacía: `ok: true`, `despues.origen_pegado: true` y, en `datos.operaciones`, una
+   `SurfaceOperationPasteSurface (SurfaceId=<handle del origen>)`. Repetirlo: `ya_estaba_pegada: true`.
+2. `superficie contorno` con una polilínea cerrada: `ok: true`, `antes.n_contornos: 0`, `despues.n_contornos: 1` y el
+   aviso «No borres la polilínea...»; `listar_superficies` da `n_contornos: 1`.
+3. `superficie quitar_contorno` con `contorno: "0"`: `despues.n_contornos: 0` y la superficie vuelve a cubrir la zona.
+4. En una **copia**: crear un contorno, borrar su polilínea, `superficie contorno` con otra polilínea. Anotar si el
+   contorno viejo sale como «(posiblemente roto: ...)» (la detección es una suposición: no se sabe qué devuelve Civil 3D
+   para una operación rota) y si el error trae la explicación nueva. Luego `quitar_contorno` del roto y repetir el
+   contorno nuevo: debe dar `ok: true`.
