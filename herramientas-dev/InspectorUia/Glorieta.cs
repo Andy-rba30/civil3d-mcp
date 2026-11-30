@@ -9,12 +9,13 @@ namespace InspectorUia;
 
 /// <summary>
 /// Prototipo (1.26): crea una glorieta de Vehicle Tracking desde un JSON, sin puntero. Reparto del trabajo:
-///  - ejecutar_comando del plugin lanza el comando con su nombre global (AECCROUNDABOUT...) y deja el centro o el punto
-///    de selección en la cola de entrada, detrás del nombre;
+///  - ejecutar_comando del plugin lanza el comando con su nombre global (AECCROUNDABOUT...) y deja en la cola de entrada,
+///    detrás del nombre, todo lo que pedirá la línea de comandos: el centro, el punto de la línea de cada brazo y el
+///    Enter final. Vehicle Tracking toma cada entrada de la cola cuando se cierra el cuadro anterior;
 ///  - UI Automation rellena y pulsa los cuadros de Vehicle Tracking por el número de cada control;
-///  - las respuestas a la línea de comandos que llegan mientras el comando está activo (las líneas de los brazos y el
-///    Enter final) se teclean con WM_CHAR en la vista del dibujo (Win32.Teclear);
 ///  - al final se verifica con el plugin (listar_alineamientos, listar_pvis).
+/// No se teclea en la vista (Win32.Teclear): con WM_CHAR el primer brazo a veces no llegaba y el comando terminaba sin
+/// brazos; con la cola, los tres brazos entraron a la primera (30/11/2026).
 /// Seguridad: no hace nada si el dibujo activo no se llama como dice "dibujo" en el JSON, si hay un comando activo o
 /// si ya hay un cuadro abierto. Con --simular solo hace esas comprobaciones y dice qué haría.
 /// </summary>
@@ -31,7 +32,7 @@ static class Glorieta
 
     const string TExplorador = "Explorador de normas de rotonda", TDetalles = "Detalles de la nueva rotonda";
     const string TRamal = "Ramal nuevo", TPropiedades = "Propiedades de la rotonda";
-    const string PideLinea = "nueva vía de acceso";
+    const string NoSePuedeUsar = "No se puede usar la entidad seleccionada para definir un ramal de acceso";
 
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly List<object> Pasos = new();
@@ -63,6 +64,11 @@ static class Glorieta
         if (abiertos.Count > 0)
             return Fallo("Ya hay un cuadro de diálogo abierto en Civil 3D: " + string.Join(", ", abiertos.Select(d => "'" + d.Current.Name + "'")));
         Paso("comprobaciones previas", new { dibujo = activo });
+        if (!simular)
+        {
+            var resto = Uia.VaciarCuadroComandos();
+            if (!string.IsNullOrEmpty(resto)) Avisos.Add($"El cuadro de la línea de comandos tenía «{resto}» y se vació antes de empezar.");
+        }
 
         if (simular)
         {
@@ -104,6 +110,7 @@ static class Glorieta
             {
                 ok = false, error = ex.Message, tipo = ex.GetType().Name,
                 linea_comandos = Seguro(Uia.LeerLineaComandos),
+                historial = Seguro(() => Uia.LeerHistorial(8))?.Split('\n'),
                 volcado_ventanas = volcado, rescate, avisos = Avisos, pasos = Pasos,
                 nota = "Lo que Vehicle Tracking llegó a crear sigue en el dibujo: quítalo con _.UNDO 1 (una entrada por comando) o revisa el dibujo.",
             });
@@ -117,7 +124,11 @@ static class Glorieta
 
     static async Task<Creada> Crear(Plugin plugin, Parametros p)
     {
-        var comando = $"AECCROUNDABOUTCREATE\n{N(p.Centro[0])},{N(p.Centro[1])}\n";
+        // Toda la entrada de la línea de comandos va en la cola: centro, el punto de la línea de cada brazo y un Enter
+        // vacío que termina los brazos. Vehicle Tracking la toma después de cada cuadro.
+        var comando = $"AECCROUNDABOUTCREATE\n{N(p.Centro[0])},{N(p.Centro[1])}\n" +
+            string.Concat(p.Brazos.Select(b => $"{N(b.Punto[0])},{N(b.Punto[1])}\n")) + "\n";
+        var historialAntes = Uia.LeerHistorial(400);
         var tarea = plugin.Llamar("ejecutar_comando", new { comando, timeout_s = 300 });
         Paso("ejecutar_comando enviado", new { comando = comando.Replace("\n", "⏎") });
 
@@ -161,16 +172,24 @@ static class Glorieta
         Comparar("isla_central", p.IslaCentral, leidos.isla_central);
         Comparar("delantal", p.Delantal, leidos.delantal);
         Paso("detalles rellenados", leidos);
-        var hwndDet = det.Current.NativeWindowHandle;
         Uia.Pulsar(Uia.Buscar(det, Aceptar));
         Uia.EsperarQue(() => Uia.BuscarVentana(TDetalles) == null, 10000, $"que se cierre '{TDetalles}'");
-        Uia.EsperarQue(() => Uia.LeerLineaComandos().Contains(PideLinea), 20000, "la petición de la línea del primer brazo");
 
         foreach (var b in p.Brazos)
         {
-            Win32.Teclear($"{N(b.Punto[0])},{N(b.Punto[1])}\n");
-            var ramal = Uia.Esperar(() => Uia.BuscarVentana(TRamal), 15000,
-                $"el cuadro '{TRamal}' del brazo '{b.Nombre}' (¿hay una línea en {N(b.Punto[0])},{N(b.Punto[1])} y se ve en pantalla?)");
+            // O se abre «Ramal nuevo», o Civil 3D rechaza lo que eligió el punto (otro objeto en ese mismo punto: el
+            // eje, o una etiqueta de PK del eje, se elige antes que la línea; validado el 30/11/2026). Con la cola, un
+            // rechazo haría que el punto siguiente se tomara para este brazo: se para en cuanto aparece.
+            var ramal = Uia.Esperar(() =>
+            {
+                var r = Uia.BuscarVentana(TRamal);
+                if (r != null) return r;
+                if (Nuevo(historialAntes).Contains(NoSePuedeUsar))
+                    throw new ArgumentException(
+                        $"El punto {N(b.Punto[0])},{N(b.Punto[1])} del brazo '{b.Nombre}' no elige su línea: Civil 3D dice «{NoSePuedeUsar}». " +
+                        "Hay otro objeto en ese punto (el eje o una etiqueta de PK): usa otro punto de la línea, lejos de las marcas de PK, o apaga las demás capas.");
+                return null;
+            }, 20000, $"el cuadro '{TRamal}' del brazo '{b.Nombre}' (¿hay una línea en {N(b.Punto[0])},{N(b.Punto[1])} y se ve en pantalla?)");
             Uia.Escribir(Uia.Buscar(ramal, RamalNombre), b.Nombre);
             if (b.AnchoEntrada is double ae) Uia.Escribir(Uia.Buscar(ramal, AnchoEntrada), N(ae));
             if (b.AnchoSalida is double asal) Uia.Escribir(Uia.Buscar(ramal, AnchoSalida), N(asal));
@@ -183,13 +202,23 @@ static class Glorieta
             var h = ramal.Current.NativeWindowHandle;
             Uia.Pulsar(Uia.Buscar(ramal, Aceptar));
             Uia.EsperarQue(() => Uia.Dialogos().All(d => d.Current.NativeWindowHandle != h), 10000, $"que se cierre '{TRamal}'");
-            Uia.EsperarQue(() => Uia.LeerLineaComandos().Contains(PideLinea), 30000, "la petición de la línea del brazo siguiente");
         }
 
-        Win32.Teclear("\n");  // Enter vacío: no hay más brazos
+        // El Enter vacío de la cola termina los brazos y el comando
         await EsperarFinComando(plugin, "ROUNDABOUTCREATE", 60000);
+        if (Nuevo(historialAntes).Contains(NoSePuedeUsar))
+            throw new InvalidOperationException($"Civil 3D rechazó la línea de algún brazo («{NoSePuedeUsar}»): los brazos pueden haber quedado cambiados. Quita la glorieta con _.UNDO 1 y revisa los puntos.");
         Paso("ROUNDABOUTCREATE terminado", new { resultado = await Resultado(tarea) });
         return new Creada(double.TryParse(leidos.diametro_inscrito, NumberStyles.Float, Inv, out var d) ? d : p.DiametroInscrito ?? 40, leidos);
+    }
+
+    /// <summary>Lo que el historial de la línea de comandos tiene de más respecto a una lectura anterior.</summary>
+    static string Nuevo(string antes)
+    {
+        var ahora = Uia.LeerHistorial(400);
+        return ahora.Length > antes.Length && ahora.StartsWith(antes[..Math.Min(antes.Length, 200)], StringComparison.Ordinal)
+            ? ahora[antes.Length..]
+            : ahora;  // el historial se recortó: se mira entero (en el peor caso, un aviso de más)
     }
 
     static AutomationElement MensajeNormaPorDefecto() =>
@@ -215,6 +244,10 @@ static class Glorieta
         var r = diametro / 2;
         var px = p.Centro[0] + r * Math.Cos(mejor);
         var py = p.Centro[1] + r * Math.Sin(mejor);
+        // Al terminar ROUNDABOUTCREATE la glorieta nueva queda seleccionada y ROUNDABOUTEDIT la toma sin pedir objeto:
+        // el punto de la cola sobraba y caía en «Comando:», donde el autocompletado lo convirtió en EXPORTTOAUTOCAD2000
+        // (contiene «2000»; 30/11/2026). Se vacía la selección antes, para que el punto se use para elegir.
+        await plugin.Llamar("ejecutar_comando", new { comando = "(progn (sssetfirst nil nil) T)", lisp = true });
         var comando = $"AECCROUNDABOUTEDIT\n{px.ToString("0.###", Inv)},{py.ToString("0.###", Inv)}\n";
         var tarea = plugin.Llamar("ejecutar_comando", new { comando, timeout_s = 300 });
         Paso("ejecutar_comando enviado", new { comando = comando.Replace("\n", "⏎") });
@@ -275,6 +308,12 @@ static class Glorieta
 
         Uia.Pulsar(Uia.Buscar(win, CerrarPropiedades));
         await EsperarFinComando(plugin, "ROUNDABOUTEDIT", 60000);
+        // Nada más debe quedar en marcha: si aparece un comando o un cuadro que no pedimos, se para aquí
+        await Task.Delay(1500);
+        var otro = await plugin.Variable("CMDNAMES");
+        var cuadros = Uia.Dialogos().Select(x => x.Current.Name).ToList();
+        if (otro.Length > 0 || cuadros.Count > 0)
+            throw new InvalidOperationException($"Después de ROUNDABOUTEDIT quedó activo '{otro}' con los cuadros [{string.Join(", ", cuadros)}], que no se pidieron.");
         Paso("ROUNDABOUTEDIT terminado", new { resultado = await Resultado(tarea) });
     }
 

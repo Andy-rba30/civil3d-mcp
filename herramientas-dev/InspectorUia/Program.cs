@@ -52,6 +52,10 @@ try
             Console.WriteLine(Uia.LeerLineaComandos());
             break;
 
+        case "historial":
+            Console.WriteLine(Uia.LeerHistorial(int.Parse(Arg(1, "20"))));
+            break;
+
         case "pulsar":
             {
                 var e = Uia.Buscar(Uia.Ventana(Arg(1)), Arg(2));
@@ -79,8 +83,9 @@ try
         case "escribir":
             {
                 var e = Uia.Buscar(Uia.Ventana(Arg(1)), Arg(2));
-                var queda = Uia.Escribir(e, Arg(3));
-                Console.WriteLine($"escrito: {Uia.Describir(e)}" + (queda != Arg(3) ? $"  (el cuadro dejó '{queda}')" : ""));
+                var valor = Arg(3, "");  // sin valor: vacía el campo (PowerShell no pasa "" a los programas)
+                var queda = Uia.Escribir(e, valor);
+                Console.WriteLine($"escrito: {Uia.Describir(e)}" + (queda != valor ? $"  (el cuadro dejó '{queda}')" : ""));
                 break;
             }
 
@@ -96,6 +101,7 @@ try
             {
                 // \n = Enter, \e = ESC (escritos tal cual en el argumento)
                 var texto = Arg(1).Replace("\\n", "\n").Replace("\\e", "\x1B");
+                Console.WriteLine($"vista: {Win32.VistaActiva()}");
                 Win32.Teclear(texto);
                 Thread.Sleep(500);
                 Console.WriteLine("línea de comandos: " + Uia.LeerLineaComandos());

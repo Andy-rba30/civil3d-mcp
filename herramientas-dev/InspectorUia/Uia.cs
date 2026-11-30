@@ -218,6 +218,40 @@ static class Uia
         return string.Join(" | ", textos);
     }
 
+    /// <summary>
+    /// Vacía el cuadro de texto de la línea de comandos si tiene algo y devuelve lo que tenía. Un texto puesto ahí con
+    /// UI Automation no llega a AutoCAD, pero se queda en el cuadro; en la prueba del 30/11/2026, con
+    /// «ROUNDABOUTADDAPPROACH» olvidado ahí, se lanzó un EXPORTTOAUTOCAD2000 que nadie pidió (causa probable, no probada).
+    /// </summary>
+    public static string VaciarCuadroComandos()
+    {
+        var control = BuscarClase(MarcoPrincipal(), "CommandLineControl", 0);
+        if (control == null) return "";
+        var lista = new List<AutomationElement>();
+        Recoger(control, 0, lista);
+        var cuadro = lista.FirstOrDefault(e => e.Current.ControlType == ControlType.Edit && e.TryGetCurrentPattern(ValuePattern.Pattern, out _));
+        if (cuadro == null) return "";
+        var vp = (ValuePattern)cuadro.GetCurrentPattern(ValuePattern.Pattern);
+        var antes = vp.Current.Value;
+        if (!string.IsNullOrEmpty(antes)) vp.SetValue("");
+        return antes;
+    }
+
+    /// <summary>Últimas líneas del historial de la línea de comandos (TextPattern del visor del historial).</summary>
+    public static string LeerHistorial(int lineas)
+    {
+        var visor = BuscarClase(MarcoPrincipal(), "HistoryViewer", 0);
+        if (visor == null) return "";
+        var lista = new List<AutomationElement>();
+        Recoger(visor, 0, lista);
+        var doc = lista.FirstOrDefault(e => e.TryGetCurrentPattern(TextPattern.Pattern, out _) && e.Current.ClassName == "Document")
+            ?? lista.FirstOrDefault(e => e.TryGetCurrentPattern(TextPattern.Pattern, out _));
+        if (doc == null) return "";
+        var texto = ((TextPattern)doc.GetCurrentPattern(TextPattern.Pattern)).DocumentRange.GetText(-1);
+        var partes = texto.Split('\n').Select(s => s.TrimEnd('\r')).Where(s => s.Length > 0).ToArray();
+        return string.Join("\n", partes.Skip(Math.Max(0, partes.Length - lineas)));
+    }
+
     static AutomationElement BuscarClase(AutomationElement x, string clase, int n)
     {
         if (n > 3) return null;

@@ -6,11 +6,11 @@
   "delantal": 1.5,
   "diametro_inscrito": 40,
   "brazos": [
-    { "nombre": "Oeste", "punto": [1900, 2000], "ancho_carril_entrada": 3.6, "ancho_carril_salida": 3.6,
+    { "nombre": "Oeste", "punto": [1910, 2000], "ancho_carril_entrada": 3.6, "ancho_carril_salida": 3.6,
       "niveles": { "cota": 99.5, "inclinacion_pct": 1.5, "radio_arco": 1220 } },
-    { "nombre": "Este", "punto": [2100, 2000], "ancho_carril_entrada": 3.6, "ancho_carril_salida": 3.6,
+    { "nombre": "Este", "punto": [2090, 2000], "ancho_carril_entrada": 3.6, "ancho_carril_salida": 3.6,
       "niveles": { "cota": 99.8, "inclinacion_pct": -0.5, "radio_arco": 1220 } },
-    { "nombre": "Norte", "punto": [2000, 2100], "ancho_carril_entrada": 3.6, "ancho_carril_salida": 3.6 }
+    { "nombre": "Norte", "punto": [2000, 2090], "ancho_carril_entrada": 3.6, "ancho_carril_salida": 3.6 }
   ],
   "anillo": { "cota_centro": 100.0, "plano_inclinado": true, "peralte_pct": 2.0, "direccion_wcb": 45.0 }
 }

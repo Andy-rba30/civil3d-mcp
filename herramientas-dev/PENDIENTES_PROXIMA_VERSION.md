@@ -256,6 +256,11 @@ Patrón de siempre: `simular`, copia, una entrada de Deshacer, relectura.
 
 Decisión del dueño (30/11/2026): **probar primero UI Automation**; si no funciona bien, pasar a la skill.
 
+**Resultado (30/11/2026): UI Automation funciona** (desde .NET 10; la entrada de la línea de comandos va en la cola de
+`ejecutar_comando`, no con UI Automation). El prototipo `herramientas-dev/InspectorUia` (`glorieta`) hizo una glorieta
+de 3 brazos con niveles desde un JSON en 22,5 s, sin puntero. Informe y esbozo de la herramienta `glorieta` en
+`herramientas-dev/informes/informe_prototipo_uia_glorietas_20261130.md`.
+
 1. **Prototipo de UI Automation** (`System.Windows.Automation`, desde el plugin o el puente):
    - lanzar `ROUNDABOUTCREATE` y dar el centro y los brazos por la línea de comandos (coordenadas, handles);
    - leer el árbol de controles de cada cuadro de Vehicle Tracking (norma, «Niveles e inclinación», añadir y quitar
