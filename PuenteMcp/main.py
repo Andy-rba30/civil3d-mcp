@@ -25,6 +25,7 @@ import norma as norma_vial  # herramienta local del puente (1.18.0): verificar_n
 import norma_alineamiento as norma_eje  # 1.19.0: crear_alineamiento_desde_polilinea con velocidad_diseno (DG-2018)
 import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
+import norma_interseccion  # 1.27.0: interseccion con vehiculo_diseno (radios de las Tablas 502.02 y 502.04, DG-2018)
 import ortofoto  # 1.25.0: comparar_con_ortofoto (herramienta local del puente, con Pillow)
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
 import optimizacion_herramienta  # 1.26.0: optimizar_geometria (rasante y planta que mueven menos tierra, con la DG-2018)
@@ -824,6 +825,65 @@ async def _crear_bordes_con_norma(nombre: str, parametros: list, datos: dict) ->
             base.cerrar()
 
 
+async def _interseccion_con_norma(nombre: str, parametros: list, datos: dict) -> dict:
+    """interseccion con vehiculo_diseno (1.27.0): valida los datos del proyecto (sin llamar al plugin si falta alguno),
+    lee la geometría con accion=proponer, elige los radios de cada esquina con las Tablas 502.02 o 502.04 de la DG-2018 y
+    vuelve a llamar al plugin con ellos: proponer (otra lectura) o crear (la única escritura, con sus reglas)."""
+    inicio = time.perf_counter()
+
+    def con_ms(salida: dict) -> dict:
+        salida["ms_puente"] = int((time.perf_counter() - inicio) * 1000)
+        return salida
+
+    args, proyecto = norma_interseccion.separar(datos)
+    if args.get("radio") is not None or args.get("esquinas") is not None:
+        return con_ms({"ok": False, "error": "Con los datos del proyecto el puente elige los radios de la DG-2018: no pases "
+                                             "'radio' ni 'esquinas'. Si el usuario quiere sus propios radios, llama sin los "
+                                             "datos del proyecto. No se llamó a Civil 3D."})
+    accion = norma_vial.normalizar(args.get("accion"))
+    if accion not in ("proponer", "crear"):
+        return con_ms({"ok": False, "error": f"accion '{args.get('accion')}' no existe con la norma: proponer o crear. "
+                                             "No se llamó a Civil 3D."})
+    pedido = args.get("pedido")
+    base = None
+    try:
+        try:
+            base = norma_vial.BaseNorma(norma_vial.localizar_base())
+            norma_interseccion.comprobar_tablas(base)
+            ctx, faltan = norma_interseccion.resolver(base, proyecto)
+        except norma_vial.ErrorNorma as e:
+            return con_ms({"ok": False, "error": str(e)})
+        if faltan:
+            return con_ms(norma_interseccion.respuesta_faltan(faltan))
+        dps, avisos_dp = {}, []
+        for clave, v in (("principal", ctx["velocidad"]), ("secundaria", ctx["velocidad_secundaria"])):
+            valor, aviso = norma_interseccion.dp(base, v)
+            dps[clave] = valor
+            if aviso:
+                avisos_dp.append(aviso)
+        lectura = {k: v for k, v in args.items() if k not in ("simular", "nombre", "estilo")}
+        lectura["accion"] = "proponer"
+        r_geo = await _ejecutar(nombre, _args_lectura(lectura, pedido), TIMEOUT_LECTURA)
+        if "error" in r_geo:
+            return con_tiempos(r_geo, int((time.perf_counter() - inicio) * 1000))
+        lecturas = {"interseccion_proponer": r_geo.get(CLAVE_ID_LOG)}
+        geometria = r_geo["resultado"] if isinstance(r_geo.get("resultado"), dict) else {}
+        propuesta = norma_interseccion.proponer(base, ctx, geometria)
+        propuesta["avisos"][:0] = avisos_dp
+        bloque = norma_interseccion.bloque_propuesta(base, ctx, propuesta, dps, lecturas)
+        if not propuesta["para_plugin"]:
+            return con_ms({"ok": False, "error": "Ninguna esquina tiene radio de la DG-2018 (ver propuesta_norma.avisos). "
+                                                 "No se llamó a crear.", "propuesta_norma": bloque})
+        final = norma_interseccion.argumentos_plugin(args, propuesta, dps, ctx)
+        r_final = await _ejecutar(nombre, final, _timeout_s(nombre, parametros, final))
+        salida = con_tiempos(r_final, int((time.perf_counter() - inicio) * 1000))
+        salida["propuesta_norma"] = bloque
+        return salida
+    finally:
+        if base is not None:
+            base.cerrar()
+
+
 # Herramientas del plugin que el puente amplía con los datos del proyecto de la DG-2018: nombre → (módulo, manejador).
 # Cada módulo publica CAMPOS (los parámetros que añade), PARAMETROS_OPCIONALES (parámetros del plugin que dejan de ser
 # obligatorios, con el texto que se añade a su descripción), PARAMETROS_NECESARIOS, DESCRIPCION, se_puede_ampliar,
@@ -833,6 +893,7 @@ AMPLIACIONES_NORMA = {
     "crear_alineamiento_desde_polilinea": (norma_eje, _crear_eje_con_norma),   # 1.19.0
     "aplicar_peralte": (norma_peralte, _aplicar_peralte_con_norma),             # 1.20.0
     "crear_bordes_calzada": (norma_bordes, _crear_bordes_con_norma),            # 1.21.0
+    "interseccion": (norma_interseccion, _interseccion_con_norma),             # 1.27.0
 }
 
 
