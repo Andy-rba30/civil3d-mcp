@@ -1212,7 +1212,7 @@ Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.m
 | Tipo | Miembro | Versión | Herramienta | Estado |
 |---|---|---|---|---|
 | evento | `Document.LispEnded` y `Document.LispCancelled` (EventHandler) | AutoCAD 2027 | `ejecutar_comando` (lisp) | por verificar |
-| método | `Document.GetLispSymbol(string)` | AutoCAD 2027 | `ejecutar_comando` (lisp) | por verificar; si falla, se lee `USERS5` |
+| método | `Document.GetLispSymbol(string)` y `Document.SetLispSymbol(string, object)` (para vaciar MCP:TXT antes) | AutoCAD 2027 | `ejecutar_comando` (lisp) | por verificar; si falla, se lee `USERS5` |
 | método | `Alignment.Create(CivilDocument, string, ObjectId sitio, ObjectId capa, ObjectId estilo, ObjectId etiquetas)` y, por reflexión, la sobrecarga con `AlignmentType` | 2027 | `landxml` (importar) | por verificar |
 | método | `AlignmentEntityCollection.AddFixedLine(Point3d, Point3d)` y `AddFixedCurve(Point3d inicio, Point3d medio, Point3d fin)` | 2027 | `landxml` (importar) | por verificar |
 | propiedad | `Alignment.ReferencePointStation` (escritura, por reflexión) | 2027 | `landxml` (importar) | por verificar; si falla, el eje empieza en 0 con aviso |
