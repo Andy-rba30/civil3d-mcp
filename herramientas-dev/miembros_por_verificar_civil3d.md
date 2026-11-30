@@ -1235,3 +1235,19 @@ Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.m
 | propiedad | `Civil.Entity.Description` (escritura) en un alineamiento | 2027 | `landxml` (importar) | por verificar |
 | propiedad | `ProfileView.Name` y `Entity.GeometricExtents` de cada vista de perfil del dibujo | 2027 | `listar_alineamientos` (vistas_perfil), `crear_perfil_terreno_y_vista` (ubicacion) | `GeometricExtents` ya usado desde 1.14.1 en las vistas de un eje |
 | método | `Profile.ElevationAt` en otro perfil tras `StationOffset` de otro eje | 2027 | `listar_pvis` (comparar_con) | ya usados por separado |
+
+## 1.25.0, correcciones de la validación (30/11/2026, compilado contra las DLL reales)
+
+Correcciones de `informes/informe_validacion_125_20261130.md` (F1 a F14). Los valores de los enumerados se leyeron en
+`AeccDbMgd.dll` de Civil 3D 2027 con `InspectC3D` (metadatos, sin ejecutar Civil 3D). Ningún miembro nuevo de la API:
+los sustitutos de `CompilarSinCivil` no cambian.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| enumerado | `AlignmentType`: `Centerline` = 1, `Offset` = 2, `CurbReturn` = 3, `Utility` = 4, `Rail` = 5 (**no hay `Miscellaneous`**) | 2027 | `landxml` (importar, `tipo_alineamiento`) | valores leídos en la DLL (InspectC3D, 30/11/2026). `Enum.Parse("Miscellaneous")` falló en Civil 3D («Requested value 'Miscellaneous' was not found», validación 1.25.0, paso 9); «miscelaneo» pasa a `Utility`. **Por verificar** que `Utility` es el «Misceláneo» de la interfaz (Propiedades de alineación) |
+| enumerado | `SuperelevationTransitionRegionType`: `In` = 0, `Out` = 1 (lo que lee `SuperelevationCriticalStation.TransitionRegionType`) y `SuperelevationAttainmentRegionType`: `AutoAttainmentRegionType` = 0, `BeginingAttainmentRegion` = 1, `EndingAttainmentRegion` = 2 (lo que escribe `CriticalStations.Add`) | 2027 | `aplicar_peralte` (`region`) | valores leídos en la DLL; son enumerados distintos. **Por verificar** que `In` corresponde a `BeginingAttainmentRegion` y `Out` a `EndingAttainmentRegion` (repetir `listar_peralte` tras escribir con `In`/`Out`) |
+| enumerado | `ProfileEntityType`: `Tangent` = 257, `Circular` = 258, `ParabolaSymmetric` = 259, `ParabolaAsymmetric` = 260, `None` = 262 | 2027 | `editar_rasante` (aviso de curvas que se rehacen) | valores leídos en la DLL; se compara el nombre exacto (`ParabolaSymmetric` contiene «aSymmetric») |
+| propiedad | `AssemblyGroup.Name` (lectura) del ensamblaje de origen | 2027 | `crear_ensamblaje` (`copiar_de` con `grupo`) | ya se escribía desde 1.23.0; la lectura, por verificar |
+| comportamiento | Cada recorrido de `Baseline.BaselineRegions` devuelve objetos `BaselineRegion` nuevos (`ReferenceEquals` nunca coincide) | 2027 | `regiones` (renombrar, borrar) | observado en Civil 3D (validación 1.25.0, pasos 4 y preparación): por eso la región se reconoce por nombre y rango. `BaselineRegionCollection.Remove(BaselineRegion)` **existe y funciona** (borrar pasó de 3 a 2 regiones) |
+| comportamiento | Línea de comandos con una expresión LISP larga (`Document.SendStringToExecute`) | AutoCAD 2027 | `ejecutar_comando` (lisp) | 2066 caracteres (unos 2370 envuelta) no terminaron en 60 s; por partes de menos de ~800, bien. El límite de 2048 de `Comando.LimiteLineaLisp` está **por verificar** |
+

@@ -363,3 +363,71 @@ La herramienta 'pegar_superficie' se retiró en 1.25.0. Usa en su lugar: superfi
 {"tipo":"llamada","id":"20261130-104848-a7d92e","hora":"2026-11-30 10:48:48","herramienta":"landxml","pedido":null,"args":{"accion":"importar","ruta":"C:/Proyectos/prueba/landxml_3_alineamientos.xml"},"ok":false,"ms":16,"error":"Requested value 'Miscellaneous' was not found.","version":"1.25.0"}
 {"tipo":"llamada","id":"20261130-104111-b53da7","hora":"2026-11-30 10:41:11","herramienta":"superficie","pedido":null,"args":{"accion":"pegar","superficie":"Compuesta","origen":"Terreno"},"ok":true,"ms":24,"error":null,"version":"1.25.0"}
 ```
+
+## Correcciones (validación)
+
+Hechas el 30/11/2026 en la misma rama, **sin Civil 3D**: el plugin compila contra las DLL reales de Civil 3D 2027 sin
+errores nuevos (las 2 advertencias CS0618 ya estaban) y pasan `dotnet test ArbaMcp.Pruebas` (895),
+`CompilarSinCivil`, las pruebas del puente (461) y las del evaluador (21). Nada de esto está probado en Civil 3D. Los
+valores de los enumerados se leyeron en `AeccDbMgd.dll` con `InspectC3D`. Hay un commit por grupo.
+
+| Fallo | Causa | Cambio | Commit |
+|---|---|---|---|
+| F1 | En 2027 `AlignmentType` es `Centerline, Offset, CurbReturn, Utility, Rail`: **no existe `Miscellaneous`**, y `Enum.Parse` fallaba al escribir (la simulación no resolvía el tipo). | `LandXml.TiposAlineamientoPosibles`: «miscelaneo» → `Utility` y, si no, `Miscellaneous`. Se usa el primero que existe en el enumerado real, ya al simular. Si no hay ninguno, error con los valores reales. | 97be070 |
+| F2 | El plugin 1.25 publica `bombeo` (solo_bombeo) y `norma_peralte.CAMPOS` también lo tenía. `campos_que_chocan` no salía vacío, el puente no ampliaba `aplicar_peralte` y pydantic descartaba `velocidad_diseno`. Las pruebas usaban una lista de parámetros vieja. | `bombeo` pasa a ser campo compartido (`CAMPOS_COMPARTIDOS`): no cuenta como choque y, solo, no activa la norma (solo_bombeo va directo al plugin). En el esquema queda el del plugin con el texto de la norma; con la norma se usa su valor absoluto, con aviso. Pruebas nuevas: `tests/parametros_plugin.py` lee del código C# los parámetros que publica el plugin, y `test_parametros_plugin.py` comprueba en `crear_alineamiento_desde_polilinea`, `aplicar_peralte` y `crear_bordes_calzada` que no hay choques y que se amplían. Sin la corrección fallan 4. `crear_alineamiento_desde_polilinea` y `crear_bordes_calzada` no tenían choques. | 506baa1 |
+| F3 | La previsión de `renombrar` y `borrar` buscaba la región con `ReferenceEquals`, pero cada recorrido de `BaselineRegions` da objetos nuevos. | La región se reconoce por nombre y rango (`PlanRegiones.IndiceRegion`), también para el índice de `RemoveAt`. No hay más `ReferenceEquals` en el archivo; `ComprobarSolape` ya comparaba también el nombre. | b23877d |
+| F4 | Al devolver a un solo objetivo, la previsión ponía la opción actual (`mas_cercano`) y Civil 3D la deja en `null`. | Con menos de 2 objetivos la opción no se prevé, como en `asignar_objetivos`. | b23877d |
+| F5 | `radio` era obligatorio siempre. | Solo con algún PI intermedio (`Alineamiento.RadioParaPlan`); con dos vértices se puede omitir y `accion` dice «una recta, sin curvas». | 5b3309e |
+| F6 | La línea de comandos no admite una expresión tan larga y no da error. | Si la expresión envuelta pasa de 2048 caracteres (`Comando.LimiteLineaLisp`, **por verificar**), error antes de enviarla con la longitud que cabe y cómo partirla. | 5b3309e |
+| F7 | La excepción salió fuera de los pasos con nombre (no hay traza que diga dónde: puede ser al abrir la pieza, al leer sus puntos o al releerla en la simulación). | Todo el armado lleva el paso en curso y cualquier excepción sale con él y con la sugerencia de `generar_pkt` (`EnsamblajeCopia.MensajeFalloEnsamblaje`), también la relectura de la simulación. **No arregla LinkVertical**: solo dice dónde falla. | 7cedf8e |
+| F8 | `PiezaOrigen` tomaba la primera pieza con ese nombre y `CopiaDePieza` no leía `grupo`. | `copiar_de` acepta `grupo`. Con dos piezas del mismo nombre y sin grupo, error que lo pide con los grupos. La descripción de `piezas` explica `copiar_de`. | 7cedf8e |
+| F9 | `listar_peralte` da `TransitionRegionType` (`In`, `Out`) y `aplicar_peralte` escribe `SuperelevationAttainmentRegionType` (`BeginingAttainmentRegion`, `EndingAttainmentRegion`): son enumerados distintos. | `Peralte.RegionDeTransicion`: `In` → `BeginingAttainmentRegion`, `Out` → `EndingAttainmentRegion` (equivalencia **por verificar**). | 000e618 |
+| F10 | `antes`/`despues` solo traían las curvas; el bombeo de los extremos estaba en `datos`. | `antes`, la previsión y `despues` traen `bombeo_extremos` («BeginAlignment.LeftOutLaneCrossSlope» → %, claves planas para que se comparen por valor). | 000e618 |
+| F11 | `antes` ponía `existe_*: false` fijo. | Lee si existe cada borde. | 5b3309e |
+| F12 | `"ParabolaSymmetric"` contiene «aSymmetric» y se buscaba «Asymmetric» sin distinguir mayúsculas. | Nombre exacto (`Rasante.CurvaQueSeRehace`: `Circular`, `ParabolaAsymmetric`). | 5b3309e |
+| F13 | El plan renumeraba R01, R02... y `objetivos` contaba solo los del plan. | Un tramo con `region_vieja` y sin `nombre` conserva el de su región vieja (R03 sigue siendo R03). El plan trae `objetivos_copiados`. | b23877d |
+| F14 | El texto de `accion` solo distinguía «a la derecha del eje» o «en el punto pedido». | `PerfilVista.TextoUbicacion`: «junto a las vistas de perfil del dibujo» o «a la derecha de la vista 'X'». | 5b3309e |
+
+Documentación: filas de `CONTRATO.md` y sección «1.25.0, correcciones de la validación» en
+`miembros_por_verificar_civil3d.md`. Versión sin cambio (1.25.0, sin merge).
+
+### Pasos de `VALIDACION_125.md` que hay que repetir en Civil 3D
+
+Con la rama reinstalada (`ArbaMcp\instalar.ps1` con Civil 3D cerrado), el **puente reiniciado** (F2 es del puente) y
+una **copia del dibujo de prueba genérico** (`PRUEBA_125.dwg` o una copia nueva de `PRUEBA_1221.dwg`), nunca uno de
+obra. `ping`: `"version": "1.25.0"`.
+
+1. **Paso 2** (F4): asignar dos objetivos con `mas_cercano` y `deshacer_objetivos`. Debe dar `ok: true` (sin «se pidió
+   'mas_cercano'») y `listar_objetivos`, un solo objetivo.
+2. **Preparación y paso 4** (F3, F13):
+   - `regiones renombrar` (`"region": "0"`, `"nombre": "R01"`) y `regiones borrar` R02 con `confirmar`: las dos con
+     `ok: true` y `despues.regiones` sin R02.
+   - `_.UNDO 1`: vuelven las tres regiones.
+   - `rehacer` sin R02: `despues.nombres` = `["R01", "R03"]` y `datos.plan[].objetivos_copiados` mayor que 0.
+3. **Paso 6** (F11): `crear_bordes_calzada` con `reemplazar: true`: `antes.existe_izquierdo` y `existe_derecho` en `true`.
+4. **Paso 7** (F2, F9, F10), lo decisivo:
+   - `aplicar_peralte` con `velocidad_diseno` y los datos del proyecto, `reemplazar: true` y `confirmar_reemplazo`
+     (simular). Debe traer `propuesta_norma`, no «Falta el parámetro obligatorio 'curvas'».
+   - Lo mismo con `"pis": [2]` (simular y real).
+   - `curvas` a mano con `"region": "In"` y `"Out"` (copiadas de `listar_peralte`): se aceptan, y `listar_peralte`
+     las devuelve con la misma región (si sale al revés, la equivalencia In/Out es la contraria: anotarlo).
+   - `solo_bombeo` −2 en `Eje 2`: `cambios` incluye `bombeo_extremos`.
+5. **Paso 8** (F5, F12):
+   - `crear_alineamiento_desde_polilinea` con `"vertices": [[1000,1950],[1400,1950]]` **sin `radio`**: crea el eje.
+   - `editar_rasante anadir_pvi` en una rasante de parábolas simétricas: sin el aviso «curvas circulares o asimétricas».
+6. **Paso 9** (F1): `landxml importar` **sin `tipo_alineamiento`** (simular y real): `ok: true` y la previsión con
+   `"tipo_alineamiento": "Utility"`. En Propiedades de alineación de `LX Borde 1`, el tipo: debe ser «Misceláneo»
+   (anotar el texto literal).
+7. **Paso 10** (F6):
+   - Una expresión LISP de unos 1700 caracteres (por ejemplo `(list 1.2345 ...)`): debe terminar con su `valor`.
+   - Una de unos 2100: error «demasiado larga» al momento, sin esperar 60 s.
+   - Si la de 1700 se queda sin respuesta, el límite real es menor: anotarlo.
+8. **Paso 11** (F7, F8):
+   - `crear_ensamblaje` con `Subassembly.LinkVertical` (simular): el error dice el paso («falló al ...») y propone
+     `generar_pkt` (copiar el mensaje literal).
+   - `copiar_de` con el nombre repetido `LaneSuperelevationAOR` sin `grupo`: error que pide el grupo. Con
+     `"grupo": "<el grupo izquierdo>"`: `copiado_de` es la pieza izquierda.
+9. **Paso 12** (F14): `crear_perfil_terreno_y_vista` con `ubicacion: "vistas"` (simular): `accion` dice «junto a las
+   vistas de perfil del dibujo».
+10. **Paso 14**: tras `borrar` y `rehacer`, sin zoom, una sola entrada «Grupo de comandos» en el menú Deshacer, y
+    `_.UNDO 1` los deshace enteros.
