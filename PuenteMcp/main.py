@@ -818,6 +818,13 @@ def _crear_handler(nombre: str, parametros: list, descripcion: str):
             fields[p["name"]] = (typing.Optional[ptype], Field(None, description=desc))
     if ampliada:
         for campo, (ptype, desc) in modulo.CAMPOS.items():
+            if campo in fields:
+                # 1.25.0 (validación): un campo compartido (CAMPOS_COMPARTIDOS, p. ej. 'bombeo' de aplicar_peralte) ya lo
+                # publica el plugin: se conserva el suyo y se añade lo que significa con la norma
+                tipo_plugin, campo_plugin = fields[campo]
+                fields[campo] = (tipo_plugin, Field(campo_plugin.default, description=(campo_plugin.description or "")
+                                                    + " | Con la norma DG-2018 (velocidad_diseno): " + desc))
+                continue
             fields[campo] = (typing.Optional[ptype], Field(None, description=desc))
     SchemaModel = create_model(f"{nombre}_Model", **fields)
 
