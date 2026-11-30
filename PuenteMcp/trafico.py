@@ -44,6 +44,9 @@ VEHICULOS_GREEN_BOOK = [
 AVISO_SEMIRREMOLQUE = ("El {} no está en la T202.01: se toma el semirremolque más exigente de la tabla, el T2S1 "
                        "(L 13,87 m). El RNV (Anexo IV) solo da su longitud máxima, {} m, no sus ejes: con sus "
                        "separaciones reales, pásalas en 'separaciones_por_tipo'.")
+# el 3S3 del conteo SÍ está en la T202.01 (el T3S3, L 13,07 m): se toma el T2S1 por decisión del dueño (auditoría 3, I1)
+AVISO_3S3 = ("El {} del conteo es el T3S3 de la T202.01 (L 13,07 m); por decisión del dueño (30/11/2026) todo semirremolque "
+             "del conteo se toma como el más exigente de la tabla, el T2S1 (L 13,87 m). El RNV admite el T3S3 hasta 22,00 m.")
 AVISO_REMOLQUE = ("El {} no está en la T202.01: se toma el camión con remolque de la tabla, el C2R1 (L 13,09 m). El RNV "
                   "(Anexo IV) solo da su longitud máxima, 23,00 m, no sus ejes: con sus separaciones reales, pásalas en "
                   "'separaciones_por_tipo'.")
@@ -57,7 +60,8 @@ def grupo_rnv(clave_eq: str) -> dict | None:
              "C3": ("Camión rígido C3", "13.20"), "C4": ("Camión rígido C4", "13.20"),
              "T3S2S2": ("Combinación T3S2S2", "23.00"), "T3S2S1S2": ("Combinación T3S2S1S2", "23.00")}
     k = {"B2E": "B2", "BUS2E": "B2", "B3E": "B3", "B31": "B3", "BUS3E": "B3", "B4E": "B4", "B41": "B4", "BUS4E": "B4",
-         "BA1": "BA", "C2E": "C2", "SU9": "C2", "C3E": "C3", "SU12": "C3", "C4E": "C4", "BUS3OMAS": "B4"}.get(clave_eq, clave_eq)
+         "BA1": "BA", "C2E": "C2", "SU9": "C2", "C3E": "C3", "SU12": "C3", "C4E": "C4", "BUS3OMAS": "B4",
+         "CAMION3OMAS": "C4"}.get(clave_eq, clave_eq)
     if k in fijos:
         g, largo = fijos[k]
         return {"grupo": g, "longitud_max_m": largo, "referencia": REF_RNV}
@@ -84,12 +88,18 @@ AVISO_C2 = (f"El SU-9 del Green Book (L 7,32 m) es más corto que un C2 del RNV 
 # Los camiones rígidos del conteo con la envolvente del RNV: L = longitud máxima − voladizo trasero máximo (3,50 m)
 REF_RNV_RIGIDOS = ("RNV (D.S. 058-2003-MTC), Anexo IV: longitud máxima (numeral 1, modificado por el D.S. 019-2018-MTC) y "
                    "voladizo trasero de la categoría N ≤ 60 % de la distancia entre ejes y ≤ 3,50 m (numeral 6.4); L = "
-                   "longitud − 3,50 m (DG-2018, 202.03: las dimensiones máximas del RNV)")
+                   "longitud − 3,50 m: la L MÍNIMA de un camión de longitud máxima, con el voladizo máximo (DG-2018, "
+                   "202.03: las dimensiones máximas del RNV)")
+AVISO_RIGIDO_RNV = ("La L del {} ({} m) es la mínima de un camión de la longitud máxima del RNV, con el voladizo trasero "
+                    "máximo (3,50 m): un {} igual de largo con menos voladizo tiene más L y pide más sobreancho. Si los hay "
+                    "en la vía, da su L en 'separaciones_por_tipo'.")
 VEHICULOS_RNV = [
-    {"codigo": "C2", "tipo_vehiculo": "Camión rígido de dos ejes (C2, envolvente del RNV)", "largo_total_m": 12.30,
+    {"codigo": "C2", "tipo_vehiculo": "Camión rígido de dos ejes (C2): L mínima de un C2 de longitud máxima del RNV",
+     "largo_total_m": 12.30,
      "vuelo_trasero_m": VOLADIZO_MAX_N_M, "separacion_ejes_json": None, "n_separaciones": 1,
      "l_m": round(12.30 - VOLADIZO_MAX_N_M, 2), "ref": REF_RNV_RIGIDOS, "fuera_de_la_dg": True},
-    {"codigo": "C3", "tipo_vehiculo": "Camión rígido de tres ejes (C3, envolvente del RNV)", "largo_total_m": 13.20,
+    {"codigo": "C3", "tipo_vehiculo": "Camión rígido de tres ejes (C3): L mínima de un C3 de longitud máxima del RNV",
+     "largo_total_m": 13.20,
      "vuelo_trasero_m": VOLADIZO_MAX_N_M, "separacion_ejes_json": None, "n_separaciones": 1,
      "l_m": round(13.20 - VOLADIZO_MAX_N_M, 2), "ref": REF_RNV_RIGIDOS, "fuera_de_la_dg": True},
 ]
@@ -111,6 +121,8 @@ AVISO_BUS_3_O_MAS = ("La columna «Bus ≥3E» junta buses de 3 y 4 ejes: se tom
 EQUIVALENCIAS = {**{k: ("VL", None) for k in _LIGEROS},
                  "RURALCOMBI": ("VL", AVISO_COMBI), "COMBI": ("VL", AVISO_COMBI),
                  "BUS3OMAS": ("B4-1", AVISO_BUS_3_O_MAS),
+                 "CAMION3OMAS": ("B4-1", "La columna «Camión ≥3E» junta camiones de 3 y 4 ejes: se toma el más exigente, "
+                                         "el del C4 (B4-1 de la T202.01, L 10,95 m)."),
                  "MICRO": ("B2", "El micro no está en la T202.01: se toma el ómnibus más pequeño de la tabla (B2)."),
                  "B2": ("B2", None), "B2E": ("B2", None), "BUS2E": ("B2", None),
                  "B3": ("B3-1", None), "B3E": ("B3-1", None), "B31": ("B3-1", None), "BUS3E": ("B3-1", None),
@@ -125,11 +137,12 @@ EQUIVALENCIAS = {**{k: ("VL", None) for k in _LIGEROS},
                  # 1.26.0 (decisión del dueño, 30/11/2026): un semirremolque del conteo que no está en la T202.01 se
                  # toma como el semirremolque MÁS EXIGENTE de la tabla, el T2S1 (L 13,87 m), porque el RNV (Anexo IV)
                  # solo da la envolvente del grupo (20,50 m; el T3S3, 22,00 m desde el D.S. 019-2018-MTC) y no sus ejes
-                 **{k: ("T2S1", AVISO_SEMIRREMOLQUE.format(k, "22,00" if k == "3S3" else "20,50")) for k in ("2S2", "T2S2", "2S3", "T2S3", "3S1", "T3S1", "3S2",
-                                                                         "T3S2", "3S3")},
+                 **{k: ("T2S1", AVISO_SEMIRREMOLQUE.format(k, "20,50")) for k in ("2S2", "T2S2", "2S3", "T2S3", "3S1", "T3S1",
+                                                                                   "3S2", "T3S2")},
+                 "3S3": ("T2S1", AVISO_3S3.format("3S3")),
                  # en un CONTEO el T3S3 es un semirremolque más (decisión del dueño, 30/11/2026): T2S1 y se suma con
                  # el 3S3; elegido a propósito como 'vehiculo_diseno', se respeta el T3S3 de la tabla
-                 "T3S3": ("T2S1", AVISO_SEMIRREMOLQUE.format("T3S3", "22,00")),
+                 "T3S3": ("T2S1", AVISO_3S3.format("T3S3")),
                  "2T2": ("C2R1", None), "C2R1": ("C2R1", None),
                  "2T3": ("C2R1", AVISO_REMOLQUE.format("2T3")),
                  "3T2": ("C2R1", AVISO_REMOLQUE.format("3T2")),
@@ -216,10 +229,17 @@ def equivalencia(nombre: str, por_codigo: dict, l_de=None) -> tuple[str | None, 
 def clave_equivalencia(nombre: str, por_codigo: dict) -> str | None:
     """La clave de EQUIVALENCIAS (o el código de la tabla) de un nombre simple del conteo, o None."""
     import re
-    # «Bus ≥3E», «Bus >= 3E», «Bus 3E o más»: clave() quita el «≥» y se leía como «Bus 3E» (auditoría 2, N9)
-    if re.search(r"(BUS|OMNIBUS|B)\s*(≥|>=|>|MAS\s*DE|MAYOR\s*A?)\s*3\s*E|(BUS|OMNIBUS|B)\s*3\s*E\s*(O\s*MAS|\+)",
-                 n.normalizar(nombre).upper().replace("Á", "A")):
+    # «Bus ≥3E», «Bus >= 3E», «Bus 3E o más»: clave() quita el «≥» y se leía como «Bus 3E» (auditoría 2, N9); y las
+    # demás formas de escribir «≥» (=>, ≧, ⩾) y los camiones «Camión ≥3E» (auditoría 3, M1)
+    texto = str(nombre).upper()
+    for otra in ("=>", ">=", "≧", "⩾", "≥ "):
+        texto = texto.replace(otra, "≥")
+    texto = n.normalizar(texto).upper()
+    mas = r"(≥|>|MAS\s*DE|MAYOR\s*A?)\s*3\s*E|3\s*E\s*(O\s*MAS|\+|A\s*MAS)"
+    if re.search(r"(BUS|OMNIBUS|\bB)\s*(" + mas + ")", texto):
         return "BUS3OMAS"
+    if re.search(r"(CAMION|\bC)\s*(" + mas + ")", texto):
+        return "CAMION3OMAS"
     k = clave(nombre)
     if k in EQUIVALENCIAS:
         return k
@@ -273,7 +293,14 @@ def _separaciones_del_tipo(separaciones: dict | None, tipo: str, por_codigo: dic
         return separaciones[clave(tipo)]
     partes = [x for x in str(tipo).split("/") if x.strip()]
     k = clave_equivalencia(partes[-1], por_codigo) if partes else None
-    return separaciones.get(k) if k else None
+    if k and k in separaciones:
+        return separaciones[k]
+    # también por el código del vehículo al que equivale («B4-1» o «B4» para «Bus ≥3E»; auditoría 3, M9)
+    destino = EQUIVALENCIAS.get(k, (k, None))[0] if k else None
+    for clave_s in (clave(destino or ""), {"B41": "B4", "B31": "B3", "BA1": "BA"}.get(clave(destino or ""), "")):
+        if clave_s and clave_s in separaciones:
+            return separaciones[clave_s]
+    return None
 
 
 def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separaciones: dict | None = None
@@ -295,6 +322,8 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separacione
         k = clave_equivalencia(partes[-1], por_codigo) if partes else None
         if k:
             usadas.add(k)
+            destino = clave(EQUIVALENCIAS.get(k, (k, None))[0] or "")
+            usadas.update({destino, {"B41": "B4", "B31": "B3", "BA1": "BA"}.get(destino, destino)})
     sobran = [v["tipo"] for k, v in (separaciones or {}).items() if k not in usadas]
     for nombre, cantidad in conteo.items():
         codigo, aviso = equivalencia(nombre, por_codigo, l_de)
@@ -351,7 +380,7 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separacione
     pesados = [t for t, c in sin_equivalencia if c >= umbral - 1e-9 and c > 0]
     if pesados:
         explicacion["motivo"] = (f"{', '.join(pesados)} llega(n) al {n._limpio(umbral_pct)} % del IMDA y no tiene(n) "
-                                 "equivalencia en la T202.01 ni en el Green Book: podría ser el vehículo de diseño. Dime a "
+                                 "equivalencia en la T202.01, el RNV ni el Green Book: podría ser el vehículo de diseño. Dime a "
                                  "qué tipo equivale (por ejemplo C3 o 3S3) o da 'vehiculo_diseno'.")
         return None, explicacion
     if sin_equivalencia:
@@ -370,6 +399,9 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separacione
         explicacion["l_usuario_origen"] = mejor["fuente"]
     if any(f["equivale_a"] == "SU-9" and f["llega_al_umbral"] and not f.get("l_usuario") for f in filas):
         explicacion["avisos"].append(AVISO_C2)
+    for codigo in ("C2", "C3"):
+        if any(f["equivale_a"] == codigo and f["llega_al_umbral"] and not f.get("l_usuario") for f in filas):
+            explicacion["avisos"].append(AVISO_RIGIDO_RNV.format(codigo, n._limpio(por_codigo[codigo]["l_m"]), codigo))
     explicacion["motivo"] = (f"De los tipos que llegan al {n._limpio(umbral_pct)} % del IMDA ({round(umbral, 2)} veh/día de "
                              f"{n._limpio(imda)}), el de mayor L es {mejor['tipo']} → {mejor['equivale_a']} "
                              f"(L = {mejor['l_m']} m, {mejor['fuente']}).")

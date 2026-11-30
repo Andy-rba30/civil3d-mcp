@@ -444,8 +444,15 @@ def test_n3_con_poco_tiempo_no_da_error_antes_de_tiempo(base):
     lim = o.limites(base, ctx)
     ctr = ora.leer_controles(None, s[0], s[-1], zt[0], zt[-1])
     op, _ = o.opciones({"esfuerzo": "normal"})
-    r = ora.optimizar(base, ctx, s, zt, lim, op, ctr, 5)
-    assert r["dura"] is not None
+    # lo que importa (auditoría 2, N3): no rendirse antes de agotar el tiempo. Con 5 s puede no dar tiempo en una máquina
+    # lenta (auditoría 3, M10): entonces el error solo vale si llega después de usar casi todo el tiempo
+    import time as _t
+    t0 = _t.perf_counter()
+    try:
+        r = ora.optimizar(base, ctx, s, zt, lim, op, ctr, 5)
+        assert r["dura"] is not None
+    except o.ErrorOptimizacion as e:
+        assert "no dio tiempo" in str(e) and _t.perf_counter() - t0 >= 4.5
 
 
 # Calidad (auditoría 2, N5): una batería fija de terrenos con esfuerzo «rapido». Valores de referencia del 30/11/2026
@@ -673,3 +680,36 @@ def test_la_t205_04_longitud_maxima_sin_visibilidad(base):
     f2 = next(x for x in o.filas_adelantamiento(llano, info, False)
               if x["comprobacion"] == "Longitud máxima sin visibilidad de adelantar")
     assert f2["resultado"] == n.CUMPLE
+
+
+
+# ---------------------------------------------------------------------------------------------- auditoría 3
+def test_i2_tercera_clase_pavimentada_tiene_la_t205_04(base):
+    datos = {"velocidad_diseno": 60, "clasificacion": "Carretera de tercera clase", "orografia": "Ondulado",
+             "ubicacion": "rural"}
+    ctx_sin, _ = n.resolver_proyecto(base, "rasante", {**datos, "pavimentada": False})
+    ctx_pav, _ = n.resolver_proyecto(base, "rasante", {**datos, "pavimentada": True})
+    assert o.adelantamiento(base, ctx_sin)["longitud_max_sin"] is None          # Tercera Clase: la T205.04 no la trae
+    assert o.adelantamiento(base, ctx_pav)["longitud_max_sin"]["longitud_m"] == 2500   # 101.05: reglas de Segunda
+
+
+def test_m2_un_hueco_visible_corto_no_corta_la_t205_04():
+    info = {"da_m": 400.0, "pct_minimo": 33.0, "altura_ojo_m": 1.07, "altura_objeto_m": 1.30,
+            "longitud_max_sin": {"longitud_m": 2500.0}}
+    s = [i * 20.0 for i in range(301)]
+    # 6 km de lomos cada 200 m (nada visible) salvo una meseta de 60 m en medio
+    z = [100 + (0.0 if 2980 <= x <= 3040 else 8 * math.sin(2 * math.pi * x / 200)) for x in s]
+    r = o.porcentaje_adelantamiento(s, z, info)
+    assert r["tramo_mas_largo_sin_m"] > 2500 and not r["cumple_longitud_sin"]
+
+
+def test_la_t205_04_pesa_en_la_busqueda(base):
+    lim = o.limites(base, contexto(base))
+    s, zt = estaciones(llano, 6000)
+    pv = [{"pk": 0, "cota": 100}, {"pk": 6000, "cota": 100}]
+    ctr = ora.leer_controles(None, 0, 6000, 100, 100)
+    lomos = [{"pk": x, "cota": 100 + (8 if k % 2 else 0)} for k, x in enumerate(range(0, 6001, 150))]
+    lomos[-1]["cota"] = 100
+    sin = ora.evaluar(lomos, s, zt, {**lim, "_unidad_adelantamiento": 0.0}, opciones(), ctr, "dura", 0)
+    con = ora.evaluar(lomos, s, zt, {**lim, "_unidad_adelantamiento": 1000.0}, opciones(), ctr, "dura", 0)
+    assert not con["adelantamiento"]["cumple_longitud_sin"] and con["costo"] > sin["costo"]

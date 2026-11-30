@@ -150,7 +150,8 @@ def adelantamiento(base: n.BaseNorma, ctx: dict) -> dict | None:
         return None
     maxima = None
     if _tabla(base, "longitud_max_sin_adelantamiento"):
-        clas = n.normalizar(ctx.get("clasificacion") or "")
+        # la clase EFECTIVA: en Tercera Clase pavimentada, las reglas de Segunda (101.05; auditoría 3, I2)
+        clas = n.normalizar(f"{ctx.get('tipo_via') or ''} {ctx.get('clase') or ctx.get('clasificacion') or ''}")
         for f in base.filas("SELECT categoria, longitud_m, ref FROM longitud_max_sin_adelantamiento"):
             cat = n.normalizar(f["categoria"])
             if ("autopista" in clas and "autopista" in cat) or ("primera" in clas and "primera" in cat and "autopista" not in cat
@@ -165,7 +166,8 @@ def adelantamiento(base: n.BaseNorma, ctx: dict) -> dict | None:
             "pct_minimo": float(pct["pct_minimo"]), "pct_ref": base.referencia(pct["ref"] or "T205.05"),
             "condicion": pct["condicion"], "altura_ojo_m": ALTURA_OJO_ADELANTAMIENTO_M,
             "altura_objeto_m": ALTURA_OBJETO_ADELANTAMIENTO_M,
-            "altura_origen": "ojo 1,07 m y vehículo contrario 1,30 m (205.03)", "longitud_max_sin": maxima}
+            "altura_origen": "ojo 1,07 m y vehículo contrario 1,30 m (205.03)", "longitud_max_sin": maxima,
+            "velocidad": v}
 
 
 # ---------------------------------------------------------------------------------------------- movimiento de tierras
@@ -265,8 +267,13 @@ def porcentaje_adelantamiento(s: list, z: list, info: dict, sin_vision_planta: l
         ida = [None if a is None else (a and not b) for a, b in zip(ida, sin_vision_planta)]
         vuelta = [None if a is None else (a and not b) for a, b in zip(vuelta, sin_vision_planta)]
 
+    da_min = info["da_m"]
+
     def sentido(vis):
-        con = total = tramo = maximo = 0.0
+        """(%, longitud medida, tramo más largo sin visibilidad). Un tramo con visibilidad solo corta la cuenta de la
+        T205.04 si mide al menos Da: un hueco visible de 20 m no es una oportunidad de adelantar (auditoría 3, M2;
+        205.03: «varios subtramos de distancia mayor a la mínima»)."""
+        con = total = tramo = maximo = visible = pendiente = 0.0
         for i in range(1, len(s)):
             a, b = vis[i - 1], vis[i]
             if a is None or b is None:
@@ -275,9 +282,13 @@ def porcentaje_adelantamiento(s: list, z: list, info: dict, sin_vision_planta: l
             total += d
             if a and b:
                 con += d
-                tramo = 0.0
+                visible += d
+                pendiente += d
+                if visible >= da_min - 1e-9:
+                    tramo = pendiente = 0.0
             else:
-                tramo += d
+                tramo += pendiente + d
+                pendiente = visible = 0.0
                 maximo = max(maximo, tramo)
         return (100.0 * con / total if total > 0 else None), total, maximo
 
@@ -305,7 +316,11 @@ def fila_adelantamiento(r: dict, info: dict, planta: bool) -> dict:
             + ("Visibilidad en alzado y en planta (despeje_lateral_m)." if planta else
                "Solo en alzado: la planta no se comprueba sin 'despeje_lateral_m'.")
             + " Media de los dos sentidos, sobre las estaciones con Da por delante"
-            + f" ({round(r['evaluable_m'], 1)} m). La norma dice «se procurará»: en la búsqueda pesa como castigo blando.")
+            + f" ({round(r['evaluable_m'], 1)} m). Tramo más largo sin visibilidad: {round(r['tramo_mas_largo_sin_m'], 1)} m."
+            + (" Sin fila de V + 10 km/h en la T205.03: en pendientes de más del 6 % se usa la Da de V." if not da10 else "")
+            + (" A 100 km/h la norma dice «≥ 650 m»; se usa la T205.03 de 110 km/h, más exigente." if da10 and
+               info.get("velocidad") == 100 else "")
+            + " La norma dice «se procurará»: en la búsqueda pesa como castigo blando.")
     if r["pct"] is None:
         return n.fila("Tramo", "Longitud con visibilidad de adelantar (%)", None, info["pct_minimo"], "%", n.MINIMO,
                       n.AVISO, info["pct_ref"], nota="El tramo es más corto que Da: no se puede medir. " + nota)
@@ -327,7 +342,10 @@ def filas_adelantamiento(r: dict, info: dict, planta: bool) -> list:
         filas.append(n.fila("Tramo", "Longitud máxima sin visibilidad de adelantar", round(r["tramo_mas_largo_sin_m"], 1),
                             maxima["longitud_m"], "m", n.MAXIMO, n.CUMPLE if r["cumple_longitud_sin"] else n.NO_CUMPLE,
                             maxima["ref"], nota=f"{maxima['categoria']}. El tramo más largo sin visibilidad para adelantar, "
-                                                "en alzado, en cualquiera de los dos sentidos."))
+                                                + ("en alzado y en planta" if planta else "en alzado")
+                                                + ", en cualquiera de los dos sentidos; solo lo corta un tramo visible de "
+                                                  "al menos Da. La norma dice «se debe tratar»: en la búsqueda pesa como "
+                                                  "castigo blando."))
     return filas
 
 

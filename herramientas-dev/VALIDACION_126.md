@@ -70,7 +70,8 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
    `alternativas.cumple.crear_rasante` y `"nombre": "Rasante optimizada"` (primero `simular: true`); después
    `verificar_norma` `{"tipo_elemento": "rasante", "nombre": "Rasante optimizada", "alineamiento": "Eje 1", ...}`.
    Esperado: el `resumen` de `verificar_norma` coincide con `resumen_norma` de la propuesta (los mismos «No cumple»,
-   normalmente solo el de adelantamiento si el tramo es corto, que `verificar_norma` no comprueba: anótalo). En la vista
+   salvo las filas de adelantamiento, que `verificar_norma` no comprueba: en un tramo de 5 km o menos la de la T205.05 es
+   «Aviso» y la de la T205.04 puede salir «No cumple»; anótalo). En la vista
    de perfil, la rasante va cerca del terreno, sin tramos de más de la pendiente máxima. Un `_.UNDO 1` la quita.
 
 6. **Controles y alternativa con incumplimientos.** Repite el paso 4 con `"controles": [{"pk": <pk de la vaguada>,
@@ -128,7 +129,7 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
     e. Dos controles que obligan a una pendiente mayor que la máxima: `ok: true`, `inevitables: true` y el aviso «la que
        MENOS incumple» (no un error).
     f. `crear_rasante` con las `pvis` propuestas: ningún aviso «queda como quiebre»; el `resumen` de `verificar_norma`
-       es igual que `resumen_norma` salvo la fila de adelantamiento (que `verificar_norma` no tiene).
+       es igual que `resumen_norma` salvo las dos filas de adelantamiento, T205.05 y T205.04 (que `verificar_norma` no tiene).
     g. Una malla con huecos (superficie con contorno): `fuera` cuenta los huecos y, si `primer_error_fuera` trae un
        texto distinto de «fuera de la superficie», cópialo.
     h. `crear_bordes_calzada` con un conteo con los encabezados reales de una hoja del MTC («Camión 2E», «Camión 3E»,
@@ -145,10 +146,22 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
        perfil creado en cada pk a ±5 mm, o la fila «Cota pedida por el usuario» y un aviso.
     m. Rasante en un eje de 5 km o más con `tiempo_max_s` 5 y 15 (esfuerzo normal): no responde «no dio tiempo» antes
        de agotar el tiempo; si `cumple` trae incumplimientos, hay un aviso que lo dice.
-    n. Tráfico: la cabecera «Bus ≥3E» sola (hoy B3-1), «Semi Trayler 3S2» con `separaciones_por_tipo` dadas por el
+    n. Tráfico: la cabecera «Bus ≥3E» sola (B4-1), «Camión ≥3E» (B4-1), «Semi Trayler 3S2» con `separaciones_por_tipo` dadas por el
        código `3S2`, «Camioneta Rural» (VL) y un C3 con `separaciones_por_tipo` en lista (debe pedir su L).
     o. Una superficie con un hueco en modo planta: si un candidato se descarta, el aviso trae el primer error de
        Civil 3D.
+
+    p. (Tercera auditoría.) Rasante en un eje de **más de 5 km** de Segunda o Primera Clase: sale la fila «Longitud máxima
+       sin visibilidad de adelantar» (2500 o 2000 m) y la de la T205.05 es «Cumple» o «No cumple», no «Aviso»; la misma
+       con `desde`/`hasta` de 4 km da «Aviso».
+    q. Tercera Clase con `pavimentada: true`: sale la fila de la T205.04 con 2500 m (reglas de Segunda, 101.05).
+    r. Un tramo de más del 6 % (Tercera Clase o `pendiente_maxima`: 8): la nota de la T205.05 dice «485 m (V + 10 km/h)».
+    s. Si está la herramienta de visibilidad de Civil 3D: ojo a 1,07 m, objeto a 1,30 m y 410 m; compara sus zonas sin
+       visibilidad con el «tramo más largo sin visibilidad» de la respuesta.
+    t. Tráfico: el aviso literal de `{"T3S3": 6, "3S3": 6}` («es el T3S3 de la T202.01»); `vehiculo_diseno: "T3S3"` →
+       aviso de los 22,00 m; `vehiculo_diseno: "C2"` → L 8,8. Escritura real de `crear_bordes_calzada` con un conteo que dé
+       C2: `listar_bordes_calzada` muestra `parametros_norma.vehiculo_diseno: "C2"` y `l_m` 8,8, y `actualizar: true` los
+       conserva; mide en Civil 3D el sobreancho pleno de una curva frente al propuesto.
 
 12. **Deshacer y log.** Tras los pasos 1 a 4, 6, 7 y 9 (solo lecturas), el menú Deshacer no tiene entradas nuevas y
     `backups\` no tiene archivos nuevos; `mcp_log.jsonl` tiene una línea por cada lectura del plugin, con `ok: true`.

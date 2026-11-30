@@ -416,7 +416,7 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         "l_m": float(l_usuario) if l_usuario is not None else (l_tramos if l_tramos is not None else float(elegido["l_m"])),
         "l_origen": origen_usuario if l_usuario is not None else (
             f"√({' + '.join(str(n._limpio(t)) + '²' for t in tramos)}) = {round(l_tramos, 2)} m, {CRITERIO_ARTICULADOS}"
-            if l_tramos is not None else REF_VEHICULOS),
+            if l_tramos is not None else (elegido.get("ref") if elegido.get("fuera_de_la_dg") else REF_VEHICULOS)),
         "sobreancho_maximo": tope,
         "referencia_vehiculo": (elegido.get("ref") if elegido.get("fuera_de_la_dg")
                                 else _cita(base, elegido.get("ref") or REF_VEHICULOS)),

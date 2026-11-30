@@ -1014,3 +1014,48 @@ def test_el_aviso_del_3s3_dice_22_m():
 def test_separaciones_sin_trafico_pregunta(servidor, puente, plugin):
     r = crear(puente, eje="Eje 1", separaciones_por_tipo={"C2": 9.0}, **PROYECTO)
     assert servidor.llamadas == [] and "separaciones_por_tipo" in [f["dato"] for f in r["faltan"]]
+
+
+
+# ---------------------------------------------------------------------------------------------- auditoría 3
+def test_i1_el_aviso_del_3s3_no_dice_que_no_esta_en_la_tabla(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 900, "T3S3": 6, "3S3": 6}, **p)
+    avisos = r["propuesta_norma"]["avisos"]
+    assert any("es el T3S3 de la T202.01" in a and "22,00 m" in a for a in avisos)
+    assert not any("T3S3 no está en la T202.01" in a or "3S3 no está en la T202.01" in a for a in avisos)
+
+
+def test_i3_el_c2_del_conteo_avisa_de_que_su_l_es_la_minima(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 800, "C2": 100}, **p)
+    assert any("es la mínima de un camión" in a and "C2" in a for a in r["propuesta_norma"]["avisos"])
+    assert "RNV" in r["propuesta_norma"]["proyecto"]["l_origen"]          # M8: la fuente de L, no «T202.01»
+    assert r["propuesta_norma"]["curvas"][0].get("nota_l")
+
+
+def test_vehiculo_diseno_c2_explicito(servidor, puente, plugin):
+    r = crear(puente, eje="Eje 1", simular=True, **{**PROYECTO, "vehiculo_diseno": "C2"})
+    assert r["propuesta_norma"]["proyecto"]["l_m"] == 8.8
+
+
+@pytest.mark.parametrize("nombre, codigo", [("Camión ≥3E", "B4-1"), ("Camión >= 3E", "B4-1"), ("Bus =>3E", "B4-1"),
+                                            ("Bus ≧3E", "B4-1"), ("Bus ⩾3E", "B4-1"), ("Bus 3E", "B3-1"), ("B3-1", "B3-1"),
+                                            ("Camión 3E", "C3")])
+def test_m1_variantes_de_mayor_o_igual(nombre, codigo):
+    lista = [{"codigo": c} for c in ("B2", "B3-1", "B4-1", "C2", "C3")]
+    assert trafico.equivalencia(nombre, {v["codigo"]: v for v in lista})[0] == codigo
+
+
+def test_m9_separaciones_por_el_codigo_del_vehiculo(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 800, "Bus ≥3E": 100},
+              separaciones_por_tipo={"B4-1": 11.5}, **p)
+    assert r["propuesta_norma"]["proyecto"]["l_m"] == 11.5
+    assert not any("no están en el conteo" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_el_micro_es_b2(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 800, "Micro": 100}, **p)
+    assert r["propuesta_norma"]["proyecto"]["vehiculo_diseno"] == "B2"
