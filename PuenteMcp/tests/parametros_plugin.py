@@ -14,6 +14,7 @@ CARPETA_PLUGIN = RAIZ / "ArbaMcp"
 
 _CONSTANTE = re.compile(r'const\s+string\s+(\w+)\s*=\s*"([^"]+)"')
 _REGISTRO = re.compile(r'Registrar\(new\s+Herramienta\s*\{\s*Nombre\s*=\s*(\w+|"[^"]+")')
+_LLAMADA_P = re.compile(r'\bP\(\s*"')
 _PARAMETRO = re.compile(r'\bP\(\s*"(\w+)"\s*,\s*"(\w+)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*(,\s*true\s*)?\)')
 
 
@@ -40,6 +41,11 @@ def parametros_publicados(herramienta: str) -> list:
             lista = [{"name": p.group(1), "type": p.group(2), "description": p.group(3).replace('\\"', '"'),
                       "required": bool(p.group(4))} for p in _PARAMETRO.finditer(bloque)]
             assert lista, f"{herramienta} no tiene parámetros en {archivo.name}"
+            # Auditoría de la 1.25.0 (H7): un P("...") con la descripción armada con '+' no lo lee _PARAMETRO; sin esta
+            # comprobación ese parámetro faltaría en silencio (y un choque con un campo de la norma no se vería)
+            total = len(_LLAMADA_P.findall(bloque))
+            assert total == len(lista), (f"{herramienta}: hay {total} P(...) en {archivo.name} y solo se leyeron "
+                                         f"{len(lista)}; ¿alguna descripción armada con '+'?")
             if not any(p["name"] == "pedido" for p in lista):
                 lista.append({"name": "pedido", "type": "string", "description": "Pedido original del usuario", "required": False})
             return lista

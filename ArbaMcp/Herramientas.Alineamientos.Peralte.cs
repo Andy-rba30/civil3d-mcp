@@ -441,8 +441,8 @@ namespace ArbaMcp
                     P("reemplazar", "boolean", "Desde 1.25.0: con true vacía TODO el peralte del eje (las progresivas críticas, salvo BeginAlignment y EndAlignment) y escribe el pedido. Exige confirmar_reemplazo"),
                     P("confirmar_reemplazo", "string", "Con reemplazar=true: el nombre del eje, como confirmación explícita del usuario"),
                     P("solo_bombeo", "boolean", "Desde 1.25.0: con true no escribe curvas: pone el bombeo normal en BeginAlignment y EndAlignment de un eje sin peralte (sin curvas, los carriles del corredor quedarían a 0 %). Necesita 'bombeo'"),
-                    P("bombeo", "number", "Con solo_bombeo: pendiente de los carriles en %, con signo (por ejemplo -2)"),
-                    P("bombeo_bermas", "number", "Con solo_bombeo, opcional: pendiente de las bermas en %, con signo (por ejemplo -4); sin ella las bermas no se tocan"),
+                    P("bombeo", "number", "Con solo_bombeo: pendiente de los carriles en %, con signo negativo porque baja del eje al borde (por ejemplo -2); un valor positivo se rechaza"),
+                    P("bombeo_bermas", "number", "Con solo_bombeo, opcional: pendiente de las bermas en %, con signo negativo (por ejemplo -4; un valor positivo se rechaza); sin ella las bermas no se tocan"),
                     P("simular", "boolean", "Con true comprueba el pedido contra el eje y devuelve el peralte previsto sin tocar el dibujo (ni copia)")
                 },
                 Ejecutar = a => Escritura.Ejecutar(HerramientaAplicarPeralte, a, ctx =>
@@ -457,6 +457,7 @@ namespace ArbaMcp
                         if (pis != null) throw new ArgumentException("'pis' y solo_bombeo no se combinan.");
                         if (!Tiene(a, "bombeo")) throw new ArgumentException("Con solo_bombeo=true falta 'bombeo': la pendiente de los carriles en %, con signo (por ejemplo -2).");
                         double? berma = Tiene(a, "bombeo_bermas") ? Num(a, "bombeo_bermas", 0) : (double?)null;
+                        PeralteParcial.ComprobarSignoBombeo(Num(a, "bombeo", 0), berma);   // auditoría de la 1.25.0 (H1)
                         var pendientes = PeralteParcial.PendientesBombeo(Enum.GetNames(typeof(SuperelevationCrossSegmentType)), Num(a, "bombeo", 0), berma);
                         return AplicarPeralte(ctx, nombreAl, new List<CurvaPeralte>(), null, reemplazar, pendientes);
                     }

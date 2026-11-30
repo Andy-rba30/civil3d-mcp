@@ -28,7 +28,8 @@ namespace ArbaMcp
 
         /// <summary>Alignment.Create(doc, nombre, sitio, capa, estilo, etiquetas, AlignmentType) por reflexión; null si la API no la tiene.</summary>
         private static MethodInfo CreateConTipo() => typeof(CivAlignment).GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .FirstOrDefault(m => m.Name == "Create" && m.GetParameters().Length == 7 && m.GetParameters()[1].ParameterType == typeof(string) && m.GetParameters()[6].ParameterType.IsEnum);
+            .FirstOrDefault(m => m.Name == "Create" && m.GetParameters().Length == 7 && m.GetParameters()[0].ParameterType == typeof(CivilDocument)   // auditoría de la 1.25.0 (H6): no la de CorridorFeatureLine
+                && m.GetParameters()[1].ParameterType == typeof(string) && m.GetParameters()[6].ParameterType.IsEnum);
 
         /// <summary>
         /// Valor del AlignmentType real para 'tipo_alineamiento' (el primero de LandXml.TiposAlineamientoPosibles que existe en

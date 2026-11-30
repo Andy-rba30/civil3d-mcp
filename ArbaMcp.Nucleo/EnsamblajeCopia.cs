@@ -94,13 +94,9 @@ namespace ArbaMcp.Nucleo
         }
 
         /// <summary>
-        /// Error de un paso de la construcción de una pieza (importar, lado, parámetros, enganche) con el paso y la llamada.
-        /// 1.25.0 (A3): Subassembly.LinkVertical falla en obra con «Operation is not valid due to the current state of the
-        /// object» aunque esté sola; el mensaje dice en qué paso y propone un PKT de Subassembly Composer con un enlace vertical.
-        /// </summary>
-        /// <summary>
         /// Validación de la 1.25.0 (F7): error de la construcción del ensamblaje fuera de una pieza (crearlo, releerlo) o de
         /// un paso sin nombre. Si alguna pieza es LinkVertical o el error es «current state of the object», propone el PKT.
+        /// Auditoría (H5): la causa de F7 no está confirmada, así que el mensaje dice «puede que», no lo afirma.
         /// </summary>
         public static string MensajeFalloEnsamblaje(string paso, string error, IEnumerable<string> clases)
         {
@@ -108,10 +104,15 @@ namespace ArbaMcp.Nucleo
             var vertical = (clases ?? Enumerable.Empty<string>()).FirstOrDefault(c => (c ?? "").IndexOf("LinkVertical", StringComparison.OrdinalIgnoreCase) >= 0);
             bool estado = (error ?? "").IndexOf("current state of the object", StringComparison.OrdinalIgnoreCase) >= 0;
             if (vertical != null || estado)
-                m += " Civil 3D no deja insertar " + (vertical != null ? "Subassembly.LinkVertical" : "alguna pieza de la paleta") + " desde la API. Usa en su lugar una pieza PKT de Subassembly Composer con un enlace vertical: genérala con generar_pkt (un punto P2 con dx 0 y dy la altura, y un enlace de P1 a P2) y pásala con 'pkt' en esa pieza.";
+                m += " Puede que Civil 3D no deje insertar " + (vertical != null ? "Subassembly.LinkVertical" : "alguna pieza de la paleta") + " desde la API. Si es así, usa en su lugar una pieza PKT de Subassembly Composer con un enlace vertical: genérala con generar_pkt (un punto P2 con dx 0 y dy la altura, y un enlace de P1 a P2) y pásala con 'pkt' en esa pieza.";
             return m + " Nada queda escrito.";
         }
 
+        /// <summary>
+        /// Error de un paso de la construcción de una pieza (importar, lado, parámetros, enganche) con el paso y la llamada.
+        /// 1.25.0 (A3): Subassembly.LinkVertical falla en obra con «Operation is not valid due to the current state of the
+        /// object» aunque esté sola; el mensaje dice en qué paso y propone un PKT de Subassembly Composer con un enlace vertical.
+        /// </summary>
         public static string MensajeFalloPieza(string id, string clase, string paso, string error)
         {
             string m = "La pieza '" + id + "' (" + clase + ") falló al " + paso + ": " + error + ".";

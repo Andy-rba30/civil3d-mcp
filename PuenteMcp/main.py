@@ -596,7 +596,7 @@ async def _aplicar_peralte_con_norma(nombre: str, parametros: list, datos: dict)
         return salida
 
     args, proyecto = norma_peralte.separar(datos)
-    choque = norma_peralte.error_curvas_y_norma(args)
+    choque = norma_peralte.error_curvas_y_norma(args) or norma_peralte.error_solo_bombeo_y_norma(args)
     if choque:
         return con_ms({"ok": False, "error": choque})
     args.pop("curvas", None)

@@ -142,6 +142,18 @@ namespace ArbaMcp.Nucleo
         /// Pendientes del bombeo normal para 'solo_bombeo': 'carril' (%) en los segmentos de carril y 'berma' (%, opcional)
         /// en los de berma. 'segmentos' son los nombres del enumerado de la API (SuperelevationCrossSegmentType).
         /// </summary>
+        /// <summary>'solo_bombeo': el bombeo de los carriles y el de las bermas van con signo negativo (bajan hacia el borde).</summary>
+        public static void ComprobarSignoBombeo(double carril, double? berma)
+        {
+            // Auditoría de la 1.25.0 (H1): con +2 el agua iría hacia el eje y nada lo avisaba. En Civil 3D la pendiente
+            // transversal es negativa cuando baja del eje hacia el borde (−2 % en los dos carriles es el bombeo normal).
+            if (carril > 0)
+                throw new ArgumentException("Con solo_bombeo, 'bombeo' va con signo negativo: la pendiente baja del eje hacia el borde (por ejemplo -2, no 2). Con "
+                    + carril.ToString(CultureInfo.InvariantCulture) + " el agua iría hacia el eje. No se toca nada.");
+            if (berma.HasValue && berma.Value > 0)
+                throw new ArgumentException("Con solo_bombeo, 'bombeo_bermas' va con signo negativo: la pendiente baja hacia el borde (por ejemplo -4, no 4). No se toca nada.");
+        }
+
         public static List<KeyValuePair<string, double>> PendientesBombeo(IEnumerable<string> segmentos, double carril, double? berma)
         {
             var l = new List<KeyValuePair<string, double>>();

@@ -49,7 +49,8 @@ CAMPOS_PERALTE = {
     "tipo_superficie": (str, "Superficie de rodadura para el bombeo (T304.03): 'Pavimento asfáltico y/o concreto Portland', "
                              "'Tratamiento superficial' o 'Afirmado'"),
     "precipitacion": (str, "Precipitación para el bombeo (T304.03): '<500 mm/año' o '>500 mm/año' (o los mm/año)"),
-    "bombeo": (float, "Bombeo en % (dos aguas; se acepta con signo, -2 = 2). Obligatorio si la T304.03 da un rango "
+    "bombeo": (float, "Bombeo en % (dos aguas; con la norma da igual el signo: se usa el valor absoluto, pero con "
+                      "solo_bombeo, sin la norma, va con signo negativo, -2). Obligatorio si la T304.03 da un rango "
                       "para la superficie y la precipitación (R304.05-2); si se da, manda sobre la tabla"),
     "ancho_carril": (float, "Distancia en m del borde de la calzada al eje de giro: el ancho de un carril, porque el "
                             "peralte gira sobre el eje (R304.06.02-5). Es la B de la F20"),
@@ -154,6 +155,15 @@ def error_curvas_y_norma(args: dict) -> str | None:
         return None
     return ("Pasa 'curvas' (valores explícitos) o 'velocidad_diseno' con los datos del proyecto (el puente calcula el "
             "peralte con la DG-2018), no los dos. No se llamó a Civil 3D.")
+
+
+def error_solo_bombeo_y_norma(args: dict) -> str | None:
+    """Auditoría de la 1.25.0 (H4): solo_bombeo no usa la norma. Antes seguía por ella y el plugin respondía «Con
+    solo_bombeo=true no se pasan 'curvas'», aunque el agente no las había pasado."""
+    if not args.get("solo_bombeo"):
+        return None
+    return ("solo_bombeo no usa la norma: pasa solo 'bombeo' con signo negativo (por ejemplo -2) y quita velocidad_diseno "
+            "y los demás datos del proyecto. No se llamó a Civil 3D.")
 
 
 def respuesta_faltan(faltan: list) -> dict:

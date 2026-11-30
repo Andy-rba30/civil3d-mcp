@@ -940,6 +940,21 @@ def test_solo_bombeo_con_bombeo_va_directo_al_plugin(servidor, puente, plugin_12
     assert "propuesta_norma" not in r
 
 
+# Auditoría de la 1.25.0 (H4): solo_bombeo con datos de la norma seguía por la norma y el plugin respondía «Con
+# solo_bombeo=true no se pasan 'curvas'», aunque el agente no las había pasado.
+def test_solo_bombeo_con_datos_de_la_norma_se_rechaza_sin_llamar_a_civil3d(servidor, puente, plugin_125, norma_ejemplo):
+    r = aplicar(puente, alineamiento="Eje 2", solo_bombeo=True, bombeo=-2.0, simular=True, **TERCERA_60)
+    assert servidor.llamadas == []
+    assert r["ok"] is False and "solo_bombeo no usa la norma" in r["error"] and "-2" in r["error"]
+
+
+# Auditoría de la 1.25.0 (H1): el texto que ve el agente dice que, sin la norma, el bombeo de solo_bombeo es negativo
+def test_el_texto_de_bombeo_dice_el_signo_de_solo_bombeo(servidor, puente, plugin_125):
+    modelo = puente.mcp._tool_manager.get_tool(HERRAMIENTA).parameters["$defs"][f"{HERRAMIENTA}_Model"]
+    texto = modelo["properties"]["bombeo"]["description"]
+    assert "signo negativo" in texto and "-2 = 2" not in texto
+
+
 def test_con_la_norma_el_bombeo_con_signo_vale_su_valor_absoluto(servidor, puente, plugin_125, norma_ejemplo):
     r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **{**PERALTE_PROYECTO, "bombeo": -3.0})
     assert herramientas_llamadas(servidor) == ["leer_variable", "listar_pis", HERRAMIENTA]

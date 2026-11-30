@@ -306,6 +306,20 @@ namespace ArbaMcp.Pruebas
         }
 
         [Fact]
+        public void SoloBombeoRechazaElBombeoPositivo()
+        {
+            // Auditoría de la 1.25.0 (H1): +2 escribía el bombeo al revés (el agua hacia el eje) sin aviso
+            PeralteParcial.ComprobarSignoBombeo(-2, null);
+            PeralteParcial.ComprobarSignoBombeo(-2, -4);
+            var e = Assert.Throws<ArgumentException>(() => PeralteParcial.ComprobarSignoBombeo(2, null));
+            Assert.Contains("-2", e.Message);
+            Assert.Contains("No se toca nada", e.Message);
+            Assert.Throws<ArgumentException>(() => PeralteParcial.ComprobarSignoBombeo(0.5, -4));
+            var b = Assert.Throws<ArgumentException>(() => PeralteParcial.ComprobarSignoBombeo(-2, 4));
+            Assert.Contains("bombeo_bermas", b.Message);
+        }
+
+        [Fact]
         public void CrearCorredorAvisaDelEjeSinPeralte()
         {
             var eje = new PeralteLeido { Alineamiento = "Recta" };

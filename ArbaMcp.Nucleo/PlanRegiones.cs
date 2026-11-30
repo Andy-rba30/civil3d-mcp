@@ -26,7 +26,10 @@ namespace ArbaMcp.Nucleo
         public string Nombre;
         /// <summary>True si el nombre no vino en el plan (lo puso Leer); rehacer conserva entonces el de la región vieja.</summary>
         public bool NombreAutomatico;
-        /// <summary>Objetivos que se copian de la región vieja (los rellena rehacer); null si no se sabe o no hay región vieja.</summary>
+        /// <summary>
+        /// Parámetros con algún objetivo copiados de la región vieja (los rellena rehacer con lo que copió de verdad:
+        /// auditoría de la 1.25.0, H2); null si no se sabe o no hay región vieja.
+        /// </summary>
         public int? ObjetivosCopiados;
 
         public Dictionary<string, object> ComoDiccionario() => new Dictionary<string, object>
@@ -53,6 +56,12 @@ namespace ArbaMcp.Nucleo
     /// </summary>
     public static class PlanRegiones
     {
+        /// <summary>
+        /// Auditoría de la 1.25.0 (H2): GetTargets() da una entrada por cada parámetro que admite objetivo, lo tenga o no;
+        /// solo cuentan los que tienen alguno ('idsPorParametro': cuántos objetivos tiene cada parámetro).
+        /// </summary>
+        public static int ConObjetivo(IEnumerable<int> idsPorParametro) => (idsPorParametro ?? Enumerable.Empty<int>()).Count(n => n > 0);
+
         public const int MaximoTramos = 200;
         public const double Tolerancia = 1e-6;
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;

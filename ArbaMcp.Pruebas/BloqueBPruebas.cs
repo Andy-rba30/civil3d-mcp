@@ -34,6 +34,11 @@ namespace ArbaMcp.Pruebas
             var d = p[0].ComoDiccionario();
             Assert.Equal(0, d["objetivos"]);
             Assert.Equal(2, d["objetivos_copiados"]);
+
+            // Auditoría de la 1.25.0 (H2): solo cuentan los parámetros con algún objetivo (GetTargets da todos)
+            Assert.Equal(2, PlanRegiones.ConObjetivo(new[] { 0, 1, 0, 2, 0, 0 }));
+            Assert.Equal(0, PlanRegiones.ConObjetivo(new[] { 0, 0, 0, 0, 0, 0 }));
+            Assert.Equal(0, PlanRegiones.ConObjetivo(null));
         }
 
         [Fact]

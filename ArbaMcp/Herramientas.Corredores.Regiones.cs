@@ -262,11 +262,12 @@ namespace ArbaMcp
                 info.TargetIds = ids;
                 if (o.OpcionApi != null && OpcionDeObjetivo.Aplicable(ids.Count) && Enum.TryParse<Civ.SubassemblyTargetToOption>(o.OpcionApi, true, out var opt)) info.TargetToOption = opt;
                 if (o.MismoLado.HasValue) info.UseSameSideTarget = o.MismoLado.Value;
-                n++;
+                if (ids.Count > 0) n++;   // auditoría de la 1.25.0 (H2): solo cuentan los parámetros con algún objetivo
             }
             reg.SetTargets(col);
-            if (n < vieja.Objetivos.Count(x => x.Ids.Count > 0))
-                avisos.Add("La región '" + reg.Name + "' recibió " + n + " de los " + vieja.Objetivos.Count(x => x.Ids.Count > 0) + " objetivos de '" + vieja.Nombre + "' (los demás no tienen la misma pieza en el ensamblaje): revísala con listar_objetivos.");
+            int conObjetivo = PlanRegiones.ConObjetivo(vieja.Objetivos.Select(x => x.Ids.Count));
+            if (n < conObjetivo)
+                avisos.Add("La región '" + reg.Name + "' recibió " + n + " de los " + conObjetivo + " objetivos de '" + vieja.Nombre + "' (los demás no tienen la misma pieza en el ensamblaje o su objetivo ya no existe): revísala con listar_objetivos.");
             return n;
         }
 
@@ -504,9 +505,10 @@ namespace ArbaMcp
                     {
                         if (t.RegionVieja != null)
                         {
-                            // validación de la 1.25.0 (F13): cuántos objetivos se copian de la región vieja (antes se daba 0)
+                            // validación de la 1.25.0 (F13): cuántos objetivos se copian de la región vieja (antes se daba 0).
+                            // Auditoría (H2): solo los parámetros con algún objetivo; tras escribir, lo que copió PonerObjetivosCopiados
                             var vieja = BuscarRegion(bl, t.RegionVieja);
-                            t.ObjetivosCopiados = Seguro(() => CopiarRegion(tr, vieja).Objetivos.Count, (int?)null);
+                            t.ObjetivosCopiados = Seguro(() => (int?)PlanRegiones.ConObjetivo(CopiarRegion(tr, vieja).Objetivos.Select(x => x.Ids.Count)), (int?)null);
                         }
                         else if (t.Ensamblaje == null) throw new ArgumentException("Tramo " + t.Indice + ": una región nueva (sin region_vieja) necesita 'ensamblaje'.");
                         if (t.Ensamblaje != null) BuscarEnsamblaje(tr, t.Ensamblaje);
@@ -559,7 +561,7 @@ namespace ArbaMcp
                         if (frec.Count > 0 && reg.AppliedAssemblySetting != null) AplicarFrecuencias(reg, frec);
                         if (t.RegionVieja != null)
                         {
-                            PonerObjetivosCopiados(tr, reg, Vieja(t.RegionVieja), ctx.Avisos);
+                            t.ObjetivosCopiados = PonerObjetivosCopiados(tr, reg, Vieja(t.RegionVieja), ctx.Avisos);   // auditoría de la 1.25.0 (H2)
                             // revisión: las estaciones adicionales de la región vieja que caen en el tramo nuevo
                             foreach (var st in Vieja(t.RegionVieja).Estaciones.Where(s => s > t.Desde + 1e-6 && s < t.Hasta - 1e-6))
                             {
