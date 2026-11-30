@@ -87,7 +87,18 @@ def malla_dp(paso: float, lim: dict) -> tuple[float, float]:
 
 def programacion_dinamica(s: list, zt: list, lim: dict, op: dict, controles: list, modo: str, unidad: float,
                           lam: float, limite_s: float) -> list[float] | None:
-    """Cotas de la rasante en las estaciones 's' (equiespaciadas). None si ningún camino respeta los controles."""
+    """Cotas de la rasante en las estaciones 's' (equiespaciadas). None si ningún camino respeta los controles. Con la
+    norma dura, primero con las cotas que llegan a los controles con la pendiente máxima; si así no hay camino, con la
+    excepcional (la verificación lo marcará)."""
+    if modo == "dura":
+        z = _programacion_dinamica(s, zt, lim, op, controles, modo, unidad, lam, limite_s, lim["pendiente_max"])
+        if z is not None:
+            return z
+    return _programacion_dinamica(s, zt, lim, op, controles, modo, unidad, lam, limite_s, None)
+
+
+def _programacion_dinamica(s: list, zt: list, lim: dict, op: dict, controles: list, modo: str, unidad: float,
+                           lam: float, limite_s: float, pendiente_banda: float | None) -> list[float] | None:
     N = len(s)
     delta = s[1] - s[0]
     _, dz = malla_dp(delta, lim)
@@ -114,13 +125,24 @@ def programacion_dinamica(s: list, zt: list, lim: dict, op: dict, controles: lis
         lo, hi = banda[i]
         banda[i] = (max(lo, c["cota_min"]), min(hi, c["cota_max"]))
     inicio = time.perf_counter()
+    # Cotas posibles en cada estación: las de la altura máxima y los controles, y además las que todavía pueden llegar a
+    # cada control sin pasar de la pendiente tope (pasada hacia delante y hacia atrás). Sin esto, el haz podía quedarse
+    # solo con estados baratos que ya no llegan a la cota final y la búsqueda no encontraba rasante (eje de 3 km).
+    pb = tope if pendiente_banda is None else pendiente_banda
+    banda = [(max(zt[i] - H, banda[i][0]), min(zt[i] + H, banda[i][1])) for i in range(N)]
+    for i in range(1, N):
+        d = s[i] - s[i - 1]
+        banda[i] = (max(banda[i][0], banda[i - 1][0] - pb * d), min(banda[i][1], banda[i - 1][1] + pb * d))
+    for i in range(N - 2, -1, -1):
+        d = s[i + 1] - s[i]
+        banda[i] = (max(banda[i][0], banda[i + 1][0] - pb * d), min(banda[i][1], banda[i + 1][1] + pb * d))
 
     def rango(i):
-        lo = max(zt[i] - H, banda[i][0])
-        hi = min(zt[i] + H, banda[i][1])
+        lo, hi = banda[i]
         if hi < lo:
             return None
-        return int(math.ceil(lo / dz - 1e-9)), int(math.floor(hi / dz + 1e-9))
+        a, b = int(math.ceil(lo / dz - 1e-9)), int(math.floor(hi / dz + 1e-9))
+        return (a, b) if a <= b else None
 
     def area_i(i, zk):
         h = zk * dz - zt[i]

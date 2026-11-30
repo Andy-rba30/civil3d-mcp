@@ -343,3 +343,16 @@ def test_registrada_como_herramienta_local(puente):
     import main
     assert "optimizar_geometria" in main.HERRAMIENTAS_LOCALES
     assert "optimizar_geometria" in {t.name for t in asyncio.run(main.mcp.list_tools())}
+
+
+def test_rasante_larga_no_pierde_el_final_por_el_haz(base):
+    """Un eje de 3 km ondulado: el haz se quedaba solo con estados que ya no llegaban a la cota final y la búsqueda
+    respondía «No se encontró ninguna rasante». Las cotas posibles se acotan ahora con lo que llega a cada control."""
+    ctx = contexto(base)
+    s = [i * 20.0 for i in range(151)]
+    zt = [100 + 20 * math.sin(x / 300) + 8 * math.sin(x / 70) for x in s]
+    lim = o.limites(base, ctx)
+    ctr = ora.leer_controles(None, s[0], s[-1], zt[0], zt[-1])
+    r = ora.optimizar(base, ctx, s, zt, lim, opciones(), ctr, 60)
+    _comprobar_cumple(r["dura"], lim)
+    assert abs(r["dura"]["pvis"][-1]["cota"] - zt[-1]) <= 0.5 + 1e-6
