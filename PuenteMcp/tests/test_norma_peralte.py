@@ -887,3 +887,16 @@ def test_curva_al_inicio_del_eje_usa_la_minima():
             "_minima": {"estaciones": [{"progresiva": 12}, {"progresiva": 98}], "longitud_peralte_m": 18, "longitud_bombeo_m": 6}}
     npe.ajustar_a_la_minima([fila], 0.0, 500.0, [])
     assert fila["transicion_minima"] is True and fila["estaciones"][0]["progresiva"] == 12
+
+
+# ---------------------------------------------------------------------------------------------- 1.25.0 (A5): pis
+def test_pis_filtra_las_curvas_para_el_plugin():
+    curvas = [{"pi": 1, "estaciones": []}, {"pi": 3, "estaciones": []}, {"pi": 4, "estaciones": []}]
+    assert npe.leer_pis("[3, 4]") == [3, 4]
+    assert npe.leer_pis([5]) == [5]
+    assert npe.leer_pis(None) is None
+    assert [c["pi"] for c in npe.filtrar_pis(curvas, [3, 4])] == [3, 4]
+    assert npe.filtrar_pis(curvas, None) == curvas
+    for malo in ("[0]", "x", [], ["a"], [1.5], [True]):
+        with pytest.raises(n.ErrorNorma):
+            npe.leer_pis(malo)

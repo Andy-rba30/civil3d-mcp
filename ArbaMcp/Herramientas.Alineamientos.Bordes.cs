@@ -212,6 +212,58 @@ namespace ArbaMcp
             return b;
         }
 
+        // ------------------------------------------------------------------ 1.25.0 (A4): firmas y datos guardados en el borde
+        /// <summary>Firma de la geometría del eje: longitud y progresivas de inicio y fin de cada entidad (ArbaMcp.Nucleo.BordesMetadatos).</summary>
+        private static string FirmaEje(CivAlignment eje)
+        {
+            try
+            {
+                var v = new List<double> { eje.Length, eje.StartingStation, eje.EndingStation };
+                foreach (var en in EntidadesDelEje(eje)) { v.Add(en.ProgresivaInicio ?? -1); v.Add(en.ProgresivaFin ?? -1); }
+                return BordesMetadatos.Firma(v);
+            }
+            catch (Exception ex) { Historial.Registrar("FirmaEje de '" + Seguro(() => eje.Name) + "': " + ex.Message); return null; }
+        }
+
+        /// <summary>Firma del peralte del eje: progresiva y pendientes de cada progresiva crítica (curvas y eje).</summary>
+        private static string FirmaPeralte(CivAlignment eje)
+        {
+            try
+            {
+                var p = LeerPeralte(eje, new HashSet<string>());
+                var v = new List<double>();
+                foreach (var e in p.Curvas.SelectMany(c => c.Estaciones).Concat(p.EstacionesDelEje).OrderBy(e => e.Progresiva))
+                {
+                    v.Add(e.Progresiva);
+                    foreach (var kv in e.Pendientes.OrderBy(k => k.Key, StringComparer.Ordinal)) v.Add(kv.Value);
+                }
+                return BordesMetadatos.Firma(v);
+            }
+            catch (Exception ex) { Historial.Registrar("FirmaPeralte de '" + Seguro(() => eje.Name) + "': " + ex.Message); return null; }
+        }
+
+        /// <summary>Corredores con algún objetivo en esos alineamientos (para avisar antes de reemplazar los bordes).</summary>
+        private static List<string> CorredoresQueApuntanA(Transaction tr, ICollection<ObjectId> ids)
+        {
+            var l = new List<string>();
+            if (ids.Count == 0) return l;
+            try
+            {
+                foreach (ObjectId idCor in CivilApplication.ActiveDocument.CorridorCollection)
+                {
+                    if (!(tr.GetObject(idCor, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Corridor cor)) continue;
+                    bool usa = false;
+                    foreach (Autodesk.Civil.DatabaseServices.Baseline bl in cor.Baselines)
+                        foreach (Autodesk.Civil.DatabaseServices.BaselineRegion reg in bl.BaselineRegions)
+                            foreach (Autodesk.Civil.DatabaseServices.SubassemblyTargetInfo info in Seguro(() => reg.GetTargets(), null) ?? new Autodesk.Civil.DatabaseServices.SubassemblyTargetInfoCollection())
+                                if (IdsObjetivo(info).Any(ids.Contains)) usa = true;
+                    if (usa) l.Add(cor.Name);
+                }
+            }
+            catch (Exception ex) { Historial.Registrar(HerramientaCrearBordes + ": no se pudo comprobar qué corredores usan los bordes: " + ex.Message); }
+            return l;
+        }
+
         // ------------------------------------------------------------------ registro
         private static void RegistrarBordes()
         {
@@ -227,6 +279,8 @@ namespace ArbaMcp
                     P("nombre_derecho", "string", "Nombre del borde derecho (no debe existir). Por defecto '<eje> - Borde der'"),
                     P("estilo", "string", "Estilo de alineamiento de los bordes. Si falta, el de la configuración del dibujo; si no existe, error con la lista"),
                     P("ensanchamientos", "json", "Lista de sobreanchos: [{\"borde\": \"izquierdo\", \"progresiva_inicial\": 220, \"progresiva_final\": 345.66, \"sobreancho\": 0.6, \"longitud_transicion\": 40}]. borde: izquierdo o derecho (en el sentido de avance del eje). El rango es el tramo de sobreancho pleno (se supone: la validación lo confirma) y sobreancho lo que se añade a la media calzada (> 0). longitud_transicion (opcional, m, ≥ 0): se fija en la transición de entrada y de salida, fuera del rango; si falta, 40 m (DG-2018, 302.09.02) con un aviso, porque sin ella Civil 3D la deja en 0 m y el borde da un salto; 0 = sin transición, a propósito (aviso). Sin solapes en un mismo borde contando las transiciones"),
+                    P("reemplazar", "boolean", "Desde 1.25.0: con true, si ya existen bordes de este eje con esos nombres, se borran y se crean de nuevo en la misma entrada de Deshacer (los objetivos de corredor que los usaban hay que reasignarlos: la respuesta lo avisa). Un alineamiento con ese nombre que no sea borde de este eje sigue siendo error"),
+                    P("parametros_norma", "json", "Desde 1.25.0, lo pasa el puente: los datos de la DG-2018 con que se calculó el sobreancho (V, carriles, calzada, vehículo, L, reducción, tope, transición). Se guardan en la descripción del borde con el desplazamiento, los ensanchamientos y las firmas del eje y del peralte, para que listar_bordes_calzada diga si está desactualizado y crear_bordes_calzada actualizar=true lo rehaga"),
                     P("simular", "boolean", "Con true comprueba el eje, los nombres, el estilo y los ensanchamientos y devuelve los bordes previstos sin tocar el dibujo (ni copia)")
                 },
                 Ejecutar = a => Escritura.Ejecutar(HerramientaCrearBordes, a, ctx =>
@@ -243,6 +297,10 @@ namespace ArbaMcp
                     string estilo = Str(a, "estilo");
                     var jsonEns = JsonArg(a, "ensanchamientos");
                     var db = ctx.Db;
+                    bool reemplazar = Bool(a, "reemplazar", false);   // 1.25.0 (A4)
+                    var jsonNorma = JsonArg(a, "parametros_norma");
+                    var aBorrar = new List<ObjectId>();
+                    string firmaEje = null, firmaPeralte = null;
 
                     ObjectId idEje = ObjectId.Null, idEstilo = ObjectId.Null, idCapa = ObjectId.Null, idDer = ObjectId.Null;
                     string estiloUsado = estilo, capaBordes = null;
@@ -291,10 +349,30 @@ namespace ArbaMcp
                                 string padre = Seguro(() => NombreAlineamiento(tr, eje.OffsetAlignmentInfo.ParentAlignmentId));
                                 throw new ArgumentException("El alineamiento '" + eje.Name + "' ya es un borde (desplazado" + (padre == null ? "" : " de '" + padre + "'") + "): pasa en 'eje' el eje del que salen los bordes. Usa listar_bordes_calzada.");
                             }
+                            aBorrar.Clear();
                             foreach (string nombre in new[] { nombreIzq, nombreDer })
-                                if (!BuscarAlineamientoONull(tr, nombre).IsNull)
-                                    throw new ArgumentException("Ya existe el alineamiento '" + nombre + "'. Alineamientos del dibujo: " + string.Join(", ", NombresAlineamientos(tr)) + ". Pasa 'nombre_izquierdo' o 'nombre_derecho' con otro nombre, o usa listar_bordes_calzada para ver los bordes que ya tiene el eje.");
+                            {
+                                var idExistente = BuscarAlineamientoONull(tr, nombre);
+                                if (idExistente.IsNull) continue;
+                                // 1.25.0 (A4): con reemplazar, un borde de ESTE eje con ese nombre se borra y se crea de nuevo
+                                var ex0 = (CivAlignment)tr.GetObject(idExistente, OpenMode.ForRead);
+                                bool deEsteEje = Seguro(() => ex0.IsOffsetAlignment) && Seguro(() => ex0.OffsetAlignmentInfo.ParentAlignmentId, ObjectId.Null) == idEje;
+                                if (reemplazar && deEsteEje) { aBorrar.Add(idExistente); continue; }
+                                throw new ArgumentException("Ya existe el alineamiento '" + nombre + "'" + (reemplazar && !deEsteEje ? " y no es un borde del eje '" + eje.Name + "', así que reemplazar no lo borra" : "")
+                                    + ". Alineamientos del dibujo: " + string.Join(", ", NombresAlineamientos(tr)) + ". Pasa 'nombre_izquierdo' o 'nombre_derecho' con otro nombre"
+                                    + (reemplazar ? "" : ", reemplazar=true para rehacer los bordes de este eje") + ", o usa listar_bordes_calzada para ver los bordes que ya tiene el eje.");
+                            }
+                            if (aBorrar.Count > 0)
+                            {
+                                var usan = CorredoresQueApuntanA(tr, aBorrar);
+                                ctx.Avisos.Add("reemplazar=true: se borran y se crean de nuevo " + string.Join(" y ", aBorrar.Select(x => "'" + NombreAlineamiento(tr, x) + "'")) + "."
+                                    + (usan.Count > 0 ? " Los corredores " + string.Join(", ", usan) + " los tienen como objetivo: tras crearlos, reasígnalos con asignar_objetivos (tipo desplazamiento) y reconstruye." : ""));
+                            }
+                            firmaEje = FirmaEje(eje);
+                            firmaPeralte = FirmaPeralte(eje);
                             pedidos = BordesCalzada.Leer(jsonEns, eje.StartingStation, eje.EndingStation);
+                            // 1.25.0 (A4): margen en los extremos del eje (si no, Civil 3D funde el ensanchamiento con la primera región)
+                            ctx.Avisos.AddRange(BordesMetadatos.AplicarMargen(pedidos, eje.StartingStation, eje.EndingStation));
                             // 1.24.1: extremos a menos de medio milímetro de un límite de entidad del eje (TS, SC, CS, ST, PC,
                             // PT redondeados) se llevan al límite exacto; si no, AddWidening deja la entrada en 0 m (un salto).
                             if (pedidos.Count > 0)
@@ -331,6 +409,7 @@ namespace ArbaMcp
                                 }
                             }
                             catch (Exception ex) { Historial.Registrar(HerramientaCrearBordes + ": no se pudieron leer los bordes existentes (GetChildOffsetAlignmentIds): " + ex.Message); }
+                            existentes.RemoveAll(n => aBorrar.Any(x => string.Equals(NombreAlineamiento(tr, x), n, StringComparison.OrdinalIgnoreCase)));
                             if (existentes.Count > 0)
                                 ctx.Avisos.Add("El eje '" + eje.Name + "' ya tiene " + existentes.Count + " alineamiento" + (existentes.Count == 1 ? "" : "s") + " desplazado" + (existentes.Count == 1 ? "" : "s") + ": " + string.Join(", ", existentes) + ". Se crean dos bordes más; si sobran, revisa con listar_bordes_calzada.");
                             idEstilo = string.IsNullOrWhiteSpace(estilo) ? EstiloAlineamientoPorDefecto(tr, ctx.Avisos, out estiloUsado) : BuscarEstiloAlineamiento(tr, estilo.Trim());
@@ -359,6 +438,12 @@ namespace ArbaMcp
                             // 1.21.3: cada llamada a Civil 3D con su propio error, lanzado SIN la excepción interna (el
                             // servidor informa la más interna, y entonces se perdía qué miembro falló); el texto original y
                             // su traza van al historial (leer_historial).
+                            // 1.25.0 (A4): reemplazar borra antes los bordes de este eje con esos nombres, en la misma transacción
+                            foreach (var idViejo in aBorrar)
+                            {
+                                try { tr.GetObject(idViejo, OpenMode.ForWrite).Erase(); }
+                                catch (Exception ex) { throw ErrorDeCivil3d(ex, "Civil 3D no dejó borrar el borde '" + NombreAlineamiento(tr, idViejo) + "' para reemplazarlo (DBObject.Erase)"); }
+                            }
                             ObjectId idIzq;
                             try { idIzq = CivAlignment.CreateOffsetAlignment(nombreIzq, idEje, -d, idEstilo); }
                             catch (Exception ex) { throw ErrorDeCivil3d(ex, "Civil 3D no dejó crear el borde izquierdo '" + nombreIzq + "' con desplazamiento " + (-d).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " (Alignment.CreateOffsetAlignment, borde izquierdo)"); }
@@ -375,6 +460,25 @@ namespace ArbaMcp
                                     catch (Exception ex) { ctx.Avisos.Add("No se pudo poner el borde '" + al.Name + "' en la capa '" + capaBordes + "' (Entity.LayerId): " + ex.Message + ". Queda en la capa en que lo dejó Civil 3D."); }
                                 }
                                 var propios = pedidos.Where(p => p.Borde == par.lado).ToList();
+                                // 1.25.0 (A4): los parámetros de creación en la descripción del borde (para 'actualizar')
+                                try
+                                {
+                                    var meta = new Dictionary<string, object>
+                                    {
+                                        ["eje"] = nombreEje,
+                                        ["borde"] = par.lado,
+                                        ["desplazamiento"] = d,
+                                        ["nombre_izquierdo"] = nombreIzq,
+                                        ["nombre_derecho"] = nombreDer,
+                                        ["ensanchamientos"] = propios.Select(p => new Dictionary<string, object> { ["progresiva_inicial"] = N(p.ProgresivaInicial), ["progresiva_final"] = N(p.ProgresivaFinal), ["sobreancho"] = N(p.Sobreancho), ["longitud_transicion"] = p.LongitudTransicion.HasValue ? N(p.LongitudTransicion.Value) : null }).ToList(),
+                                        ["norma"] = jsonNorma.ValueKind == System.Text.Json.JsonValueKind.Object ? (object)jsonNorma : null,
+                                        ["firma_eje"] = firmaEje,
+                                        ["firma_peralte"] = firmaPeralte,
+                                        ["fecha"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+                                    };
+                                    al.Description = BordesMetadatos.Texto(meta);
+                                }
+                                catch (Exception ex) { ctx.Avisos.Add("No se pudieron guardar los parámetros en la descripción del borde '" + al.Name + "' (Entity.Description): " + ex.Message + ". El borde se crea igual, pero listar_bordes_calzada no sabrá si queda desactualizado."); }
                                 if (propios.Count == 0) continue;
                                 var info = al.OffsetAlignmentInfo;
                                 double nominal;
@@ -503,11 +607,23 @@ namespace ArbaMcp
                             catch (Exception ex) { avisos.Add("No se pudieron leer los bordes del eje '" + eje.Name + "' (Alignment.GetChildOffsetAlignmentIds): " + ex.GetType().Name + ": " + ex.Message); if (esBorde) ids.Add(idConsultado); }
                         }
                         var bordes = new List<object>();
+                        string firmaEje = FirmaEje(eje), firmaPeralte = FirmaPeralte(eje);
+                        int desactualizados = 0;
                         foreach (var id in ids)
                         {
                             if (Seguro(() => id.IsErased, true)) continue;
-                            bordes.Add(LeerBorde(tr, id, idEje == idConsultado && esBorde ? null : eje, null, avisos).Datos);
+                            var datos = LeerBorde(tr, id, idEje == idConsultado && esBorde ? null : eje, null, avisos).Datos;
+                            // 1.25.0 (A4): parámetros de creación guardados y si el eje o su peralte cambiaron después
+                            var al = (CivAlignment)tr.GetObject(id, OpenMode.ForRead);
+                            var guardado = BordesMetadatos.Leer(Seguro(() => al.Description, null));
+                            var (desact, motivo) = BordesMetadatos.Comparar(guardado, firmaEje, firmaPeralte);
+                            datos["parametros_creacion"] = guardado;
+                            datos["desactualizado"] = desact;
+                            datos["motivo_desactualizado"] = motivo;
+                            if (desact == true) desactualizados++;
+                            bordes.Add(datos);
                         }
+                        if (desactualizados > 0) avisos.Add(desactualizados + " borde" + (desactualizados == 1 ? "" : "s") + " del eje '" + eje.Name + "' están desactualizados (ver motivo_desactualizado): rehazlos con crear_bordes_calzada actualizar=true.");
                         if (bordes.Count == 0) avisos.Add("El eje '" + eje.Name + "' no tiene bordes (alineamientos desplazados). Créalos con crear_bordes_calzada.");
                         respuesta = new
                         {

@@ -1146,3 +1146,18 @@ Confirmados en el catálogo de `memoria-firma` (`buscar_api`); **por verificar**
 - `SuperelevationCurveCollection.AddUserDefinedCurve(sub, sub)` con el `AlignmentSubEntityArc` de una SCS (antes, solo
   con el de un `AlignmentArc`).
 
+
+## 1.25.0, bloque A: correcciones de obra (escrita sin probar en Civil 3D)
+
+`memoria-firma` no estaba en la sesión de la nube: ningún miembro se pudo confirmar con `buscar_api`. Todos **por
+verificar** con `VALIDACION_125.md`:
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| propiedad | `TinSurface.Operations` y cada operación leída entera por reflexión (propiedades `ObjectId` y de texto) | 2027 | `pegar_superficie`, `superficie` (pegar) | por verificar: qué propiedad nombra el origen pegado (`datos.operaciones` lo dice) |
+| propiedad | `SubassemblyTargetInfo.TargetIds` con **dos o más** ids de tipos distintos (eje y alineamiento desplazado) | 2027 | `asignar_objetivo(s)` con lista | por verificar |
+| método | `Autodesk.AutoCAD.DatabaseServices.DBObject.Erase()` sobre un alineamiento desplazado | 2027 | `crear_bordes_calzada` (reemplazar) | por verificar (API estable de AutoCAD) |
+| propiedad | `Autodesk.Civil.DatabaseServices.Entity.Description` (escritura, en un alineamiento desplazado; texto largo con JSON) | 2027 | `crear_bordes_calzada`, `listar_bordes_calzada` | por verificar: longitud máxima del texto |
+| método | `SuperelevationCriticalStationCollection.RemoveAt(int)`, `Count` y el índice `[i]` (en la colección de cada curva y en la del eje) | 2027 | `aplicar_peralte` (reemplazar) | usado en obra con `ejecutar_codigo` (28/11/2026); por verificar desde la herramienta |
+| método | `SuperelevationCriticalStation.SetSlope` en BeginAlignment y EndAlignment de un eje **sin curvas** | 2027 | `aplicar_peralte` (solo_bombeo) | por verificar |
+| propiedad | `Subassembly.Side` leído en la pieza de origen de `copiar_de` | 2027 | `crear_ensamblaje` | ya usado en `listar_ensamblajes`; por verificar en la copia |

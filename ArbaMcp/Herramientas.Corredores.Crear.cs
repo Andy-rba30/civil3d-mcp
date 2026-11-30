@@ -262,7 +262,14 @@ namespace ArbaMcp
                                 ctx.Avisos.Add("El ensamblaje '" + asm.Name + "' no tiene subensamblajes legibles: el corredor no tendrá secciones. Revísalo con listar_ensamblajes.");
                             // Tarea 7.6: si el eje ya tiene peralte, aviso por cada carril con UseSuperelevation = None
                             // (el corredor se quedaría con el bombeo en las curvas). Solo avisa: crea el corredor igual.
-                            try { ejeConPeralte = LeerPeralte(al, new HashSet<string>()).TienePeralte; }
+                            try
+                            {
+                                var peralteEje = LeerPeralte(al, new HashSet<string>());
+                                ejeConPeralte = peralteEje.TienePeralte;
+                                // 1.25.0 (A5): sin progresivas críticas los LaneSuperelevationAOR dejan los carriles a 0 %
+                                string avisoSinPeralte = PeralteParcial.AvisoEjeSinPeralte(peralteEje, al.Name);
+                                if (avisoSinPeralte != null) ctx.Avisos.Add(avisoSinPeralte);
+                            }
                             catch (Exception ex) { ctx.Avisos.Add("No se pudo leer si el eje '" + al.Name + "' tiene peralte (Alignment.SuperelevationCurves): " + Raiz(ex).Message + ". No se comprobó si los carriles del ensamblaje lo siguen; míralo con listar_peralte y listar_ensamblajes."); }
                             if (ejeConPeralte == true)
                             {

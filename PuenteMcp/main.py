@@ -26,7 +26,7 @@ import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
 
-__version__ = "1.24.1"
+__version__ = "1.25.0"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
@@ -585,8 +585,14 @@ async def _aplicar_peralte_con_norma(nombre: str, parametros: list, datos: dict)
                            "propuesta_norma": bloque})
         try:
             curvas_plugin = norma_peralte.curvas_para_el_plugin(calculo["curvas"])
+            # 1.25.0 (A5): con 'pis', solo esas curvas (el plugin comprueba que no tengan peralte)
+            pis = norma_peralte.leer_pis(args.get("pis"))
+            curvas_plugin = norma_peralte.filtrar_pis(curvas_plugin, pis)
         except norma_vial.ErrorNorma as e:
             return con_ms({"ok": False, "error": str(e), "propuesta_norma": bloque})
+        if pis and not curvas_plugin:
+            return con_ms({"ok": False, "error": f"Ninguno de los PI {pis} lleva peralte según la norma: no se llamó a "
+                                                 "aplicar_peralte.", "propuesta_norma": bloque})
 
         final = dict(args)
         final["curvas"] = json.dumps(curvas_plugin)
@@ -633,6 +639,21 @@ async def _crear_bordes_con_norma(nombre: str, parametros: list, datos: dict) ->
                                              "los datos del proyecto. No se llamó a Civil 3D."})
     pedido = args.get("pedido")
     base = None
+    lecturas_previas = {}
+    # 1.25.0 (A4): actualizar = los datos guardados en los bordes del eje, el eje y el peralte de ahora, y reemplazar
+    if proyecto.get("actualizar"):
+        r_bordes = await _ejecutar("listar_bordes_calzada", _args_lectura({"alineamiento": args.get("eje")}, pedido),
+                                   TIMEOUT_LECTURA)
+        if "error" in r_bordes:
+            return con_tiempos(r_bordes, ms())
+        lecturas_previas["listar_bordes_calzada"] = r_bordes.get(CLAVE_ID_LOG)
+        completo, guardados, error = norma_bordes.datos_para_actualizar(r_bordes.get("resultado"), proyecto)
+        if error:
+            return con_ms({"ok": False, "error": error, "lecturas": lecturas_previas})
+        proyecto = completo
+        for k, v in guardados.items():
+            args.setdefault(k, v)
+        args["reemplazar"] = True
     try:
         try:
             base = norma_vial.BaseNorma(norma_vial.localizar_base())
@@ -646,7 +667,7 @@ async def _crear_bordes_con_norma(nombre: str, parametros: list, datos: dict) ->
         r_pis = await _ejecutar("listar_pis", _args_lectura({"alineamiento": eje}, pedido), TIMEOUT_LECTURA)
         if "error" in r_pis:
             return con_tiempos(r_pis, ms())
-        lecturas = {"listar_pis": r_pis.get(CLAVE_ID_LOG)}
+        lecturas = {**lecturas_previas, "listar_pis": r_pis.get(CLAVE_ID_LOG)}
         tabla = r_pis["resultado"] if isinstance(r_pis["resultado"], dict) else {}
         motivo = norma_vial.unidades_no_validas(tabla)
         if motivo:
@@ -666,7 +687,7 @@ async def _crear_bordes_con_norma(nombre: str, parametros: list, datos: dict) ->
         if aviso_d:
             propuesta["avisos"].insert(0, aviso_d)
         bloque = norma_bordes.bloque_propuesta(base, ctx, propuesta, d, origen_d, lecturas)
-        final = norma_bordes.argumentos_plugin(args, d, propuesta["ensanchamientos"])
+        final = norma_bordes.argumentos_plugin(args, d, propuesta["ensanchamientos"], ctx, parametros)
         r_final = await _ejecutar(nombre, final, _timeout_s(nombre, parametros, final))
         salida = con_tiempos(r_final, ms())
         salida["propuesta_norma"] = bloque

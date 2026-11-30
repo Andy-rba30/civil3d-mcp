@@ -54,6 +54,76 @@ namespace ArbaMcp
             return Escritura.Resultado(ctx, antes, despues, esperado, accion, extra?.Invoke());
         }
 
+        // ------------------------------------------------------------------ pegado de superficies (1.25.0, bloque A1)
+        /// <summary>
+        /// Operaciones de la superficie leídas enteras (ArbaMcp.Nucleo.PegadoSuperficie): todas sus propiedades ObjectId
+        /// (como handle) y de texto. 'legibles' es false si la superficie no expone ninguna colección de operaciones.
+        /// </summary>
+        private static List<PegadoSuperficie.Operacion> OperacionesSuperficie(CivSurface su, out bool legibles)
+        {
+            var l = new List<PegadoSuperficie.Operacion>();
+            legibles = Api.IntentarLeer(su, out object ops, "Operations", "EditsDefinition", "Edits");
+            if (!legibles) return l;
+            foreach (var op in Api.Lista(ops))
+                l.Add(PegadoSuperficie.Leer(op, typeof(ObjectId), v => ((ObjectId)v).IsNull ? "" : ((ObjectId)v).Handle.ToString()));
+            return l;
+        }
+
+        /// <summary>
+        /// Pega 'origen' en la TIN 'destino' (TinSurface.PasteSurface) y la reconstruye; si ya estaba pegada, solo
+        /// reconstruye. Desde la 1.25.0 el pegado se reconoce leyendo cada operación entera (por id o por nombre del origen)
+        /// y, si ninguna lo nombra, por una operación más que antes, con aviso; la respuesta trae en datos.operaciones lo
+        /// leído, para corregir el nombre del miembro si hiciera falta. Lo usan pegar_superficie y superficie (pegar).
+        /// </summary>
+        private static object PegarSuperficie(Escritura.Contexto ctx, string destino, string origen)
+        {
+            ObjectId idOrigen = ObjectId.Null;
+            string hOrigen = null, nombreOrigen = origen;
+            bool yaPegada = false;
+            int nAntes = 0, pegadosAntes = 0;
+            List<string> resumen = null;
+            Dictionary<string, object> Leer(Transaction tr, CivSurface su, bool primera)
+            {
+                idOrigen = BuscarSuperficie(tr, origen);
+                hOrigen = idOrigen.Handle.ToString();
+                nombreOrigen = ((CivSurface)tr.GetObject(idOrigen, OpenMode.ForRead)).Name;
+                if (idOrigen == su.ObjectId) throw new ArgumentException("La superficie de origen y la de destino son la misma.");
+                if (!(su is Civ.TinSurface)) throw new ArgumentException("La superficie de destino '" + su.Name + "' no es TIN (" + su.GetType().Name + "). Usa listar_superficies.");
+                var ops = OperacionesSuperficie(su, out bool legibles);
+                bool reconocido = PegadoSuperficie.EstaPegada(ops, hOrigen, nombreOrigen);
+                int pegados = ops.Count(o => PegadoSuperficie.EsPegado(o.Tipo));
+                bool? pegada;
+                if (primera) { nAntes = ops.Count; pegadosAntes = pegados; pegada = legibles ? reconocido : (bool?)null; yaPegada = reconocido; }
+                else
+                {
+                    var (p, aviso) = PegadoSuperficie.Decidir(legibles, reconocido, nAntes, ops.Count, pegadosAntes, pegados);
+                    pegada = yaPegada ? true : p;
+                    if (aviso != null) ctx.Avisos.Add(aviso);
+                }
+                resumen = ops.Select(PegadoSuperficie.Resumen).ToList();
+                return new Dictionary<string, object> { ["destino"] = su.Name, ["origen_pegado"] = pegada, ["n_operaciones"] = legibles ? (int?)ops.Count : null, ["esta_desactualizada"] = Desactualizada(su) };
+            }
+            bool leido = false;
+            return CambiarSuperficie(ctx, destino,
+                (tr, su) => { var r = Leer(tr, su, !leido); leido = true; return r; },
+                (tr, su) =>
+                {
+                    var e = new Dictionary<string, object>();
+                    if (Api.IntentarLeer(su, out _, "Operations", "EditsDefinition", "Edits")) e["origen_pegado"] = true;
+                    else ctx.Avisos.Add("La API no permite leer las operaciones de la superficie; no se verifica el pegado, solo se ejecuta. Compruébalo con cota_superficie.");
+                    if (Desactualizada(su).HasValue) e["esta_desactualizada"] = false;
+                    return e;
+                },
+                (tr, su) =>
+                {
+                    var tin = (Civ.TinSurface)su;
+                    if (!yaPegada) tin.PasteSurface(idOrigen);
+                    tin.Rebuild();
+                },
+                "Pegar la superficie '" + origen + "' en '" + destino + "' y reconstruir (si ya estaba pegada, solo reconstruir)",
+                () => new { ya_estaba_pegada = yaPegada, operaciones = resumen, comprobar = "cota_superficie en un punto del origen" });
+        }
+
         private static bool? Desactualizada(CivSurface su) => su.IsOutOfDate;
 
         // ------------------------------------------------------------------ búsquedas para crear_superficie_tin (1.7.0)
@@ -609,45 +679,7 @@ namespace ArbaMcp
                     P("superficie_origen", "string", "Superficie que se pega", true),
                     P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
                 },
-                Ejecutar = a => Escritura.Ejecutar("pegar_superficie", a, ctx =>
-                {
-                    string origen = Requerido(a, "superficie_origen");
-                    ObjectId idOrigen = ObjectId.Null;
-                    bool operacionesLegibles = true;
-                    bool YaPegada(CivSurface su)
-                    {
-                        if (!Api.IntentarLeer(su, out object ops, "Operations", "EditsDefinition", "Edits")) { operacionesLegibles = false; return false; }
-                        foreach (var op in Api.Lista(ops))
-                            if (op.GetType().Name.IndexOf("Paste", StringComparison.OrdinalIgnoreCase) >= 0
-                                && Api.Leer<ObjectId>(op, ObjectId.Null, "SurfaceId", "PastedSurfaceId", "PasteSurfaceId") == idOrigen) return true;
-                        return false;
-                    }
-                    bool yaPegada = false;
-                    return CambiarSuperficie(ctx, Requerido(a, "superficie_destino"),
-                        (tr, su) =>
-                        {
-                            idOrigen = BuscarSuperficie(tr, origen);
-                            if (idOrigen == su.ObjectId) throw new ArgumentException("La superficie de origen y la de destino son la misma.");
-                            if (!(su is Civ.TinSurface)) throw new ArgumentException("La superficie de destino '" + su.Name + "' no es TIN (" + su.GetType().Name + ").");
-                            yaPegada = YaPegada(su);
-                            return new Dictionary<string, object> { ["destino"] = su.Name, ["origen_pegado"] = yaPegada, ["esta_desactualizada"] = Desactualizada(su) };
-                        },
-                        (tr, su) =>
-                        {
-                            var e = new Dictionary<string, object>();
-                            if (operacionesLegibles) e["origen_pegado"] = true;
-                            else ctx.Avisos.Add("La API no permite leer las operaciones de la superficie; no se verifica el pegado, solo se ejecuta.");
-                            if (Desactualizada(su).HasValue) e["esta_desactualizada"] = false;
-                            return e;
-                        },
-                        (tr, su) =>
-                        {
-                            var tin = (Civ.TinSurface)su;
-                            if (!yaPegada) tin.PasteSurface(idOrigen);
-                            tin.Rebuild();
-                        },
-                        "Pegar la superficie '" + origen + "' en '" + Str(a, "superficie_destino") + "' y reconstruir (si ya estaba pegada, solo reconstruir)");
-                })
+                Ejecutar = a => Escritura.Ejecutar("pegar_superficie", a, ctx => PegarSuperficie(ctx, Requerido(a, "superficie_destino"), Requerido(a, "superficie_origen")))
             });
 
             Registrar(new Herramienta

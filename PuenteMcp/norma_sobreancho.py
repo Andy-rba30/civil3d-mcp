@@ -61,13 +61,20 @@ CAMPOS_PROYECTO = {
     "reduccion_t30220": (bool, "Reducir el sobreancho con el factor de la Tabla 302.20 (DG-2018). Por defecto false: se "
                                "aplica el sobreancho entero de la fórmula (decisión P5 del dueño, opción F). Con true, y "
                                "solo con ancho_calzada de 7,20 m y velocidad_diseno ≤ 80 km/h: sobreancho × factor (entre "
-                               "dos radios de la tabla, el factor mayor; sin bajar de 0,40 m). Con otra calzada o más de "
+                               "dos radios de la tabla, el factor mayor). Desde 1.25.0, si el reducido queda por debajo de "
+                               "0,40 m no se pone sobreancho (302.09.03). Con otra calzada o más de "
                                "80 km/h no se reduce y se avisa. Úsalo solo si el usuario lo pide"),
     # 1.24.1
     "sobreancho_maximo": (float, "Opcional. Tope del sobreancho en m (por ejemplo 1.80). La DG-2018 no da tope: es un "
                                  "criterio del proyectista y la respuesta lo avisa en cada curva que lo alcanza"),
-    "longitud_vehiculo": (float, "Opcional. L del vehículo de diseño en m (del frente al eje trasero), para un vehículo "
-                                 "articulado (T3S3...), que la T202.01 no trae, o para usar otro valor. Se avisa (P6)"),
+    "longitud_vehiculo": (float, "Opcional. L del vehículo de diseño en m (del frente al eje trasero), para usar otro "
+                                 "valor. Desde 1.25.0, para el T3S3 sin ella: L = √(5,40² + 11,90²) = 13,07 m (la suma "
+                                 "de cuadrados de cada tramo, decisión del dueño). Se avisa (P6)"),
+    # 1.25.0 (A4)
+    "actualizar": (bool, "Desde 1.25.0: con true rehace los bordes del eje que se crearon con la norma, con los datos "
+                         "guardados en ellos (V, carriles, calzada, vehículo, L, reducción, tope, transición) y el eje y el "
+                         "peralte de ahora: lee listar_bordes_calzada, recalcula y llama al plugin con reemplazar=true. "
+                         "Los datos que pases mandan sobre los guardados. Basta con 'eje' y 'actualizar': true"),
 }
 OBLIGATORIOS = ("velocidad_diseno", "numero_carriles", "ancho_calzada", "vehiculo_diseno")
 # Lo que el plugin tiene que publicar para que el puente amplíe la herramienta.
@@ -85,8 +92,10 @@ DESCRIPCION = (
     "(el puente lee listar_peralte: aplica antes aplicar_peralte); sin peralte, del PC al PT con 40 m; o "
     "'longitud_transicion' si la das. 'sobreancho_maximo' pone un tope (no es de la DG-2018) y 'longitud_vehiculo' da la L "
     "de un vehículo articulado (T3S3...). Un sobreancho menor de 0,40 m no se aplica. Solo si el usuario pide la reducción de la T302.20, "
-    "pasa 'reduccion_t30220': true (vale con calzada de 7,20 m y V ≤ 80 km/h; el reducido no baja de 0,40 m; si no "
-    "vale, se aplica el entero y se avisa). No pases 'ensanchamientos' (los calcula el puente) ni "
+    "pasa 'reduccion_t30220': true (vale con calzada de 7,20 m y V ≤ 80 km/h; si el reducido queda por debajo de 0,40 m "
+    "no se pone sobreancho; si no vale, se aplica el entero y se avisa). Desde 1.25.0: 'actualizar': true rehace los "
+    "bordes con los datos guardados en ellos (cuando cambian el eje o el peralte), y la transición nunca empieza ni "
+    "acaba a menos de 1 m de un extremo del eje. No pases 'ensanchamientos' (los calcula el puente) ni "
     "'desplazamiento' salvo que el usuario lo pida (por defecto ancho_calzada / 2). Si falta un dato responde 'faltan' "
     "sin llamar a Civil 3D: pregúntalo al usuario, no lo supongas. Devuelve la respuesta del plugin más "
     "'propuesta_norma' (por curva: R, V, n, L, los términos de la fórmula, Sa sin y con factor, cuál se aplicó, si se "
@@ -120,6 +129,16 @@ V_MIN_FIGURA_KMH = 30.0            # rango de la figura 302.18B
 V_MAX_FIGURA_KMH = 80.0
 V_MAX_FACTOR_KMH = 80.0            # «V ≤ 80» (R302.09.03-3); por encima, «calculado para cada caso» (R302.09.03-4)
 SOBREANCHO_MINIMO_M = 0.40         # «un valor mínimo de 0.40 m ... para justificar su adopción» (R302.09.03-2)
+# 1.25.0 (A4): tramos de los vehículos articulados para su L = √(Σ tramo²) (decisión del dueño, 29/11/2026; separación de
+# ejes de la T202.01 del T3S3: 5,40 y 11,90 m). No es un valor de la norma sino la regla del dueño para los articulados.
+TRAMOS_ARTICULADOS_M = {"T3S3": (5.40, 11.90)}
+# 1.25.0 (A4): margen entre el extremo del eje y la transición. Con la transición empezando justo en el inicio del eje,
+# Civil 3D funde el ensanchamiento con la primera región y deja un escalón en el PT (obra, 29/11/2026). No es de la norma.
+MARGEN_EXTREMO_M = 1.0
+NOTA_XML_CRITERIOS = (
+    "El método «formula estandar» del XML de criterios de diseño de Civil 3D (la fórmula del Green Book) usa {w} = ancho "
+    "de carril en lugar del ancho del vehículo, y en calzadas de 2 carriles sobredimensiona unos 1,4 m (con R 550 dio "
+    "2,00 m frente a 0,63 m de la F46). Por eso el puente calcula el sobreancho con la F46 de la DG-2018 y no con ese XML.")
 LONGITUD_TRANSICION_M = 40.0       # «Normalmente la longitud para desarrollar el sobreancho será de 40 m»
 TABLAS_SOBREANCHO = ("vehiculos_diseno", "sobreancho_reduccion")
 # Umbrales de las reglas de la 302.09 que usa el código; casos_norma_reales.py los compara con reglas.valor_num.
@@ -147,18 +166,22 @@ PENDIENTES = [
      "referencia": REF_REDUCCION, "opcion": "F", "decidida": "por el dueño el 20/11/2026",
      "opcion_usada": "Por defecto se aplica Sa entero, sin factor, en cualquier calzada y velocidad. La reducción solo si "
      "se pide (reduccion_t30220 = true) y solo con calzada de 7,20 m en tangente y V ≤ 80 km/h: Sa × factor (entre dos "
-     "radios de la tabla, el factor mayor de los dos; por encima de 500 m, el último), sin bajar de 0,40 m mientras "
-     "Sa ≥ 0,40 m. La respuesta da Sa sin y con factor y cuál se aplicó.", "a_confirmar": False,
+     "radios de la tabla, el factor mayor de los dos; por encima de 500 m, el último). Desde 1.25.0 (decisión del dueño, "
+     "29/11/2026), si el reducido queda por debajo de 0,40 m no se pone sobreancho (302.09.03): ya no se sube a 0,40 m. "
+     "La respuesta da Sa sin y con factor y cuál se aplicó.", "a_confirmar": False,
      "puntos_a_confirmar": [
          {"punto": "a", "texto": "Que la reducción de la T302.20 sea opcional (reduccion_t30220) y no automática en las "
                                  "calzadas de 7,20 m.", "a_confirmar": True},
-         {"punto": "b", "texto": "Que, con la reducción, el sobreancho reducido no baje de 0,40 m (el piso de la "
-                                 "R302.09.03-2).", "a_confirmar": True}]},
+         {"punto": "b", "texto": "Con la reducción, por debajo de 0,40 m no se pone sobreancho (R302.09.03-2; decidido por "
+                                 "el dueño el 29/11/2026: con R 700 la reducción daba 0,02 m y se subía a 0,40 m).",
+          "a_confirmar": False}]},
     {"id": "P6", "tema": "L de los vehículos articulados (NULL en la T202.01)",
-     "referencia": REF_VEHICULOS, "opcion_usada": "No se inventa: si el usuario elige un articulado, 'faltan' con los "
-     "vehículos que sí tienen L.", "a_confirmar": True},
+     "referencia": REF_VEHICULOS, "opcion_usada": "Desde 1.25.0 (decisión del dueño, 29/11/2026): para el T3S3, L = "
+     "√(5,40² + 11,90²) = 13,07 m, la suma de cuadrados de cada tramo; los demás articulados, 'faltan' con los "
+     "vehículos que sí tienen L, o 'longitud_vehiculo'.", "a_confirmar": False},
     {"id": "P7", "tema": "Sobreancho menor de 0,40 m", "referencia": REGLA_MINIMO,
-     "opcion_usada": "No se aplica y se avisa; no se sube a 0,40 m.", "a_confirmar": True},
+     "opcion_usada": "No se aplica y se avisa; no se sube a 0,40 m, tampoco con la reducción de la T302.20 (confirmado "
+     "por el dueño el 29/11/2026).", "a_confirmar": False},
     {"id": "P8", "tema": "Longitud del desarrollo en curvas circulares simples: 40 m (F47) o la transición del peralte "
      "(F48, la calcula la tarea 6.5)", "referencia": REGLA_DESARROLLO,
      "opcion_usada": "40 m terminando en el PC y empezando en el PT, o 'longitud_transicion'.", "a_confirmar": True},
@@ -298,7 +321,11 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
     if proyecto.get("longitud_vehiculo") is not None and (l_usuario is None or l_usuario <= 0):
         faltan.append(n._falta("longitud_vehiculo", "L del vehículo en m (> 0), del frente al eje trasero."))
         l_usuario = None
-    elif elegido is not None and elegido.get("l_m") is None and l_usuario is None:
+    l_tramos = None
+    if elegido is not None and elegido.get("l_m") is None and l_usuario is None and elegido["codigo"] in TRAMOS_ARTICULADOS_M:
+        l_tramos = longitud_articulado(TRAMOS_ARTICULADOS_M[elegido["codigo"]])
+    if (elegido is not None and elegido.get("l_m") is None and l_usuario is None and l_tramos is None
+            and proyecto.get("longitud_vehiculo") is None):
         faltan.append(n._falta("vehiculo_diseno", f"'{elegido['codigo']}' es un vehículo articulado: la {REF_VEHICULOS} no da "
                                                   "su L y no se inventa (pendiente del dueño, P6). Elige uno con L: "
                                                   f"{detalle}; o da su L con 'longitud_vehiculo'.", codigos))
@@ -321,8 +348,10 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         "ancho_calzada": ancho,
         "vehiculo": elegido["codigo"],
         "vehiculo_nombre": elegido.get("tipo_vehiculo"),
-        "l_m": float(l_usuario) if l_usuario is not None else float(elegido["l_m"]),
-        "l_origen": "usuario (longitud_vehiculo, P6)" if l_usuario is not None else REF_VEHICULOS,
+        "l_m": float(l_usuario) if l_usuario is not None else (l_tramos if l_tramos is not None else float(elegido["l_m"])),
+        "l_origen": "usuario (longitud_vehiculo, P6)" if l_usuario is not None else (
+            f"√({' + '.join(str(n._limpio(t)) + '²' for t in TRAMOS_ARTICULADOS_M[elegido['codigo']])}) = {round(l_tramos, 2)} m, "
+            "suma de cuadrados de cada tramo del articulado (decisión del dueño, P6)" if l_tramos is not None else REF_VEHICULOS),
         "sobreancho_maximo": tope,
         "referencia_vehiculo": _cita(base, elegido.get("ref") or REF_VEHICULOS),
         "longitud_transicion": lt if lt is not None else LONGITUD_TRANSICION_M,
@@ -330,6 +359,11 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         "longitud_transicion_usuario": lt is not None,
         "reduccion_t30220": reducir,
     }, []
+
+
+def longitud_articulado(tramos) -> float:
+    """1.25.0 (A4): L de un articulado como la raíz de la suma de cuadrados de sus tramos (T3S3: 5,40 y 11,90 → 13,07)."""
+    return math.sqrt(sum(float(t) ** 2 for t in tramos))
 
 
 # ---------------------------------------------------------------------------------------------- cálculo
@@ -373,12 +407,11 @@ def factor_de_tabla(filas: list[dict], radio: float) -> dict | None:
 
 
 def reducir(sobreancho: float, factor: float) -> dict:
-    """Sa × factor (P5, opción F). Mientras Sa ≥ 0,40 m, el reducido no baja de 0,40 m (punto b, a confirmar).
-    Devuelve {producto, con_factor, piso}."""
+    """Sa × factor (P5, opción F). Desde 1.25.0 (P5 punto b, decisión del dueño del 29/11/2026) el reducido ya no se sube
+    a 0,40 m: si queda por debajo, no se aplica (302.09.03). Devuelve {producto, con_factor, piso, bajo_minimo}."""
     producto = sobreancho * factor
-    llega = n.cumple(sobreancho, SOBREANCHO_MINIMO_M, n.MINIMO)
-    con_factor = max(producto, SOBREANCHO_MINIMO_M) if llega else producto
-    return {"producto": producto, "con_factor": con_factor, "piso": llega and producto < SOBREANCHO_MINIMO_M}
+    return {"producto": producto, "con_factor": producto, "piso": False,
+            "bajo_minimo": not n.cumple(producto, SOBREANCHO_MINIMO_M, n.MINIMO)}
 
 
 def decidir(sobreancho: float, factor: float | None, pide_reduccion: bool) -> dict:
@@ -388,8 +421,12 @@ def decidir(sobreancho: float, factor: float | None, pide_reduccion: bool) -> di
     llega = n.cumple(sobreancho, SOBREANCHO_MINIMO_M, n.MINIMO)
     reducido = reducir(sobreancho, factor) if factor is not None else None
     aplica_reduccion = bool(pide_reduccion) and reducido is not None and llega
+    # 1.25.0: con la reducción, un reducido por debajo de 0,40 m tampoco se aplica (antes se subía a 0,40 m)
+    if aplica_reduccion and reducido["bajo_minimo"]:
+        llega = False
     valor = (reducido["con_factor"] if aplica_reduccion else sobreancho) if llega else 0.0
-    return {"se_aplica": llega, "reducido": reducido, "reduccion_aplicada": aplica_reduccion, "sobreancho": valor}
+    return {"se_aplica": llega, "reducido": reducido, "reduccion_aplicada": aplica_reduccion, "sobreancho": valor,
+            "bajo_minimo_reducido": bool(aplica_reduccion and reducido["bajo_minimo"])}
 
 
 def factor_reduccion(base: n.BaseNorma, ctx: dict, radio: float) -> tuple[dict | None, str | None]:
@@ -547,9 +584,12 @@ def proponer(base: n.BaseNorma, ctx: dict, tabla_pis: dict, peralte: dict | None
             fila["nota_factor"] = (f"Sin reducción (por defecto, P5 opción F): se aplica Sa entero. Con {CAMPO_REDUCCION} = "
                                    f"true sería {round(reducido['con_factor'], 4)} m.")
         if not llega:
-            fila["motivo"] = (f"Sa = {round(f['sobreancho'], 4)} m es menor de 0,40 m: «Se considera apropiado un valor "
+            sa_motivo = round(reducido["producto"], 4) if decision.get("bajo_minimo_reducido") else round(f["sobreancho"], 4)
+            reducido_txt = f" reducido (× {n._limpio(factor['valor'])})" if decision.get("bajo_minimo_reducido") else ""
+            fila["motivo"] = (f"Sa{reducido_txt} = "
+                              f"{sa_motivo} m es menor de 0,40 m: «Se considera apropiado un valor "
                               f"mínimo de 0.40 m de sobreancho para justificar su adopción» ({_cita(base, REGLA_MINIMO)}). "
-                              "No se aplica (a confirmar, P7).")
+                              "No se aplica (P7).")
             avisos.append(f"PI {p.get('numero')}: {fila['motivo']}")
             continue
         fila["se_aplica"] = True
@@ -567,10 +607,12 @@ def proponer(base: n.BaseNorma, ctx: dict, tabla_pis: dict, peralte: dict | None
             avisos.append(f"PI {p.get('numero')}: esta curva no tiene peralte en el eje: el sobreancho se desarrolla en "
                           f"{n._limpio(ctx['longitud_transicion'])} m (302.09.02).")
         lt = zona["transicion"]
-        cabe = min(lt, zona["inicio"] - inicio, fin - zona["fin"])
+        # 1.25.0 (A4): con un margen de 1 m al extremo del eje (si la transición empieza justo en el inicio, Civil 3D
+        # funde el ensanchamiento con la primera región y deja un escalón en el PT)
+        cabe = min(lt, zona["inicio"] - inicio - MARGEN_EXTREMO_M, fin - MARGEN_EXTREMO_M - zona["fin"])
         if cabe < lt - n.TOLERANCIA:
             avisos.append(f"PI {p.get('numero')}: el desarrollo de {n._limpio(lt)} m no cabe entre el extremo del eje y la "
-                          f"curva: se recorta a {n._limpio(max(cabe, 0.0))} m.")
+                          f"curva con un margen de {n._limpio(MARGEN_EXTREMO_M)} m: se recorta a {n._limpio(max(cabe, 0.0))} m.")
         fila.update({"transicion_m": round(max(cabe, 0.0), 4), "transicion_origen": zona["origen"],
                      "progresiva_pleno_inicial": round(zona["inicio"], 4), "progresiva_pleno_final": round(zona["fin"], 4)})
         zonas.append({"borde": borde, "progresiva_inicial": zona["inicio"], "progresiva_final": zona["fin"], "sobreancho": sa,
@@ -643,13 +685,45 @@ def bloque_propuesta(base: n.BaseNorma, ctx: dict, propuesta: dict, d: float, or
         "ensanchamientos": propuesta["ensanchamientos"],
         "pendiente_de_decision": pendientes(base),
         "nota_redondeo": NOTA_REDONDEO,
+        "nota_xml_criterios": NOTA_XML_CRITERIOS,
         "avisos": propuesta["avisos"],
         "lecturas": lecturas,
     }
 
 
-def argumentos_plugin(args: dict, d: float, ensanchamientos: list) -> dict:
+def parametros_guardados(ctx: dict) -> dict:
+    """1.25.0 (A4): los datos del proyecto que el plugin guarda en el borde (parametros_norma), para 'actualizar'."""
+    return {"velocidad_diseno": ctx["velocidad"], "numero_carriles": ctx["numero_carriles"],
+            "ancho_calzada": ctx["ancho_calzada"], "vehiculo_diseno": ctx["vehiculo"],
+            "longitud_vehiculo": ctx["l_m"] if ctx.get("l_origen") == "usuario (longitud_vehiculo, P6)" else None,
+            "l_m": ctx["l_m"], CAMPO_REDUCCION: bool(ctx.get(CAMPO_REDUCCION)),
+            "sobreancho_maximo": ctx.get("sobreancho_maximo"),
+            "longitud_transicion": ctx["longitud_transicion"] if ctx.get("longitud_transicion_usuario") else None}
+
+
+def datos_para_actualizar(bordes: dict, proyecto: dict) -> tuple[dict | None, dict | None, str | None]:
+    """1.25.0 (A4): de la respuesta de listar_bordes_calzada, (proyecto completado con lo guardado, argumentos del
+    plugin guardados: desplazamiento y nombres, error). Lo que el usuario pasa manda sobre lo guardado."""
+    lista = [b for b in (bordes or {}).get("bordes") or [] if isinstance(b.get("parametros_creacion"), dict)]
+    con_norma = [b for b in lista if isinstance(b["parametros_creacion"].get("norma"), dict)]
+    if not con_norma:
+        return None, None, ("El eje no tiene bordes creados con la norma desde la 1.25.0 (sin 'parametros_creacion.norma' "
+                            "en listar_bordes_calzada): no hay datos que reutilizar. Recréalos con crear_bordes_calzada, "
+                            "velocidad_diseno y reemplazar=true. No se llamó a Civil 3D para escribir.")
+    g = con_norma[0]["parametros_creacion"]
+    norma = dict(g["norma"])
+    completo = {k: (proyecto.get(k) if proyecto.get(k) is not None else norma.get(k)) for k in CAMPOS_PROYECTO if k != "actualizar"}
+    args = {"desplazamiento": g.get("desplazamiento"), "nombre_izquierdo": g.get("nombre_izquierdo"),
+            "nombre_derecho": g.get("nombre_derecho")}
+    return completo, {k: v for k, v in args.items() if v is not None}, None
+
+
+def argumentos_plugin(args: dict, d: float, ensanchamientos: list, ctx: dict | None = None,
+                      parametros: list | None = None) -> dict:
     final = dict(args)
     final["desplazamiento"] = d
     final["ensanchamientos"] = json.dumps(ensanchamientos, ensure_ascii=False)
+    # 1.25.0 (A4): los datos de la norma van al borde si el plugin los acepta
+    if ctx is not None and parametros is not None and any(p.get("name") == "parametros_norma" for p in parametros):
+        final["parametros_norma"] = json.dumps(parametros_guardados(ctx), ensure_ascii=False)
     return final

@@ -34,6 +34,7 @@ Progresivas críticas de una curva circular sin espirales, con giro alrededor de
 - salida: simétrica respecto al PT: fin del peralte total (FPT), bombeo invertido, bombeo nivelado e inicio del
   bombeo normal (IBN).
 """
+import json
 import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
@@ -1059,6 +1060,28 @@ def curvas_para_el_plugin(curvas: list, correspondencia: dict | None = None) -> 
         {"progresiva": e["progresiva"], "tipo": c["tipo"][e["concepto"]], "region": c["region"][e["region"]],
          "pendientes": {c["segmento"][s]: v for s, v in e["pendientes"].items()}} for e in cu["estaciones"]]}
         for cu in curvas if cu.get("estaciones")]
+
+
+def leer_pis(valor) -> list | None:
+    """1.25.0 (A5): 'pis' de aplicar_peralte como lista de enteros (llega como lista o como texto JSON); None si falta.
+    Lanza ErrorNorma si no es una lista de números de PI."""
+    if valor is None:
+        return None
+    if isinstance(valor, str):
+        try:
+            valor = json.loads(valor)
+        except ValueError:
+            raise n.ErrorNorma("'pis' debe ser una lista de números de PI de listar_pis, por ejemplo [3, 4, 5]. No se llamó a Civil 3D.")
+    if not isinstance(valor, list) or not valor or any(isinstance(x, bool) or not isinstance(x, (int, float)) or int(x) != x or x < 1 for x in valor):
+        raise n.ErrorNorma("'pis' debe ser una lista de números de PI de listar_pis, por ejemplo [3, 4, 5]. No se llamó a Civil 3D.")
+    return [int(x) for x in valor]
+
+
+def filtrar_pis(curvas_plugin: list, pis: list | None) -> list:
+    """1.25.0 (A5): con 'pis', solo las curvas de esos PI (las demás ya tienen peralte en el eje)."""
+    if not pis:
+        return curvas_plugin
+    return [c for c in curvas_plugin if c.get("pi") in pis]
 
 
 # ---------------------------------------------------------------------------------------------- verificación

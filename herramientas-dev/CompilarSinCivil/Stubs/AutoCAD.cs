@@ -93,6 +93,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public bool IsWriteEnabled => false;
         public void UpgradeOpen() { }
         public void DowngradeOpen() { }
+        public void Erase() { }   // 1.25.0 (crear_bordes_calzada reemplazar, regiones, editar_alineamiento borrar): API estable de AutoCAD
         public void Dispose() { }
     }
     // 1.10.0 (crear_rasante): diccionario de AutoCAD; la clave de un estilo es su nombre (DBDictionary.NameAt)
