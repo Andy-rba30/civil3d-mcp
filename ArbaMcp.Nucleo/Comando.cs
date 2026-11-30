@@ -87,7 +87,7 @@ namespace ArbaMcp.Nucleo
             }
             if (nivel != 0 || enTexto) throw new ArgumentException("Los paréntesis (o las comillas) de la expresión LISP no cuadran: revísala antes de enviarla.");
             return "(progn (vl-load-com) (setq " + SimboloLisp + " (if (vl-catch-all-error-p (setq mcp:res (vl-catch-all-apply (function (lambda () " + e.Replace("\r", " ").Replace("\n", " ")
-                + "))))) (strcat \"" + PrefijoErrorLisp + "\" (vl-catch-all-error-message mcp:res)) (vl-prin1-to-string mcp:res))) (setvar \"" + VariableRespaldo + "\" (substr " + SimboloLisp + " 1 255)) (princ))\n";
+                + ")) nil))) (strcat \"" + PrefijoErrorLisp + "\" (vl-catch-all-error-message mcp:res)) (vl-prin1-to-string mcp:res))) (setvar \"" + VariableRespaldo + "\" (substr " + SimboloLisp + " 1 255)) (princ))\n";
         }
 
         /// <summary>

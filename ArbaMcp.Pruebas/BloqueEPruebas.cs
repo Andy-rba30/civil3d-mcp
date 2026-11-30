@@ -13,7 +13,7 @@ namespace ArbaMcp.Pruebas
         public void LispSeEnvuelveYSuValorSeLee()
         {
             string e = Comando.EnvolverLisp("(+ 1 2)");
-            Assert.Contains("(lambda () (+ 1 2))", e);
+            Assert.Contains("(vl-catch-all-apply (function (lambda () (+ 1 2))) nil)", e);   // la lista de argumentos es obligatoria
             Assert.Contains(Comando.SimboloLisp, e);
             Assert.EndsWith("(princ))\n", e);
             Assert.Equal(e.Count(c => c == '('), e.Count(c => c == ')'));

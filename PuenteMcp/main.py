@@ -439,6 +439,8 @@ async def comparar_con_ortofoto(modo: str, alineamiento: str, carpeta: str, desd
             return _a_texto(_error(f"No existe el alineamiento '{alineamiento}'. Usa listar_alineamientos."))
         desde = eje.get("inicio") if desde is None else desde
         hasta = eje.get("fin") if hasta is None else hasta
+        if desde is None or hasta is None:
+            return _a_texto(_error(f"No se pudo leer el rango del eje '{alineamiento}': pasa 'desde' y 'hasta'."))
     try:
         pks = ortofoto.progresivas(float(desde), float(hasta), float(paso))
     except ortofoto.ErrorOrtofoto as e:
@@ -676,7 +678,9 @@ async def _aplicar_peralte_con_norma(nombre: str, parametros: list, datos: dict)
                 salida["verificacion"] = {"verificado": False, "error": r_leido["error"] + " (el peralte sí se aplicó: "
                                           "míralo con listar_peralte)", "id_log": r_leido.get(CLAVE_ID_LOG)}
             else:
-                verificacion = norma_peralte.verificar_lectura(calculo["curvas"], r_leido["resultado"])
+                # revisión: con 'pis' solo se verifican las curvas que se escribieron
+                verificacion = norma_peralte.verificar_lectura(norma_peralte.filtrar_pis(calculo["curvas"], pis),
+                                                               r_leido["resultado"])
                 verificacion["id_log"] = r_leido.get(CLAVE_ID_LOG)
                 salida["verificacion"] = verificacion
         salida["ms_puente"] = ms()

@@ -1411,11 +1411,13 @@ namespace ArbaMcp
                         (tr, cor, i) =>
                         {
                             var it = items[i];
-                            var reg = BuscarRegion(BuscarLineaBase(cor, it.lineaBase), it.region);
+                            var blK = BuscarLineaBase(cor, it.lineaBase);
+                            var reg = BuscarRegion(blK, it.region);
                             var info = BuscarObjetivoInfo(tr, reg, it.sub, it.tipo, it.grupo, it.parametro).info;
                             var propios = ResolverObjetivos(tr, db, it.tipo, it.nombres, it.alPerfil, false, null).Cast<ObjectId>().ToList();
                             if (it.nombres.Count > 0 && ObjetivosMultiples.EsNinguno(it.nombres[0])) propios.Clear();
-                            string k = ObjetivosMultiples.Clave(it.lineaBase, reg.Name, info.SubassemblyName, it.tipo, info.AssemblyGroupName ?? it.grupo, info.LogicalName);
+                            // revisión: la clave con los nombres resueltos (línea base, región y grupo reales), no con lo que escribió el agente
+                            string k = ObjetivosMultiples.Clave(blK.Name, reg.Name, info.SubassemblyName, it.tipo, info.AssemblyGroupName ?? GrupoDeSubensamblaje(tr, reg.AssemblyId, info.SubassemblyName), info.LogicalName);
                             var prueba = ObjetivosMultiples.Combinar(originales.TryGetValue(k, out var o0) ? o0 : IdsObjetivo(info),
                                 (grupos.TryGetValue(k, out var g0) ? g0 : new List<int>()).Select(j => (items[j].agregar, (IEnumerable<ObjectId>)nuevos[j])).Append((it.agregar, propios)).ToList());
                             var col = new ObjectIdCollection(); foreach (var id in prueba) col.Add(id);

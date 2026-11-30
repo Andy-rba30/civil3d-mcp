@@ -27,11 +27,14 @@ namespace ArbaMcp.Pruebas
         }
 
         [Fact]
-        public void PegadoReconoceElOrigenPorNombreAunqueElTipoSeaElBase()
+        public void PegadoPorNombreSoloEnOperacionesDePegado()
         {
             var op = PegadoSuperficie.Leer(new SurfaceOperation { SurfaceName = " Terreno " }, typeof(IdFalso), o => o.ToString());
             Assert.False(PegadoSuperficie.EsPegado(op.Tipo));
-            Assert.True(PegadoSuperficie.EstaPegada(new[] { op }, "1", "terreno"));
+            Assert.False(PegadoSuperficie.EstaPegada(new[] { op }, "1", "terreno"));   // revisión: sería un falso positivo
+            var pegado = new PegadoSuperficie.Operacion { Tipo = "SurfaceOperationPasteSurface" };
+            pegado.Textos["SurfaceName"] = "Terreno";
+            Assert.True(PegadoSuperficie.EstaPegada(new[] { op, pegado }, "1", "terreno"));
         }
 
         [Fact]

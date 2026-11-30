@@ -236,6 +236,7 @@ namespace Autodesk.AutoCAD.ApplicationServices
         public event EventHandler LispEnded;
         public event EventHandler LispCancelled;
         public object GetLispSymbol(string nombre) => null;
+        public void SetLispSymbol(string nombre, object valor) { }
     }
     public class DocumentCollectionEventArgs : EventArgs { public Document Document => new Document(); }
     public delegate void DocumentCollectionEventHandler(object sender, DocumentCollectionEventArgs e);

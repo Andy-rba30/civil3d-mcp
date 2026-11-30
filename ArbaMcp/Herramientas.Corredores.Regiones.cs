@@ -84,6 +84,11 @@ namespace ArbaMcp
                 }
                 return l;
             }
+            if (o is Civ.FeatureLine fl)
+            {
+                foreach (Autodesk.AutoCAD.Geometry.Point3d p in fl.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints)) l.Add(new Punto2(p.X, p.Y));
+                return l;
+            }
             if (o is Curve c)
             {
                 double largo = c.GetDistanceAtParameter(c.EndParam);
@@ -93,11 +98,6 @@ namespace ArbaMcp
                     l.Add(new Punto2(p.X, p.Y));
                     if (d >= largo) break;
                 }
-                return l;
-            }
-            if (o is Civ.FeatureLine fl)
-            {
-                foreach (Autodesk.AutoCAD.Geometry.Point3d p in fl.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints)) l.Add(new Punto2(p.X, p.Y));
                 return l;
             }
             return null;
@@ -216,11 +216,13 @@ namespace ArbaMcp
         {
             public string Nombre; public double Inicio, Fin; public ObjectId Ensamblaje;
             public Dictionary<string, object> Frecuencias; public List<ObjetivoCopiado> Objetivos = new List<ObjetivoCopiado>();
+            public List<double> Estaciones = new List<double>();
         }
 
         private static RegionCopiada CopiarRegion(Transaction tr, Civ.BaselineRegion r)
         {
             var c = new RegionCopiada { Nombre = r.Name, Inicio = r.StartStation, Fin = r.EndStation, Ensamblaje = r.AssemblyId, Frecuencias = EstadoFrecuencias(r) };
+            c.Estaciones = Seguro(() => r.AdditionalStations().ToList(), new List<double>());
             foreach (Civ.SubassemblyTargetInfo info in r.GetTargets())
                 c.Objetivos.Add(new ObjetivoCopiado
                 {
@@ -327,10 +329,17 @@ namespace ArbaMcp
                             var bl = LineaBaseOUnica(cor, lineaBase);
                             var reg = BuscarRegion(bl, region);
                             double finAntiguo = reg.EndStation;
+                            // revisión: el éxito de Split se mide por el número de regiones, y la nueva es la que no estaba antes
+                            var antesSplit = RegionesDe(bl).Select(r => (r.Name, r.StartStation, r.EndStation)).ToList();
                             Civ.BaselineRegion nueva = null;
-                            try { reg.Split(pk); nueva = RegionesDe(bl).FirstOrDefault(r => !ReferenceEquals(r, reg) && Math.Abs(r.StartStation - pk) < 1e-4 && r.Name != reg.Name); }
-                            catch { nueva = null; }
-                            if (nueva == null && Math.Abs(reg.EndStation - finAntiguo) < 1e-9)
+                            bool partida = false;
+                            try { reg.Split(pk); partida = bl.BaselineRegions.Count > antesSplit.Count; }
+                            catch (MissingMethodException) { partida = false; }
+                            catch (NotImplementedException) { partida = false; }
+                            if (partida)
+                                nueva = RegionesDe(bl).FirstOrDefault(r => !antesSplit.Any(x => x.Name == r.Name && Math.Abs(x.StartStation - r.StartStation) < 1e-6 && Math.Abs(x.EndStation - r.EndStation) < 1e-6)
+                                                                         && !string.Equals(r.Name, reg.Name, StringComparison.Ordinal));
+                            else
                             {
                                 reg.EndStation = pk;
                                 nueva = bl.BaselineRegions.Add(nombreNueva, reg.AssemblyId, pk, finAntiguo);
@@ -344,10 +353,11 @@ namespace ArbaMcp
                                 catch (Exception ex) { ctx.Avisos.Add("No se copiaron los objetivos a la región nueva: " + ex.Message + ". Asígnalos con asignar_objetivo."); }
                             }
                             // 1.25.0: Split la llama «R01 [Copiar]»; se le pone el nombre siguiente
-                            if (nueva != null && !string.Equals(nueva.Name, nombreNueva, StringComparison.Ordinal))
+                            if (nueva == null) ctx.Avisos.Add("Split partió la región pero no se reconoció cuál es la nueva: renómbrala con regiones accion=renombrar (mira listar_regiones).");
+                            else if (!string.Equals(nueva.Name, nombreNueva, StringComparison.Ordinal))
                             {
                                 try { nueva.Name = nombreNueva; }
-                                catch (Exception ex) { ctx.Avisos.Add("No se pudo llamar '" + nombreNueva + "' a la región nueva (BaselineRegion.Name): " + Raiz(ex).Message + "; queda '" + nueva.Name + "'."); }
+                                catch (Exception ex) { ctx.Avisos.Add("No se pudo llamar '" + nombreNueva + "' a la región nueva (BaselineRegion.Name): " + Raiz(ex).Message + "; queda '" + nueva.Name + "'."); nombreNueva = nueva.Name; }
                             }
                         },
                         "Dividir la región '" + region + "' en la progresiva " + pk.ToString(CultureInfo.InvariantCulture),
@@ -433,7 +443,12 @@ namespace ArbaMcp
                     string estilo = Requerido(a, "estilo_codigos").Trim();
                     ObjectId idEstilo = ObjectId.Null;
                     return CambiarCorredor(ctx, corredor,
-                        (tr, cor) => new Dictionary<string, object> { ["estilo_codigos"] = NombreDe(tr, Api.Leer<ObjectId>(cor, ObjectId.Null, "CodeSetStyleId")) ?? Api.Leer<string>(cor, null, "CodeSetStyleName") },
+                        (tr, cor) =>
+                        {
+                            // El nombre de un estilo no se lee por reflexión (validado el 28/11/2026): NombreDeEstilo
+                            var idLeido = Api.Leer<ObjectId>(cor, ObjectId.Null, "CodeSetStyleId");
+                            return new Dictionary<string, object> { ["estilo_codigos"] = idLeido.IsNull ? Api.Leer<string>(cor, null, "CodeSetStyleName") : NombreDeEstilo(tr, idLeido) };
+                        },
                         (tr, cor) => { idEstilo = EstiloPorNombre(tr, "CodeSetStyles", estilo, "estilo_codigos"); return new Dictionary<string, object> { ["estilo_codigos"] = NombreDeEstilo(tr, idEstilo) }; },
                         (tr, cor) =>
                         {
@@ -455,7 +470,12 @@ namespace ArbaMcp
             bool quitarSuperficies = Bool(a, "quitar_superficies", false);
             var db = ctx.Db;
             string rutaJson = null;
-            Dictionary<string, object> Leer(Transaction tr, Civ.Corridor cor) => EstadoRegiones(tr, LineaBaseOUnica(cor, lineaBase));
+            // revisión: se comparan el número de regiones y sus nombres; los rangos se comprueban aparte con ±0,01
+            Dictionary<string, object> Leer(Transaction tr, Civ.Corridor cor)
+            {
+                var bl = LineaBaseOUnica(cor, lineaBase);
+                return new Dictionary<string, object> { ["linea_base"] = bl.Name, ["n_regiones"] = bl.BaselineRegions.Count, ["nombres"] = RegionesDe(bl).Select(r => r.Name).ToList(), ["regiones"] = EstadoRegiones(tr, bl)["regiones"] };
+            }
             return CambiarCorredor(ctx, corredor, Leer,
                 (tr, cor) =>
                 {
@@ -474,11 +494,12 @@ namespace ArbaMcp
                         else if (t.Ensamblaje == null) throw new ArgumentException("Tramo " + t.Indice + ": una región nueva (sin region_vieja) necesita 'ensamblaje'.");
                         if (t.Ensamblaje != null) BuscarEnsamblaje(tr, t.Ensamblaje);
                     }
+                    ctx.Avisos.Add("rehacer borra el corredor y crea otro: lo que dependa de él (superficies de volumen con su Datum, superficies con las suyas pegadas, grupos de líneas de muestreo que lo muestrean) hay que revisarlo después.");
                     return new Dictionary<string, object>
                     {
                         ["linea_base"] = bl.Name,
                         ["n_regiones"] = plan.Count(x => !x.Hueco),
-                        ["regiones"] = plan.Where(x => !x.Hueco).Select(t => t.Nombre + " [" + N(t.Desde) + "-" + N(t.Hasta) + "] " + (t.Ensamblaje ?? NombreDe(tr, BuscarRegion(bl, t.RegionVieja).AssemblyId))).ToList()
+                        ["nombres"] = plan.Where(x => !x.Hueco).Select(t => t.Nombre).ToList()
                     };
                 },
                 (tr, cor) =>
@@ -517,16 +538,35 @@ namespace ArbaMcp
                         var origen = t.RegionVieja != null ? Vieja(t.RegionVieja) : viejas.FirstOrDefault();
                         var frec = t.Frecuencias.Count > 0 ? t.Frecuencias : origen?.Frecuencias.Where(kv => kv.Value is double).ToDictionary(kv => kv.Key, kv => (double)kv.Value) ?? new Dictionary<string, double>();
                         if (frec.Count > 0 && reg.AppliedAssemblySetting != null) AplicarFrecuencias(reg, frec);
-                        if (t.RegionVieja != null) PonerObjetivosCopiados(tr, reg, Vieja(t.RegionVieja), ctx.Avisos);
+                        if (t.RegionVieja != null)
+                        {
+                            PonerObjetivosCopiados(tr, reg, Vieja(t.RegionVieja), ctx.Avisos);
+                            // revisión: las estaciones adicionales de la región vieja que caen en el tramo nuevo
+                            foreach (var st in Vieja(t.RegionVieja).Estaciones.Where(s => s > t.Desde + 1e-6 && s < t.Hasta - 1e-6))
+                            {
+                                try { reg.AddStation(st, "MCP regiones rehacer"); }
+                                catch (Exception ex) { ctx.Avisos.Add("No se pudo copiar la estación adicional " + N(st) + " a '" + t.Nombre + "': " + Raiz(ex).Message); }
+                            }
+                        }
                         foreach (var e in t.Objetivos) AplicarAsignacionEnRegion(tr, db, nuevo, reg, e, "Tramo " + t.Indice + " (" + t.Nombre + ")");
                     }
                     if (!capa.IsNull) { try { nuevo.LayerId = capa; } catch (Exception ex) { ctx.Avisos.Add("No se pudo poner la capa del corredor viejo: " + Raiz(ex).Message); } }
                     if (!estiloCodigos.IsNull) { try { Api.Asignar(nuevo, estiloCodigos, "CodeSetStyleId"); } catch (Exception ex) { ctx.Avisos.Add("No se pudo copiar el estilo de códigos: " + Raiz(ex).Message); } }
+                    // revisión: el viejo cambia de nombre antes de borrarse, por si Civil 3D lo cuenta hasta confirmar
+                    cor.Name = nombre + " (viejo " + DateTime.Now.ToString("HHmmss") + ")";
                     cor.Erase();
                     nuevo.Name = nombre;
                     try { nuevo.Rebuild(); }
                     catch (Exception ex) { throw new InvalidOperationException("El corredor rehecho no se pudo reconstruir (Corridor.Rebuild: " + Raiz(ex).Message + "). Nada queda escrito."); }
                     lock (UltimaReconstruccion) UltimaReconstruccion[nombre] = DateTime.Now;
+                    // revisión: los rangos, con ±0,01 (Civil 3D puede recortarlos al de la línea base)
+                    var leidas = RegionesDe(nuevo.Baselines.Cast<Civ.Baseline>().First());
+                    foreach (var t in tramos)
+                    {
+                        var r = leidas.FirstOrDefault(x => string.Equals(x.Name, t.Nombre, StringComparison.OrdinalIgnoreCase));
+                        if (r == null || Math.Abs(r.StartStation - t.Desde) > 0.01 || Math.Abs(r.EndStation - t.Hasta) > 0.01)
+                            throw new InvalidOperationException("La región '" + t.Nombre + "' del corredor rehecho no quedó de " + N(t.Desde) + " a " + N(t.Hasta) + (r == null ? " (no está)" : " (quedó de " + N(r.StartStation) + " a " + N(r.EndStation) + ")") + ". Nada queda escrito.");
+                    }
                 },
                 "Rehacer el corredor '" + corredor + "' con un plan de " + plan.Count(x => !x.Hueco) + " regiones",
                 () => new { copia_regiones = rutaJson, plan = plan.Select(t => t.ComoDiccionario()).ToList(), siguiente_paso = "Comprueba con listar_regiones, listar_objetivos y estado_corredor (y regiones accion=verificar)." });

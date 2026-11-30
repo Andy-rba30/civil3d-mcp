@@ -44,8 +44,9 @@ namespace ArbaMcp.Nucleo
         public static bool EstaPegada(IEnumerable<Operacion> operaciones, string idOrigen, string nombreOrigen)
         {
             var l = (operaciones ?? Enumerable.Empty<Operacion>()).Where(o => o != null).ToList();
+            // Por nombre solo cuentan las operaciones de pegado (una de otro tipo con ese texto sería un falso positivo); por id, cualquiera
             return l.Where(o => EsPegado(o.Tipo)).Any(o => NombraOrigen(o, idOrigen, nombreOrigen))
-                || l.Any(o => NombraOrigen(o, idOrigen, nombreOrigen));
+                || l.Any(o => NombraOrigen(o, idOrigen, null));
         }
 
         /// <summary>

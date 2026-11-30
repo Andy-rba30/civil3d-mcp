@@ -441,7 +441,13 @@ namespace ArbaMcp
                             // 1.25.0 (A4): reemplazar borra antes los bordes de este eje con esos nombres, en la misma transacción
                             foreach (var idViejo in aBorrar)
                             {
-                                try { tr.GetObject(idViejo, OpenMode.ForWrite).Erase(); }
+                                try
+                                {
+                                    // revisión: cambia de nombre antes de borrarse, porque el nuevo se crea con el mismo nombre en esta transacción
+                                    var viejo = (CivAlignment)tr.GetObject(idViejo, OpenMode.ForWrite);
+                                    viejo.Name = viejo.Name + " (viejo " + DateTime.Now.ToString("HHmmss") + ")";
+                                    viejo.Erase();
+                                }
                                 catch (Exception ex) { throw ErrorDeCivil3d(ex, "Civil 3D no dejó borrar el borde '" + NombreAlineamiento(tr, idViejo) + "' para reemplazarlo (DBObject.Erase)"); }
                             }
                             ObjectId idIzq;

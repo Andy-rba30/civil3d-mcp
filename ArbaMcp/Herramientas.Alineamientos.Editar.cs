@@ -133,6 +133,15 @@ namespace ArbaMcp
             return id;
         }
 
+        /// <summary>Revisión: avisa si el eje o sus perfiles son objetivo de algún corredor (se perderían al borrarlos).</summary>
+        private static void AvisarObjetivosQueSePierden(Transaction tr, CivAlignment al, List<string> avisos)
+        {
+            var ids = new List<ObjectId> { al.ObjectId };
+            foreach (ObjectId p in al.GetProfileIds()) ids.Add(p);
+            var usan = CorredoresQueApuntanA(tr, ids);
+            if (usan.Count > 0) avisos.Add("El eje o sus perfiles son objetivo en los corredores " + string.Join(", ", usan) + ": esos objetivos se pierden. Reasígnalos después con asignar_objetivos y reconstruye.");
+        }
+
         private static Dictionary<string, object> EstadoEje(Transaction tr, CivAlignment al) => new Dictionary<string, object>
         {
             ["alineamiento"] = al.Name,
@@ -282,6 +291,11 @@ namespace ArbaMcp
                             ? Rasante.LeerPvis(JsonArg(a, "pvis"), null).Select(p => new PviEditable { Progresiva = p.Progresiva, Cota = p.Cota, LongitudCurva = p.LongitudPedida }).ToList()
                             : EdicionEjes.Editar(antesPvis, accion, a);
                         lineasBase = LineasBaseQueUsan(tr, idAlOrigen, idViejo);
+                        // revisión: una rasante usada como objetivo de elevación quedaría apuntando a la borrada
+                        var comoObjetivo = CorredoresQueApuntanA(tr, new List<ObjectId> { idViejo });
+                        if (comoObjetivo.Count > 0) ctx.Avisos.Add("La rasante es objetivo (de elevación) en los corredores " + string.Join(", ", comoObjetivo) + ": la nueva es otro objeto y esos objetivos se pierden. Reasígnalos con asignar_objetivos (tipo elevacion) y reconstruye.");
+                        if (Seguro(() => viejo.Entities.Cast<Civ.ProfileEntity>().Any(x => x.EntityType.ToString().IndexOf("Circular", StringComparison.OrdinalIgnoreCase) >= 0 || x.EntityType.ToString().IndexOf("Asymmetric", StringComparison.OrdinalIgnoreCase) >= 0), false) && string.IsNullOrWhiteSpace(Str(a, "tipo_curva")))
+                            ctx.Avisos.Add("La rasante tiene curvas circulares o asimétricas: se rehacen todas como parábola simétrica (pasa tipo_curva para cambiarlo).");
                         if (lineasBase.Count > 0) ctx.Avisos.Add("Las líneas base " + string.Join(", ", lineasBase) + " usan esta rasante: pasan a la nueva (Baseline.SetAlignmentAndProfile). Reconstruye esos corredores después.");
                     }
                     var alDest = (CivAlignment)tr.GetObject(idAlDestino, OpenMode.ForRead);
@@ -313,12 +327,15 @@ namespace ArbaMcp
                             foreach (Civ.Baseline bl in cor.Baselines)
                             {
                                 if (Seguro(() => bl.ProfileId, ObjectId.Null) != idViejo) continue;
-                                cor.UpgradeOpen();
+                                if (!cor.IsWriteEnabled) cor.UpgradeOpen();
                                 try { bl.SetAlignmentAndProfile(idAlDestino, id); }
                                 catch (Exception ex) { throw new InvalidOperationException("No se pudo pasar la línea base '" + bl.Name + "' del corredor '" + cor.Name + "' a la rasante nueva (Baseline.SetAlignmentAndProfile: " + Raiz(ex).Message + "). Nada queda escrito."); }
                             }
                         }
-                        tr.GetObject(idViejo, OpenMode.ForWrite).Erase();
+                        // revisión: la vieja cambia de nombre antes de borrarse (por si Civil 3D la cuenta hasta confirmar)
+                        var vieja = (CivProfile)tr.GetObject(idViejo, OpenMode.ForWrite);
+                        vieja.Name = nombrePerfil + " (vieja " + DateTime.Now.ToString("HHmmss") + ")";
+                        vieja.Erase();
                         ((CivProfile)tr.GetObject(id, OpenMode.ForWrite)).Name = nombrePerfil;
                     }
                     return id;
@@ -405,6 +422,7 @@ namespace ArbaMcp
                             if (usan.Count > 0) throw new ArgumentException("El eje '" + al.Name + "' es la línea base de " + string.Join(", ", usan) + ": cambia o borra antes esos corredores.");
                             var hijos = Seguro(() => al.GetChildOffsetAlignmentIds().Cast<ObjectId>().Select(x => NombreAlineamiento(tr, x)).ToList(), new List<string>());
                             if (hijos.Count > 0) avisosEdicion.Add("El eje tiene bordes (" + string.Join(", ", hijos) + "): quedarán sin eje; bórralos o rehazlos (por verificar qué hace Civil 3D con ellos).");
+                            AvisarObjetivosQueSePierden(tr, al, avisosEdicion);
                             esperado["existe"] = false;
                             break;
                         }
@@ -435,6 +453,10 @@ namespace ArbaMcp
                             if (vistas > 0) avisosEdicion.Add("Las " + vistas + " vistas de perfil del eje viejo se borran con él: créalas otra vez con crear_perfil_terreno_y_vista.");
                             var hijos = Seguro(() => al.GetChildOffsetAlignmentIds().Cast<ObjectId>().Select(x => NombreAlineamiento(tr, x)).ToList(), new List<string>());
                             if (hijos.Count > 0) avisosEdicion.Add("El eje tiene bordes (" + string.Join(", ", hijos) + "): siguen colgados del eje viejo; rehazlos con crear_bordes_calzada (reemplazar) sobre el nuevo.");
+                            AvisarObjetivosQueSePierden(tr, al, avisosEdicion);
+                            var noFg = al.GetProfileIds().Cast<ObjectId>().Where(x => Seguro(() => ((CivProfile)tr.GetObject(x, OpenMode.ForRead)).ProfileType.ToString(), "") != "FG").Select(x => NombreDe(tr, x)).ToList();
+                            if (noFg.Count > 0) avisosEdicion.Add("Los perfiles que no son rasante (" + string.Join(", ", noFg) + ") no se reproyectan y se pierden: crea el de terreno otra vez con crear_perfil_terreno_y_vista.");
+                            if (Seguro(() => LeerPeralte(al, new HashSet<string>()).TienePeralte, false)) avisosEdicion.Add("El peralte del eje viejo se pierde: aplícalo otra vez con aplicar_peralte en el nuevo.");
                             esperado["alineamiento"] = al.Name;
                             esperado["numero_curvas"] = planNuevo.NumeroCurvas;
                             break;
@@ -527,6 +549,7 @@ namespace ArbaMcp
                                     ctx.Avisos.AddRange(planR.Avisos.Select(x => "Rasante '" + pr.Name + "': " + x));
                                     ConstruirRasante(tr, pr.Name, idNuevo, pr.LayerId, Seguro(() => ((Civ.Entity)pr).StyleId, ObjectId.Null), ConjuntoEtiquetasPerfilPorDefecto(tr, new List<string>(), out _), planR, Rasante.ParabolaSimetrica);
                                 }
+                            al.Name = nombre + " (viejo " + DateTime.Now.ToString("HHmmss") + ")";
                             al.Erase();
                             nuevo.Name = nombre;
                             return idNuevo;
@@ -548,7 +571,7 @@ namespace ArbaMcp
                         using (var tr = db.TransactionManager.StartTransaction())
                         {
                             var curvas = CurvasDelAlineamiento((CivAlignment)tr.GetObject(idAl, OpenMode.ForRead));
-                            double r = Convert.ToDouble(curvas.Last()["radio"] ?? 0.0);
+                            double r = curvas.Count == 0 ? 0 : Convert.ToDouble(curvas.Last()["radio"] ?? 0.0);
                             if (Math.Abs(r - radioUnir.Value) > 0.01) ctx.Avisos.Add("La curva de unión quedó con radio " + r + " (se pidió " + radioUnir.Value + "): revísala en Civil 3D.");
                             tr.Commit();
                         }

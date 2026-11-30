@@ -753,6 +753,9 @@ namespace ArbaMcp
                 var d = DocActivo();
                 if (Convert.ToInt32(AcApp.GetSystemVariable("CMDACTIVE")) > 0)
                     throw new InvalidOperationException("Hay un comando activo en Civil 3D; termínalo o cancélalo antes de evaluar LISP.");
+                // revisión: se vacían antes el símbolo y la variable de respaldo, para no leer el valor de una llamada anterior
+                try { d.SetLispSymbol(Comando.SimboloLisp, null); } catch (Exception ex) { Historial.Registrar("ejecutar_comando (lisp): SetLispSymbol falló: " + ex.Message); }
+                try { AcApp.SetSystemVariable(Comando.VariableRespaldo, ""); } catch { }
                 d.LispEnded += Fin;
                 d.LispCancelled += Cancelado;
                 doc = d;
@@ -760,6 +763,12 @@ namespace ArbaMcp
                 return true;
             }, ContextoEjecucion.Aplicacion, "ejecutar_comando (lisp)").Tarea;
             string estado = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs)) == tcs.Task ? tcs.Task.Result : "tiempo agotado";
+            if (estado == "tiempo agotado")
+            {
+                // Como ejecutar_comando: dos ESC para que la línea de comandos no se quede esperando (por ejemplo un getpoint)
+                Historial.Registrar("ejecutar_comando (lisp): tiempo agotado a los " + (timeoutMs / 1000) + " s, se envían ESC");
+                await HiloPrincipal.EjecutarInmediato(() => doc.SendStringToExecute("\x1B\x1B", false, false, false));
+            }
             var leido = await HiloPrincipal.Ejecutar(() =>
             {
                 doc.LispEnded -= Fin;
@@ -771,6 +780,8 @@ namespace ArbaMcp
                 return new[] { texto, fuente };
             }, ContextoEjecucion.Inmediato, "ejecutar_comando (lisp, leer)");
             var arr = (string[])leido;
+            if (estado != "terminado" || string.IsNullOrEmpty(arr[0]))
+                return new { resultado = estado, valor = (object)null, texto = arr[0], error_lisp = estado == "terminado" ? "La expresión no dejó valor (MCP:TXT vacío)." : "La expresión no terminó (" + estado + "): no se lee ningún valor.", fuente = arr[1], ms = reloj.ElapsedMilliseconds };
             var (valor, error) = Comando.ValorLisp(arr[0]);
             return new { resultado = estado, valor, texto = arr[0], error_lisp = error, fuente = arr[1], ms = reloj.ElapsedMilliseconds };
         }
