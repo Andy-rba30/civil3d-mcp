@@ -78,7 +78,7 @@ exacta del fallo (`dividir`, `borrar`, `_.UNDO 1`, dos simulaciones de `rehacer`
 y un `rehacer` con el `_.UNDO 1` 10 s después desde otra conexión. **Las cuatro deshicieron el `rehacer`.** La
 explicación más probable es la ya conocida del zoom: alguna acción de vista en la ventana de Civil 3D entre las dos
 llamadas (encuadre, rueda del ratón, ViewCube) deja su propia entrada (`Zoom`, `Intellizoom`, `Viewcubeaction`) y el
-`_.UNDO 1` deshace esa. No se pudo confirmar mirando el menú Deshacer. No cambia el veredicto: el plugin deja una sola
+`_.UNDO 1` deshace esa. El dueño dice que puede que fuera él, moviendo la vista en ese momento; no se miró el menú Deshacer para confirmarlo. No cambia el veredicto: el plugin deja una sola
 entrada por escritura; conviene mirar el menú Deshacer antes de un `_.UNDO 1` si alguien está tocando la ventana.
 
 ## No mirado en pantalla
