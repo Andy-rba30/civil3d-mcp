@@ -220,7 +220,7 @@ def test_recuento_de_herramientas_1_24_0(servidor, puente):
     """1.25.0, bloque B: 67 del plugin (regiones sustituye a dividir_region y establecer_rango_region) y 72 en total;
     bloque C: 65 y 70 (superficie sustituye a pegar_superficie, agregar_linea_rotura_superficie y
     agregar_contorno_superficie_corredor); bloque D: 67 y 72 (editar_alineamiento y editar_rasante); bloque E: 67 y 73 (landxml sustituye a
-    exportar_landxml y el puente suma comparar_con_ortofoto).
+    exportar_landxml y el puente suma comparar_con_ortofoto). 1.26.0: 67 y 74 (el puente suma optimizar_geometria).
     1.23.0: 63 herramientas del plugin (60 de la 1.22.0 + listar_paleta_subensamblajes, crear_ensamblaje y
     cambiar_parametros_subensamblaje y leer_pkt de la 1.23.0 + generar_pkt, crear_estilo_codigos, cambiar_colores_estilo_codigos y asignar_estilo_ensamblaje de la 1.24.0: 68)
     y 73 en total con las 5 del puente (comprobar_pkt desde 1.24.0) con las 4 del puente, publicadas por GET /tools del servidor falso."""
@@ -237,7 +237,7 @@ def test_recuento_de_herramientas_1_24_0(servidor, puente):
     r = ejecutar(puente.sincronizar_herramientas())
     assert r["estado"] == "ok" and len(r["añadidas"]) == 67
     expuestas = {h.name for h in ejecutar(puente.mcp.list_tools())}
-    assert len(expuestas) == 73 and puente.HERRAMIENTAS_LOCALES <= expuestas
+    assert len(expuestas) == 74 and puente.HERRAMIENTAS_LOCALES <= expuestas
 
 
 # ---------------------------------------------------------------------------------------------- id_log (1.6.0)
