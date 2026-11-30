@@ -867,7 +867,12 @@ async def update_tools_loop():
 # Herramientas retiradas o renombradas: nombre viejo → con qué sustituirlo. En 1.3.0 no se retira ninguna; el
 # mecanismo queda listo (como en revit-mcp): si un cliente llama a un nombre de esta tabla, recibe el mensaje en vez
 # del "Unknown tool" genérico del SDK.
-HERRAMIENTAS_RETIRADAS = {}
+# 1.25.0: herramientas absorbidas por otras con acciones (no llenar el MCP de herramientas, PLAN_1.25.md). Nunca se
+# borra un nombre sin dejar aquí su sustituta.
+HERRAMIENTAS_RETIRADAS = {
+    "dividir_region": "regiones(accion=\"dividir\", corredor=..., region=..., pk=...)",
+    "establecer_rango_region": "regiones(accion=\"rango\", corredor=..., region=..., inicio=..., fin=...)",
+}
 
 
 def mensaje_retirada(nombre: str) -> str:

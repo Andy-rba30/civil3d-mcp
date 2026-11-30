@@ -160,6 +160,8 @@ namespace ArbaMcp
                     P("superficie_objetivo", "string", "Superficie de terreno para los objetivos de superficie (taludes). Si falta: la única superficie del dibujo que no sea de un corredor; con varias, error con la lista; sin ninguna, el corredor se crea sin objetivos. \"ninguna\" = sin objetivos"),
                     P("linea_base", "string", "Nombre de la línea base (por defecto \"" + Corredor.LineaBasePorDefecto + "\")"),
                     P("region", "string", "Nombre de la región (por defecto \"" + Corredor.RegionPorDefecto + "\")"),
+                    P("regiones", "json", "Desde 1.25.0: plan de regiones en una sola llamada, en orden: [{\"desde\": 0, \"hasta\": 120}, {\"desde\": 120, \"hasta\": 140, \"ensamblaje\": null}, {\"desde\": 140, \"hasta\": 300, \"ensamblaje\": \"Seccion B\", \"frecuencias\": 5, \"objetivos\": [{\"subensamblaje\": \"...\", \"tipo\": \"desplazamiento\", \"objetivo\": \"Borde izq\"}]}]. Sin 'ensamblaje' usa el del parámetro; ensamblaje null = tramo sin región (hueco). 'frecuencias': número o {tangentes, curvas, espirales, perfil}. 'objetivos': como los elementos de asignar_objetivos (sin región ni línea base). Nombres R01, R02... (o 'nombre'). Con 'regiones' no se pasan 'inicio', 'fin' ni 'region'"),
+                    P("estilo_codigos", "string", "Desde 1.25.0: estilo de conjunto de códigos del corredor (con «Basic» el corredor no se ve en el estilo visual realista); por defecto el que ponga Civil 3D"),
                     P("simular", "boolean", "Con true comprueba nombre libre, eje, rasante, ensamblaje, superficie, rango y frecuencia y devuelve el corredor previsto sin tocar el dibujo (ni copia)")
                 },
                 Ejecutar = a => Escritura.Ejecutar(HerramientaCrearCorredor, a, ctx =>
@@ -175,6 +177,20 @@ namespace ArbaMcp
                     string nombreLb = Corredor.NombreLineaBase(Str(a, "linea_base"));
                     string nombreRegion = Corredor.NombreRegion(Str(a, "region"));
                     var frecuencias = Corredor.Frecuencias(frecuencia);
+                    // 1.25.0 (B): plan de regiones y estilo de códigos
+                    List<TramoPlan> plan = null;
+                    if (Tiene(a, "regiones"))
+                    {
+                        if (Tiene(a, "inicio") || Tiene(a, "fin") || Tiene(a, "region")) throw new ArgumentException("Con 'regiones' no se pasan 'inicio', 'fin' ni 'region': cada tramo lleva su desde, hasta y nombre.");
+                        plan = PlanRegiones.Leer(JsonArg(a, "regiones"), false);
+                        var primero = plan.First(t => !t.Hueco);
+                        inicioPedido = primero.Desde; finPedido = primero.Hasta;
+                        nombreRegion = primero.Nombre;
+                        if (primero.Ensamblaje != null) nombreEns = primero.Ensamblaje;
+                    }
+                    string estiloCodigos = Str(a, "estilo_codigos");
+                    ObjectId idEstiloCodigos = ObjectId.Null;
+                    var regionesLeidas = new List<(string nombre, double ini, double fin)>();
 
                     ObjectId idAl = ObjectId.Null, idPerfil = ObjectId.Null, idEns = ObjectId.Null, idSu = ObjectId.Null, idCapa = ObjectId.Null;
                     string nombreAlReal = nombreAl, nombrePerfilReal = nombrePerfil, nombreEnsReal = nombreEns, nombreSuperficie = null, tipoPerfil = null, capaPrevista = null;
@@ -200,7 +216,7 @@ namespace ArbaMcp
                     object estadoCorredor = null;
                     Dictionary<string, object> frecuenciasLeidas = null;
 
-                    var esperado = new Dictionary<string, object> { ["existe"] = true, ["numero_lineas_base"] = 1, ["numero_regiones"] = 1 };
+                    var esperado = new Dictionary<string, object> { ["existe"] = true, ["numero_lineas_base"] = 1, ["numero_regiones"] = plan == null ? 1 : plan.Count(t => !t.Hueco) };
                     foreach (var kv in frecuencias) esperado[kv.Key] = N(kv.Value);
 
                     Dictionary<string, object> EstadoPrevisto()
@@ -213,7 +229,7 @@ namespace ArbaMcp
                             ["linea_base"] = nombreLb,
                             ["alineamiento"] = nombreAlReal,
                             ["perfil"] = nombrePerfilReal,
-                            ["numero_regiones"] = 1,
+                            ["numero_regiones"] = plan == null ? 1 : plan.Count(t => !t.Hueco),
                             ["region"] = nombreRegion,
                             ["ensamblaje"] = nombreEnsReal,
                             ["inicio"] = N(rango.Inicio),
@@ -224,6 +240,8 @@ namespace ArbaMcp
                         d["objetivos_superficie"] = null;   // se conocen al crear la región
                         d["esta_desactualizado"] = false;
                         d["capa"] = capaPrevista;           // null: no se encontró la de la configuración (aviso) y la pone Civil 3D
+                        if (plan != null) d["plan_regiones"] = plan.Select(t => t.ComoDiccionario()).ToList();
+                        if (estiloCodigos != null) d["estilo_codigos"] = estiloCodigos;
                         return d;
                     }
 
@@ -279,6 +297,14 @@ namespace ArbaMcp
 
                             rango = Corredor.Rango(al.StartingStation, al.EndingStation, pr.StartingStation, pr.EndingStation, inicioPedido, finPedido, al.Name, pr.Name);
                             ctx.Avisos.AddRange(rango.Avisos);
+                            if (plan != null)
+                            {
+                                // 1.25.0 (B): el plan entero dentro del tramo común del eje y la rasante, en orden y sin solapes
+                                var comun = Corredor.Rango(al.StartingStation, al.EndingStation, pr.StartingStation, pr.EndingStation, null, null, al.Name, pr.Name);
+                                PlanRegiones.Validar(plan, comun.Inicio, comun.Fin);
+                                foreach (var t in plan.Where(x => !x.Hueco && x.Ensamblaje != null)) BuscarEnsamblajeParaCorredor(tr, t.Ensamblaje);
+                            }
+                            if (estiloCodigos != null) idEstiloCodigos = EstiloPorNombre(tr, "CodeSetStyles", estiloCodigos.Trim(), "estilo_codigos");
                             string avisoFrecuencia = Corredor.AvisoFrecuencia(frecuencia, rango.Longitud);
                             if (avisoFrecuencia != null) ctx.Avisos.Add(avisoFrecuencia);
 
@@ -390,6 +416,38 @@ namespace ArbaMcp
                             }
                             else caminoObjetivos = "sin_superficie";
 
+                            // 1.25.0 (B): el resto del plan de regiones en la misma transacción
+                            if (plan != null)
+                            {
+                                var tramos = plan.Where(t => !t.Hueco).ToList();
+                                var regs = new List<Civ.BaselineRegion> { reg };
+                                foreach (var t in tramos.Skip(1))
+                                {
+                                    var idAsmT = t.Ensamblaje != null ? BuscarEnsamblajeParaCorredor(tr, t.Ensamblaje) : idEns;
+                                    var r = bl.BaselineRegions.Add(t.Nombre, idAsmT, t.Desde, t.Hasta);
+                                    if (r == null) throw new InvalidOperationException("BaselineRegionCollection.Add no devolvió la región '" + t.Nombre + "'. Nada queda escrito.");
+                                    regs.Add(r);
+                                }
+                                for (int i = 0; i < tramos.Count; i++)
+                                {
+                                    var t = tramos[i]; var r = regs[i];
+                                    if (r.AppliedAssemblySetting != null) AplicarFrecuencias(r, t.Frecuencias.Count > 0 ? t.Frecuencias : frecuencias);
+                                    if (i > 0 && !idSu.IsNull)
+                                    {
+                                        var col = r.GetTargets();
+                                        foreach (Civ.SubassemblyTargetInfo info in col)
+                                            if (TipoObjetivo(info) == "superficie") info.TargetIds = new ObjectIdCollection { idSu };
+                                        r.SetTargets(col);
+                                    }
+                                    foreach (var e in t.Objetivos) AplicarAsignacionEnRegion(tr, ctx.Db, cor, r, e, "regiones[" + t.Indice + "] (" + t.Nombre + ")");
+                                }
+                            }
+                            if (!idEstiloCodigos.IsNull)
+                            {
+                                try { if (Api.Tiene(cor, "CodeSetStyleId")) Api.Asignar(cor, idEstiloCodigos, "CodeSetStyleId"); else Api.Asignar(cor, estiloCodigos.Trim(), "CodeSetStyleName"); }
+                                catch (Exception ex) { ctx.Avisos.Add("No se pudo poner el estilo de códigos '" + estiloCodigos + "' al corredor: " + Raiz(ex).Message + ". Cámbialo con regiones accion=estilo_codigos."); }
+                            }
+
                             Reconstruir(cor);
                             return id;
                         },
@@ -436,6 +494,7 @@ namespace ArbaMcp
                             d["esta_desactualizado"] = Seguro(() => (bool?)cor.IsOutOfDate, null);
                             try { capa = cor.Layer; } catch { capa = null; }
                             d["capa"] = capa;
+                            if (bl != null) foreach (Civ.BaselineRegion r in bl.BaselineRegions) regionesLeidas.Add((r.Name, r.StartStation, r.EndStation));
                             estadoCorredor = EstadoCorredorInfo(tr, cor);
                             return d;
                         },
@@ -448,6 +507,17 @@ namespace ArbaMcp
                             if (motivo != null) throw new InvalidOperationException("El corredor '" + nombre + "' se creó pero " + motivo + "." + cola);
                             motivo = Corredor.MotivoObjetivosNoCoinciden(objetivosLeidos, caminoObjetivos == "sin_superficie" ? null : nombreSuperficie);
                             if (motivo != null) throw new InvalidOperationException("El corredor '" + nombre + "' se creó pero " + motivo + "." + cola);
+                            if (plan != null)
+                            {
+                                // 1.25.0 (B): cada región del plan con su rango (±0,01)
+                                foreach (var t in plan.Where(x => !x.Hueco))
+                                {
+                                    var r = regionesLeidas.FirstOrDefault(x => string.Equals(x.nombre, t.Nombre, StringComparison.OrdinalIgnoreCase));
+                                    if (r.nombre == null) throw new InvalidOperationException("El corredor '" + nombre + "' se creó pero no tiene la región '" + t.Nombre + "' del plan." + cola);
+                                    if (Math.Abs(r.ini - t.Desde) > 0.01 || Math.Abs(r.fin - t.Hasta) > 0.01)
+                                        throw new InvalidOperationException("El corredor '" + nombre + "' se creó pero la región '" + t.Nombre + "' quedó de " + N(r.ini) + " a " + N(r.fin) + " (se pidió " + N(t.Desde) + "-" + N(t.Hasta) + ")." + cola);
+                                }
+                            }
                             if (!string.Equals(lbLeida, nombreLb, StringComparison.OrdinalIgnoreCase))
                                 ctx.Avisos.Add("La línea base quedó con el nombre '" + lbLeida + "' (se pidió '" + nombreLb + "'): úsalo en listar_regiones y asignar_objetivo.");
                             if (!string.Equals(regionLeida, nombreRegion, StringComparison.OrdinalIgnoreCase))
@@ -484,6 +554,7 @@ namespace ArbaMcp
                             ms_reconstruccion = msReconstruccion,
                             capa,
                             capa_configuracion = capaPrevista,
+                            regiones = plan == null ? null : regionesLeidas.Select(r => new { nombre = r.nombre, inicio = N(r.ini), fin = N(r.fin) }).ToList(),
                             estado_corredor = estadoCorredor
                         }
                     };

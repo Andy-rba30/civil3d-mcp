@@ -43,6 +43,8 @@ namespace Autodesk.Civil
     public enum SuperelevationCriticalStationType { }
     public enum SuperelevationAttainmentRegionType { }
     public enum SuperelevationCrossSegmentType { }
+    // 1.25.0 (regiones verificar): puntos de una línea característica (por verificar el nombre del valor)
+    public enum FeatureLinePointType { AllPoints, PIPoints, ElevationPoints }
     public enum SuperelevationTransitionRegionType { }
 }
 

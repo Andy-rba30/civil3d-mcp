@@ -1161,3 +1161,18 @@ verificar** con `VALIDACION_125.md`:
 | método | `SuperelevationCriticalStationCollection.RemoveAt(int)`, `Count` y el índice `[i]` (en la colección de cada curva y en la del eje) | 2027 | `aplicar_peralte` (reemplazar) | usado en obra con `ejecutar_codigo` (28/11/2026); por verificar desde la herramienta |
 | método | `SuperelevationCriticalStation.SetSlope` en BeginAlignment y EndAlignment de un eje **sin curvas** | 2027 | `aplicar_peralte` (solo_bombeo) | por verificar |
 | propiedad | `Subassembly.Side` leído en la pieza de origen de `copiar_de` | 2027 | `crear_ensamblaje` | ya usado en `listar_ensamblajes`; por verificar en la copia |
+
+## 1.25.0, bloque B: herramienta `regiones` y `crear_corredor` con plan (escrita sin probar en Civil 3D)
+
+Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.md`.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `BaselineRegionCollection.Remove(BaselineRegion)` o `RemoveAt(int)` (por reflexión) | 2027 | `regiones` (borrar) | por verificar: la API COM no los tiene (obra, 29/11/2026); si la .NET tampoco, el error lista los miembros y propone `rehacer` |
+| propiedad | `BaselineRegion.Name` (escritura) | 2027 | `regiones` (dividir, renombrar) | por verificar |
+| método | `BaselineRegion.Split(double)` y el nombre que pone a la nueva («R01 [Copiar]») | 2027 | `regiones` (dividir) | ya usado en `dividir_region`; la nueva se busca por su progresiva inicial |
+| propiedad | `Corridor.CodeSetStyleId` (o `CodeSetStyleName`), por reflexión | 2027 | `regiones` (estilo_codigos), `crear_corredor` | por verificar |
+| método | `DBObject.Erase()` sobre un corredor y `Corridor.Name` (escritura) en la misma transacción que `CorridorCollection.Add` | 2027 | `regiones` (rehacer) | por verificar |
+| método | `BaselineRegionCollection.Add(nombre, ensamblaje, inicio, fin)` varias veces tras `CorridorCollection.Add` | 2027 | `crear_corredor` (regiones), `regiones` (rehacer) | ya usado en `dividir_region`; por verificar con varias |
+| método | `FeatureLine.GetPoints(FeatureLinePointType.AllPoints)` | 2027 | `regiones` (verificar) | por verificar el nombre del valor |
+| método | `Curve.GetPointAtDist`, `GetDistanceAtParameter(EndParam)` en polilíneas 2D y 3D | 2027 | `regiones` (verificar) | API estable de AutoCAD |

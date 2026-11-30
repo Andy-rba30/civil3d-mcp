@@ -217,11 +217,14 @@ def _herramientas_del_plugin() -> list:
 
 
 def test_recuento_de_herramientas_1_24_0(servidor, puente):
-    """1.23.0: 63 herramientas del plugin (60 de la 1.22.0 + listar_paleta_subensamblajes, crear_ensamblaje y
+    """1.25.0, bloque B: 67 del plugin (regiones sustituye a dividir_region y establecer_rango_region) y 72 en total.
+    1.23.0: 63 herramientas del plugin (60 de la 1.22.0 + listar_paleta_subensamblajes, crear_ensamblaje y
     cambiar_parametros_subensamblaje y leer_pkt de la 1.23.0 + generar_pkt, crear_estilo_codigos, cambiar_colores_estilo_codigos y asignar_estilo_ensamblaje de la 1.24.0: 68)
     y 73 en total con las 5 del puente (comprobar_pkt desde 1.24.0) con las 4 del puente, publicadas por GET /tools del servidor falso."""
     nombres = _herramientas_del_plugin()
-    assert len(nombres) == len(set(nombres)) == 68
+    # 1.25.0: las herramientas que se absorben en otras van a HERRAMIENTAS_RETIRADAS y ya no las registra el plugin
+    assert not set(nombres) & set(puente.HERRAMIENTAS_RETIRADAS)
+    assert len(nombres) == len(set(nombres)) == 67
     assert {"listar_peralte", "aplicar_peralte", "crear_bordes_calzada", "listar_bordes_calzada",
             "seccion_corredor", "listar_paleta_subensamblajes", "crear_ensamblaje",
             "cambiar_parametros_subensamblaje", "leer_pkt", "generar_pkt", "crear_estilo_codigos", "cambiar_colores_estilo_codigos",
@@ -229,9 +232,9 @@ def test_recuento_de_herramientas_1_24_0(servidor, puente):
     for nombre in nombres:
         servidor.herramienta(nombre)
     r = ejecutar(puente.sincronizar_herramientas())
-    assert r["estado"] == "ok" and len(r["añadidas"]) == 68
+    assert r["estado"] == "ok" and len(r["añadidas"]) == 67
     expuestas = {h.name for h in ejecutar(puente.mcp.list_tools())}
-    assert len(expuestas) == 73 and puente.HERRAMIENTAS_LOCALES <= expuestas
+    assert len(expuestas) == 72 and puente.HERRAMIENTAS_LOCALES <= expuestas
 
 
 # ---------------------------------------------------------------------------------------------- id_log (1.6.0)

@@ -40,6 +40,11 @@ namespace ArbaMcp
         /// Aplicación con bloqueo de lectura.
         /// </summary>
         public bool SimularEnDocumento;
+        /// <summary>
+        /// Desde 1.25.0: en una herramienta con acciones, true para las llamadas que solo leen (regiones: verificar). El
+        /// servidor las lleva al contexto de aplicación, como una lectura: sin entrada en Deshacer ni comprobación previa.
+        /// </summary>
+        public Func<JsonElement, bool> EsLectura;
     }
 
     /// <summary>
@@ -459,6 +464,7 @@ namespace ArbaMcp
             RegistrarCodigo();          // 1.16.0: ejecutar_codigo (Herramientas.Codigo.cs y Fachada.cs)
             RegistrarPeralte();         // 1.20.0: listar_peralte y aplicar_peralte (Herramientas.Alineamientos.Peralte.cs)
             RegistrarSeccionCorredor(); // ronda E (tarea 7.3): seccion_corredor (Herramientas.Corredores.Seccion.cs)
+            RegistrarRegiones();        // 1.25.0: regiones (Herramientas.Corredores.Regiones.cs)
             RegistrarEnsamblajes();     // 1.23.0: listar_paleta_subensamblajes, crear_ensamblaje y cambiar_parametros_subensamblaje (Herramientas.Ensamblajes.cs)
         }
 
