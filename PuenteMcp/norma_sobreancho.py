@@ -83,6 +83,10 @@ CAMPOS_PROYECTO = {
                          "el tuyo y se avisa si el tráfico da otro"),
     "umbral_pct": (float, "Desde 1.26.0, con 'trafico_por_tipo': % del IMDA que debe alcanzar un tipo de vehículo para "
                           "contar (por defecto 1)"),
+    "separaciones_por_tipo": (typing.Union[dict, str], "Desde 1.26.0, con 'trafico_por_tipo', opcional: las separaciones "
+                              "de ejes reales de un tipo del conteo (del aforo o de la ficha técnica), {\"3S2\": [5.6, 12.1]} "
+                              "(L = √Σ separación², el criterio de AASHTO de P6) o su L en m, {\"C2\": 8.1}. Mandan sobre la "
+                              "equivalencia con la T202.01 (el RNV solo da la longitud máxima de cada grupo)"),
     # 1.25.0 (A4)
     "actualizar": (bool, "Desde 1.25.0: con true rehace los bordes del eje que se crearon con la norma, con los datos "
                          "guardados en ellos (V, carriles, calzada, vehículo, L, reducción, tope, transición) y el eje y el "
@@ -337,7 +341,11 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         elif error_trafico:
             faltan.append(n._falta("trafico_por_tipo", error_trafico))
         else:
-            desde_trafico, eleccion = trafico.elegir(conteo, umbral, lista, l_de)
+            seps, error_seps = trafico.leer_separaciones(proyecto.get("separaciones_por_tipo"))
+            if error_seps:
+                faltan.append(n._falta("separaciones_por_tipo", error_seps))
+                seps = {}
+            desde_trafico, eleccion = trafico.elegir(conteo, umbral, lista, l_de, seps)
             if n._vacio(proyecto.get("vehiculo_diseno")):
                 if desde_trafico is None:
                     faltan.append(n._falta("vehiculo_diseno", "El tráfico no da un vehículo de diseño: " + eleccion["motivo"]
@@ -363,6 +371,11 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
     if proyecto.get("longitud_vehiculo") is not None and (l_usuario is None or l_usuario <= 0):
         faltan.append(n._falta("longitud_vehiculo", "L del vehículo en m (> 0), del frente al eje trasero."))
         l_usuario = None
+    origen_usuario = "usuario (longitud_vehiculo, P6)"
+    if l_usuario is None and eleccion and eleccion.get("usado") and eleccion.get("l_usuario_m") is not None:
+        # 1.26.0: la L del tipo elegido sale de las separaciones del usuario (separaciones_por_tipo)
+        l_usuario = float(eleccion["l_usuario_m"])
+        origen_usuario = f"usuario ({eleccion['l_usuario_origen']}, tipo {eleccion['tipo_elegido']} del conteo)"
     l_tramos = None
     tramos = separaciones(elegido) if elegido is not None else None
     if elegido is not None and elegido.get("l_m") is None and l_usuario is None and tramos and len(tramos) > 1:
@@ -392,7 +405,7 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         "vehiculo": elegido["codigo"],
         "vehiculo_nombre": elegido.get("tipo_vehiculo"),
         "l_m": float(l_usuario) if l_usuario is not None else (l_tramos if l_tramos is not None else float(elegido["l_m"])),
-        "l_origen": "usuario (longitud_vehiculo, P6)" if l_usuario is not None else (
+        "l_origen": origen_usuario if l_usuario is not None else (
             f"√({' + '.join(str(n._limpio(t)) + '²' for t in tramos)}) = {round(l_tramos, 2)} m, {CRITERIO_ARTICULADOS}"
             if l_tramos is not None else REF_VEHICULOS),
         "sobreancho_maximo": tope,
@@ -666,7 +679,7 @@ def proponer(base: n.BaseNorma, ctx: dict, tabla_pis: dict, peralte: dict | None
             fila["sobreancho"] = round(sa, 4)
             fila["tope_aplicado"] = True
         if ctx.get("l_origen", REF_VEHICULOS) != REF_VEHICULOS:
-            fila["nota_l"] = f"L = {n._limpio(ctx['l_m'])} m dada por el usuario (longitud_vehiculo, P6)."
+            fila["nota_l"] = f"L = {n._limpio(ctx['l_m'])} m: {ctx['l_origen']}."
         zona = zona_de_curva(p, ctx, transiciones)
         if transiciones and zona["origen"] == ctx["longitud_transicion_origen"] and not ctx.get("longitud_transicion_usuario"):
             avisos.append(f"PI {p.get('numero')}: esta curva no tiene peralte en el eje: el sobreancho se desarrolla en "
@@ -761,7 +774,7 @@ def parametros_guardados(ctx: dict) -> dict:
     """1.25.0 (A4): los datos del proyecto que el plugin guarda en el borde (parametros_norma), para 'actualizar'."""
     return {"velocidad_diseno": ctx["velocidad"], "numero_carriles": ctx["numero_carriles"],
             "ancho_calzada": ctx["ancho_calzada"], "vehiculo_diseno": ctx["vehiculo"],
-            "longitud_vehiculo": ctx["l_m"] if ctx.get("l_origen") == "usuario (longitud_vehiculo, P6)" else None,
+            "longitud_vehiculo": ctx["l_m"] if str(ctx.get("l_origen") or "").startswith("usuario") else None,
             "l_m": ctx["l_m"], CAMPO_REDUCCION: bool(ctx.get(CAMPO_REDUCCION)),
             "sobreancho_maximo": ctx.get("sobreancho_maximo"),
             "longitud_transicion": ctx["longitud_transicion"] if ctx.get("longitud_transicion_usuario") else None}

@@ -108,8 +108,10 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
 10. **(DECISIVO) Vehículo desde el tráfico.** `crear_bordes_calzada` `{"eje": "Eje 1", "simular": true,
     "velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2, "trafico_por_tipo": {"Auto": 700, "Pick Up": 150,
     "B2": 30, "C2": 80, "C3": 25, "3S3": 9}}`. Esperado: `propuesta_norma.proyecto.vehiculo_diseno: "B2"`, `l_m: 10.55`,
-    `vehiculo_desde_trafico` con `imda: 994`, `umbral_vehiculos_dia: 9.94` y el 3S3 (9) `llega_al_umbral: false`. Con
-    `"umbral_pct": 0.5`: `T3S3` (L 13,07). Con `{"Auto": 500, "C2": 60, "C3": 40}`: `SU-12` (8,84) y el aviso de que no es
+    `vehiculo_desde_trafico` con `imda: 994`, `umbral_vehiculos_dia: 9.94` y el 3S3 (9) `llega_al_umbral: false`, y el
+    aviso del C2 del RNV (12,30 m, L ≈ 8,14 m). Con `"umbral_pct": 0.5`: `T2S1` (L 13,87: el semirremolque más exigente
+    de la T202.01) y el 3S3 con `rnv.longitud_max_m: "22.00"`. Con `"separaciones_por_tipo": {"3S3": [5.6, 12.1]}`: L =
+    13,33 m y `l_origen` con «separaciones_por_tipo». Con `{"Auto": 500, "C2": 60, "C3": 40}`: `SU-12` (8,84) y el aviso de que no es
     de la DG-2018. Con `"vehiculo_diseno": "B2"` y ese tráfico: manda B2 y un aviso dice que el tráfico daría SU-12.
     Ninguna de estas llamadas deja entrada en Deshacer (son simulaciones).
 
