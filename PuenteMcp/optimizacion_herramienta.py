@@ -61,8 +61,9 @@ def _limites_publicos(lim: dict) -> dict:
             "k_convexa": round(lim["k_convexa"], 2), "k_concava": round(lim["k_concava"], 2),
             "k_referencias": [lim.get("k_convexa_ref"), lim.get("k_concava_ref")],
             "distancia_parada_m": lim.get("distancia_parada_convexa"),
-            "adelantamiento": ({k: v for k, v in lim["adelantamiento"].items() if k != "pct_ref"} |
-                               {"pct_ref": n.texto_referencia(lim["adelantamiento"]["pct_ref"])})
+            "adelantamiento": ({k: v for k, v in lim["adelantamiento"].items() if k not in ("pct_ref", "longitud_max_sin")} |
+                               {"pct_ref": n.texto_referencia(lim["adelantamiento"]["pct_ref"]),
+                                "longitud_max_sin_m": (lim["adelantamiento"].get("longitud_max_sin") or {}).get("longitud_m")})
             if lim.get("adelantamiento") else None}
 
 

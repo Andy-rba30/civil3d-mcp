@@ -370,12 +370,15 @@ def evaluar(pvis: list, s: list, zt: list, lim: dict, op: dict, controles: list,
     adel = None
     if info and lim.get("adelantamiento_en_busqueda", True):
         adel = o.porcentaje_adelantamiento(s, z, info)
-        # en un tramo de menos de 3 km el % es solo indicativo (fila «Aviso»): no guía la búsqueda
+        u_adel = unidad if modo == "blanda" else lim.get("_unidad_adelantamiento", 0.0)
+        # T205.05 («se procurará», en tramos de más de 5 km): en un tramo de 5 km o menos es solo indicativo (fila
+        # «Aviso») y no guía la búsqueda; en uno más largo pesa como castigo blando, también en la «cumple»
         if not adel["cumple"] and not adel["tramo_corto"]:
-            # % de la carretera ENTERA (T205.05): en un tramo puede no alcanzarse; pesa siempre como castigo blando,
-            # también en la búsqueda «cumple», para que no se sacrifique todo el movimiento de tierras por él
-            penal += o.castigo((info["pct_minimo"] - adel["pct"]) / info["pct_minimo"], "blanda",
-                               unidad if modo == "blanda" else lim.get("_unidad_adelantamiento", 0.0))
+            penal += o.castigo((info["pct_minimo"] - adel["pct"]) / info["pct_minimo"], "blanda", u_adel)
+        # T205.04 (longitud máxima sin visibilidad de adelantar, «se debe tratar»): castigo blando
+        if not adel["cumple_longitud_sin"]:
+            penal += o.castigo((adel["tramo_mas_largo_sin_m"] - adel["longitud_max_sin_m"]) / adel["longitud_max_sin_m"],
+                               "blanda", u_adel)
     return {"costo": costo + penal, "tierras": costo, "corte": corte, "relleno": relleno, "z": z, "geo": geo,
             "adelantamiento": adel}
 
@@ -520,7 +523,7 @@ def informe(base: n.BaseNorma, ctx: dict, ev: dict, s: list, lim: dict, modo: st
     info = lim.get("adelantamiento")
     if info:
         adel = o.porcentaje_adelantamiento(s, ev["z"], info, sin_vision_planta)
-        filas.append(o.fila_adelantamiento(adel, info, sin_vision_planta is not None))
+        filas.extend(o.filas_adelantamiento(adel, info, sin_vision_planta is not None))
     inc = o.incumplimientos(filas)
     return {
         "norma": "dura" if modo == "dura" else "blanda",

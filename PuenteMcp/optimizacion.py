@@ -125,29 +125,47 @@ def _tabla(base: n.BaseNorma, nombre: str) -> bool:
     return bool(base.fila("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", nombre))
 
 
+# 205.03 de la DG-2018: «la altura del vehículo que viaja en sentido contrario es de 1.30 m y la del ojo del conductor del
+# vehículo que realiza la maniobra de adelantamiento es 1.07 m» (decisión del dueño, 30/11/2026: las de la norma, no las
+# deducidas de la K de paso)
+ALTURA_OJO_ADELANTAMIENTO_M = 1.07
+ALTURA_OBJETO_ADELANTAMIENTO_M = 1.30
+PENDIENTE_CORRECCION_DA = 0.06    # «En pendientes mayores del 6.0% usar ... una velocidad de diseño de 10 km/h superior»
+TRAMO_MINIMO_ADELANTAMIENTO_M = 5000.0   # la T205.05 vale «en un tramo de carretera de longitud superior a 5 km»
+
+
 def adelantamiento(base: n.BaseNorma, ctx: dict) -> dict | None:
-    """Da (T205.03), % mínimo del tramo con visibilidad de adelantar (T205.05, por orografía) y la altura de ojo y
-    objeto que sale de la K de «paso» de la T303.02: K = D² / (100 (√(2h) + √(2h))²) → h = (D / (20 √K))² / 2."""
+    """Lo que pide la DG-2018 para adelantar (205.03): Da (T205.03) y la de V + 10 km/h para pendientes de más del 6 %,
+    las alturas de ojo (1,07 m) y del vehículo contrario (1,30 m), el % de la T205.05 (por orografía; «se procurará» en
+    tramos de más de 5 km) y la longitud máxima sin visibilidad de adelantar de la T205.04 (por clasificación)."""
     if not (_tabla(base, "visibilidad_adelantamiento") and _tabla(base, "porcentaje_visibilidad_adelantar")):
         return None
     v = ctx["velocidad"]
     da = base.fila("SELECT da_redondeada_m, ref FROM visibilidad_adelantamiento WHERE velocidad_kmh = ?", v)
+    da10 = base.fila("SELECT da_redondeada_m FROM visibilidad_adelantamiento WHERE velocidad_kmh = ?", v + 10)
     filas = base.filas("SELECT condicion, pct_minimo, ref FROM porcentaje_visibilidad_adelantar")
     tipo = ctx.get("orografia_tipo")
     pct = next((f for f in filas if f"tipo {tipo}" in n.normalizar(f["condicion"])), None)
     if not da or da["da_redondeada_m"] is None or not pct:
         return None
-    k_paso = base.indice_k("convexa", v, "paso")
-    if k_paso and k_paso.get("k") and k_paso.get("distancia_visibilidad_m"):
-        h = (k_paso["distancia_visibilidad_m"] / (20.0 * math.sqrt(k_paso["k"]))) ** 2 / 2.0
-        origen_h = (f"h = {round(h, 3)} m (ojo y objeto), deducida de la K de paso de la T303.02 "
-                    f"(K {n._limpio(k_paso['k'])}, D {n._limpio(k_paso['distancia_visibilidad_m'])} m)")
-    else:
-        h = n.ALTURA_OJO_M
-        origen_h = f"h = {n.ALTURA_OJO_M} m (altura del ojo de las F26/F27; la base no tiene la K de paso)"
-    return {"da_m": float(da["da_redondeada_m"]), "da_ref": n.texto_referencia(base.referencia(da["ref"] or "T205.03")),
+    maxima = None
+    if _tabla(base, "longitud_max_sin_adelantamiento"):
+        clas = n.normalizar(ctx.get("clasificacion") or "")
+        for f in base.filas("SELECT categoria, longitud_m, ref FROM longitud_max_sin_adelantamiento"):
+            cat = n.normalizar(f["categoria"])
+            if ("autopista" in clas and "autopista" in cat) or ("primera" in clas and "primera" in cat and "autopista" not in cat
+                                                                and "autopista" not in clas) \
+                    or ("segunda" in clas and "segunda" in cat and "autopista" not in cat and "autopista" not in clas):
+                maxima = {"longitud_m": float(f["longitud_m"]), "categoria": f["categoria"],
+                          "ref": base.referencia(f["ref"] or "T205.04")}
+                break
+    return {"da_m": float(da["da_redondeada_m"]),
+            "da_mas10_m": float(da10["da_redondeada_m"]) if da10 and da10["da_redondeada_m"] is not None else None,
+            "da_ref": n.texto_referencia(base.referencia(da["ref"] or "T205.03")),
             "pct_minimo": float(pct["pct_minimo"]), "pct_ref": base.referencia(pct["ref"] or "T205.05"),
-            "condicion": pct["condicion"], "altura_m": h, "altura_origen": origen_h}
+            "condicion": pct["condicion"], "altura_ojo_m": ALTURA_OJO_ADELANTAMIENTO_M,
+            "altura_objeto_m": ALTURA_OBJETO_ADELANTAMIENTO_M,
+            "altura_origen": "ojo 1,07 m y vehículo contrario 1,30 m (205.03)", "longitud_max_sin": maxima}
 
 
 # ---------------------------------------------------------------------------------------------- movimiento de tierras
@@ -199,14 +217,15 @@ def incumplimientos(filas: list) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------------------------- visibilidad vertical
-def visibilidad_vertical(s: list, z: list, h1: float, h2: float, distancia: float) -> list:
-    """Por estación, si desde ella (ojo a h1 sobre la rasante) se ve un objeto a h2 a 'distancia' m hacia delante, sin
-    que la rasante corte la visual (pendiente máxima vista desde el ojo). None si no quedan 'distancia' m por delante
-    (no se puede saber: hasta la 1.26.0 contaba como visible y un tramo corto salía «Cumple» con todo tapado)."""
+def visibilidad_vertical(s: list, z: list, h1: float, h2: float, distancia) -> list:
+    """Por estación, si desde ella (ojo a h1 sobre la rasante) se ve un objeto a h2 a 'distancia' m hacia delante (un
+    número, o uno por estación), sin que la rasante corte la visual (pendiente máxima vista desde el ojo). None si no
+    quedan 'distancia' m por delante (no se puede saber: hasta la 1.26.0 contaba como visible)."""
     out = []
     m = len(s)
     for i in range(m):
-        objetivo = s[i] + distancia
+        dist = distancia[i] if isinstance(distancia, (list, tuple)) else distancia
+        objetivo = s[i] + dist
         if objetivo > s[-1] + 1e-9:
             out.append(None)
             continue
@@ -219,20 +238,29 @@ def visibilidad_vertical(s: list, z: list, h1: float, h2: float, distancia: floa
         k = min(max(j, 1), m - 1)
         t = (objetivo - s[k - 1]) / (s[k] - s[k - 1]) if s[k] > s[k - 1] else 0.0
         z_obj = z[k - 1] + t * (z[k] - z[k - 1]) + h2
-        out.append((z_obj - ojo) / distancia >= maxima - 1e-12)
+        out.append((z_obj - ojo) / dist >= maxima - 1e-12)
     return out
 
 
-TRAMO_MINIMO_ADELANTAMIENTO_M = 3000.0   # por debajo, el % de la T205.05 (de la carretera entera) solo es indicativo
+def _distancias(s: list, z: list, info: dict) -> list:
+    """Da por estación: la de V + 10 km/h donde la pendiente (del tramo que sale de la estación) pasa del 6 % (205.03)."""
+    da, da10 = info["da_m"], info.get("da_mas10_m") or info["da_m"]
+    out = []
+    for i in range(len(s)):
+        k = min(i, len(s) - 2)
+        g = abs((z[k + 1] - z[k]) / (s[k + 1] - s[k])) if s[k + 1] > s[k] else 0.0
+        out.append(da10 if g > PENDIENTE_CORRECCION_DA + 1e-12 else da)
+    return out
 
 
 def porcentaje_adelantamiento(s: list, z: list, info: dict, sin_vision_planta: list | None = None) -> dict:
     """% de la longitud con visibilidad de adelantar, en cada sentido sobre las estaciones que tienen Da por delante, y
-    la media de los dos sentidos (en alzado; y, si se da, la planta)."""
-    h, da = info["altura_m"], info["da_m"]
-    ida = visibilidad_vertical(s, z, h, h, da)
+    la media de los dos sentidos (en alzado; y, si se da, la planta); y el tramo más largo sin visibilidad (T205.04)."""
+    h1, h2 = info.get("altura_ojo_m", ALTURA_OJO_ADELANTAMIENTO_M), info.get("altura_objeto_m", ALTURA_OBJETO_ADELANTAMIENTO_M)
+    ida = visibilidad_vertical(s, z, h1, h2, _distancias(s, z, info))
     sr = [s[-1] - x for x in reversed(s)]
-    vuelta = list(reversed(visibilidad_vertical(sr, list(reversed(z)), h, h, da)))
+    zr = list(reversed(z))
+    vuelta = list(reversed(visibilidad_vertical(sr, zr, h1, h2, _distancias(sr, zr, info))))
     if sin_vision_planta:
         ida = [None if a is None else (a and not b) for a, b in zip(ida, sin_vision_planta)]
         vuelta = [None if a is None else (a and not b) for a, b in zip(vuelta, sin_vision_planta)]
@@ -258,31 +286,49 @@ def porcentaje_adelantamiento(s: list, z: list, info: dict, sin_vision_planta: l
     validos = [p for p in (p1, p2) if p is not None]
     pct = sum(validos) / len(validos) if validos else None
     largo = s[-1] - s[0]
+    maxima = (info.get("longitud_max_sin") or {}).get("longitud_m")
+    tramo_sin = max(m1, m2)
     return {"pct": pct, "pct_minimo": info["pct_minimo"],
             "cumple": pct is None or pct >= info["pct_minimo"] - 1e-9,
-            "evaluable_m": max(t1, t2), "tramo_corto": largo < TRAMO_MINIMO_ADELANTAMIENTO_M or pct is None,
-            "tramo_mas_largo_sin_m": max(m1, m2)}
+            "evaluable_m": max(t1, t2), "tramo_corto": largo <= TRAMO_MINIMO_ADELANTAMIENTO_M or pct is None,
+            "tramo_mas_largo_sin_m": tramo_sin,
+            "cumple_longitud_sin": maxima is None or tramo_sin <= maxima + 1e-9, "longitud_max_sin_m": maxima}
 
 
 def fila_adelantamiento(r: dict, info: dict, planta: bool) -> dict:
-    """Fila de la verificación. En un tramo de menos de 3 km (o sin Da por delante en ninguna estación) es «Aviso»: la
-    T205.05 es un % de la carretera entera."""
-    nota = (f"Da = {n._limpio(info['da_m'])} m ({info['da_ref']}); {info['condicion']}; {info['altura_origen']}. "
+    """Fila del % de la T205.05. En un tramo de 5 km o menos (o sin Da por delante en ninguna estación) es «Aviso»: la
+    norma la pide «en un tramo de carretera de longitud superior a 5 km» y dice «se procurará»."""
+    da10 = info.get("da_mas10_m")
+    nota = (f"Da = {n._limpio(info['da_m'])} m ({info['da_ref']})"
+            + (f", y {n._limpio(da10)} m (V + 10 km/h) donde la pendiente pasa del 6 % (205.03)" if da10 else "")
+            + f"; {info['condicion']}; {info['altura_origen']}. "
             + ("Visibilidad en alzado y en planta (despeje_lateral_m)." if planta else
                "Solo en alzado: la planta no se comprueba sin 'despeje_lateral_m'.")
             + " Media de los dos sentidos, sobre las estaciones con Da por delante"
-            + f" ({round(r['evaluable_m'], 1)} m). Tramo más largo sin visibilidad: {round(r['tramo_mas_largo_sin_m'], 1)} m."
-            + " En la búsqueda «cumple» pesa como castigo blando (es un criterio de la carretera entera).")
+            + f" ({round(r['evaluable_m'], 1)} m). La norma dice «se procurará»: en la búsqueda pesa como castigo blando.")
     if r["pct"] is None:
         return n.fila("Tramo", "Longitud con visibilidad de adelantar (%)", None, info["pct_minimo"], "%", n.MINIMO,
                       n.AVISO, info["pct_ref"], nota="El tramo es más corto que Da: no se puede medir. " + nota)
     if r["tramo_corto"]:
         resultado = n.AVISO
-        nota = ("Tramo de menos de 3 km: el % de la T205.05 es de la carretera entera; aquí solo es indicativo. " + nota)
+        nota = ("Tramo de 5 km o menos: la T205.05 vale para tramos de más de 5 km; aquí solo es indicativo. " + nota)
     else:
         resultado = n.CUMPLE if r["cumple"] else n.NO_CUMPLE
     return n.fila("Tramo", "Longitud con visibilidad de adelantar (%)", round(r["pct"], 1), info["pct_minimo"], "%",
                   n.MINIMO, resultado, info["pct_ref"], nota=nota)
+
+
+def filas_adelantamiento(r: dict, info: dict, planta: bool) -> list:
+    """Las filas del adelantamiento: el % de la T205.05 y, si la clasificación tiene fila, la longitud máxima sin
+    visibilidad de adelantar de la T205.04 («se debe tratar»; pesa como castigo blando en la búsqueda)."""
+    filas = [fila_adelantamiento(r, info, planta)]
+    maxima = info.get("longitud_max_sin")
+    if maxima and r["pct"] is not None:
+        filas.append(n.fila("Tramo", "Longitud máxima sin visibilidad de adelantar", round(r["tramo_mas_largo_sin_m"], 1),
+                            maxima["longitud_m"], "m", n.MAXIMO, n.CUMPLE if r["cumple_longitud_sin"] else n.NO_CUMPLE,
+                            maxima["ref"], nota=f"{maxima['categoria']}. El tramo más largo sin visibilidad para adelantar, "
+                                                "en alzado, en cualquiera de los dos sentidos."))
+    return filas
 
 
 # ---------------------------------------------------------------------------------------------- evolución diferencial

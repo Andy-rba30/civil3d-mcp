@@ -78,7 +78,7 @@ CAMPOS_PROYECTO = {
     "trafico_por_tipo": (typing.Union[dict, str], "Desde 1.26.0, opcional: el conteo por tipo de vehículo (vehículos/día), "
                          "por ejemplo {\"Auto\": 820, \"B2\": 40, \"C2\": 95, \"C3\": 30, \"3S3\": 12}, con los nombres del "
                          "conteo del MTC o los códigos de la T202.01. Sin 'vehiculo_diseno', el puente elige el de mayor L "
-                         "de los que llegan a 'umbral_pct' % del IMDA (C2 = SU-9 y C3 = SU-12 del Green Book; C4 = B4-1) y "
+                         "de los que llegan a 'umbral_pct' % del IMDA (C2 y C3 con la envolvente del RNV, L 8,80 y 9,70 m; C4 = B4-1) y "
                          "lo explica en 'propuesta_norma.proyecto.vehiculo_desde_trafico'. Con 'vehiculo_diseno', manda "
                          "el tuyo y se avisa si el tráfico da otro"),
     "umbral_pct": (float, "Desde 1.26.0, con 'trafico_por_tipo': % del IMDA que debe alcanzar un tipo de vehículo para "
@@ -314,7 +314,7 @@ def _elegir_vehiculo(lista: list[dict], texto) -> dict | None:
 def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
     """Comprueba los datos del proyecto. Devuelve (contexto, faltan); si 'faltan' no está vacío, hay que preguntarlos."""
     faltan = []
-    lista = vehiculos(base) + [dict(v) for v in trafico.VEHICULOS_GREEN_BOOK]
+    lista = vehiculos(base) + [dict(v) for v in trafico.VEHICULOS_RNV] + [dict(v) for v in trafico.VEHICULOS_GREEN_BOOK]
     con_l = [v for v in lista if v.get("l_m") is not None]
     codigos = [v["codigo"] for v in con_l]
     detalle = "; ".join(_texto_vehiculo(v) for v in con_l)
@@ -418,9 +418,11 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
             f"√({' + '.join(str(n._limpio(t)) + '²' for t in tramos)}) = {round(l_tramos, 2)} m, {CRITERIO_ARTICULADOS}"
             if l_tramos is not None else REF_VEHICULOS),
         "sobreancho_maximo": tope,
-        "referencia_vehiculo": (trafico.REF_GREEN_BOOK if elegido.get("fuera_de_la_dg")
+        "referencia_vehiculo": (elegido.get("ref") if elegido.get("fuera_de_la_dg")
                                 else _cita(base, elegido.get("ref") or REF_VEHICULOS)),
         "eleccion_vehiculo": eleccion,
+        # 1.26.0: el T3S3 elegido a propósito se respeta, con el aviso de los 22,00 m del RNV
+        "avisos_vehiculo": [trafico.AVISO_T3S3] if elegido["codigo"] == "T3S3" and l_usuario is None else [],
         "longitud_transicion": lt if lt is not None else LONGITUD_TRANSICION_M,
         "longitud_transicion_origen": "usuario" if lt is not None else "por defecto, 40 m (302.09, P8)",
         "longitud_transicion_usuario": lt is not None,
@@ -774,7 +776,8 @@ def bloque_propuesta(base: n.BaseNorma, ctx: dict, propuesta: dict, d: float, or
         "pendiente_de_decision": pendientes(base),
         "nota_redondeo": NOTA_REDONDEO,
         "nota_xml_criterios": NOTA_XML_CRITERIOS,
-        "avisos": list((ctx.get("eleccion_vehiculo") or {}).get("avisos") or []) + propuesta["avisos"],
+        "avisos": list(ctx.get("avisos_vehiculo") or []) + list((ctx.get("eleccion_vehiculo") or {}).get("avisos") or [])
+                  + propuesta["avisos"],
         "lecturas": lecturas,
     }
 

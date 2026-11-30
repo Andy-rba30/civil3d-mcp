@@ -10,9 +10,11 @@ y la respuesta lo dice.
 
 Los conteos usan los nombres del formato de conteo del MTC (Auto, Station Wagon, Pick Up, Panel, Rural Combi, Micro, B2,
 B3, B4, C2, C3, C4, 2S1, 2S2, 2S3, 3S1, 3S2, 3S3, 2T2, 2T3, 3T2, 3T3) o los códigos de la T202.01. Los camiones rígidos
-C2 y C3 no están en la T202.01: se toman del Green Book (AASHTO 2011, Tabla 2-1a): C2 = SU-9 (L = 7,32 m: vuelo delantero 1,22 + WB 6,10; 24 ft = 7,315 m) y C3 = SU-12
-(L = 8,84 m), decisión del dueño del 30/11/2026 («revisa el Green Book; si no, opción 1»). El Green Book no tiene un camión
-rígido de 4 ejes, así que el C4 se toma como el ómnibus de cuatro ejes de la T202.01 (B4-1, opción 1). Los
+C2 y C3 no están en la T202.01: se toman con la envolvente del RNV (DG-2018, 202.03: «las dimensiones máximas de los
+vehículos a emplear en la definición geométrica son las establecidas en el RNV»): L = longitud máxima − voladizo trasero
+máximo (3,50 m), C2 = 12,30 − 3,50 = 8,80 m y C3 = 13,20 − 3,50 = 9,70 m; el C4, como el B4-1 de la T202.01 (10,95 m),
+más exigente; el SU-9 y el SU-12 del Green Book quedan solo si se piden por su nombre; «Bus ≥3E» → B4-1; la combi (M2)
+→ VL por sus dimensiones; el T3S3 de un conteo → T2S1 (decisiones del dueño del 30/11/2026). Los
 semirremolques y remolques que no están en la T202.01 se toman como el más exigente de la tabla en su grupo del RNV
 (D.S. 058-2003-MTC, Anexo IV): todo semirremolque → T2S1 y todo camión con remolque → C2R1, con aviso; las separaciones
 de ejes reales del usuario (separaciones_por_tipo) mandan (decisión del dueño del 30/11/2026).
@@ -55,7 +57,7 @@ def grupo_rnv(clave_eq: str) -> dict | None:
              "C3": ("Camión rígido C3", "13.20"), "C4": ("Camión rígido C4", "13.20"),
              "T3S2S2": ("Combinación T3S2S2", "23.00"), "T3S2S1S2": ("Combinación T3S2S1S2", "23.00")}
     k = {"B2E": "B2", "BUS2E": "B2", "B3E": "B3", "B31": "B3", "BUS3E": "B3", "B4E": "B4", "B41": "B4", "BUS4E": "B4",
-         "BA1": "BA", "C2E": "C2", "SU9": "C2", "C3E": "C3", "SU12": "C3", "C4E": "C4"}.get(clave_eq, clave_eq)
+         "BA1": "BA", "C2E": "C2", "SU9": "C2", "C3E": "C3", "SU12": "C3", "C4E": "C4", "BUS3OMAS": "B4"}.get(clave_eq, clave_eq)
     if k in fijos:
         g, largo = fijos[k]
         return {"grupo": g, "longitud_max_m": largo, "referencia": REF_RNV}
@@ -76,34 +78,58 @@ def grupo_rnv(clave_eq: str) -> dict | None:
 LARGO_C2_RNV_M = 12.30
 VOLADIZO_MAX_N_M = 3.50
 L_C2_RNV_M = round(LARGO_C2_RNV_M - VOLADIZO_MAX_N_M, 2)
-AVISO_C2 = (f"El RNV permite C2 de hasta 12,30 m, con un voladizo trasero de 3,50 m como mucho: un C2 así tiene L ≥ "
-            f"{n._limpio(L_C2_RNV_M)} m, tanto como el SU-12 (8,84 m) y más que el SU-9 (7,32 m) que se usa para el C2. Si "
-            "en la vía hay C2 largos, da su L en 'separaciones_por_tipo' (por ejemplo {\"C2\": 9.0}) o 'vehiculo_diseno'.")
+AVISO_C2 = (f"El SU-9 del Green Book (L 7,32 m) es más corto que un C2 del RNV (12,30 m con voladizo trasero ≤ 3,50 m: "
+            f"L ≥ {n._limpio(L_C2_RNV_M)} m). Para el C2 del conteo se usa la envolvente del RNV salvo que des su L en "
+            "'separaciones_por_tipo'.")
+# Los camiones rígidos del conteo con la envolvente del RNV: L = longitud máxima − voladizo trasero máximo (3,50 m)
+REF_RNV_RIGIDOS = ("RNV (D.S. 058-2003-MTC), Anexo IV: longitud máxima (numeral 1, modificado por el D.S. 019-2018-MTC) y "
+                   "voladizo trasero de la categoría N ≤ 60 % de la distancia entre ejes y ≤ 3,50 m (numeral 6.4); L = "
+                   "longitud − 3,50 m (DG-2018, 202.03: las dimensiones máximas del RNV)")
+VEHICULOS_RNV = [
+    {"codigo": "C2", "tipo_vehiculo": "Camión rígido de dos ejes (C2, envolvente del RNV)", "largo_total_m": 12.30,
+     "vuelo_trasero_m": VOLADIZO_MAX_N_M, "separacion_ejes_json": None, "n_separaciones": 1,
+     "l_m": round(12.30 - VOLADIZO_MAX_N_M, 2), "ref": REF_RNV_RIGIDOS, "fuera_de_la_dg": True},
+    {"codigo": "C3", "tipo_vehiculo": "Camión rígido de tres ejes (C3, envolvente del RNV)", "largo_total_m": 13.20,
+     "vuelo_trasero_m": VOLADIZO_MAX_N_M, "separacion_ejes_json": None, "n_separaciones": 1,
+     "l_m": round(13.20 - VOLADIZO_MAX_N_M, 2), "ref": REF_RNV_RIGIDOS, "fuera_de_la_dg": True},
+]
+AVISO_C4 = ("El C4 se toma como el B4-1 de la T202.01 (L 10,95 m), más exigente que la envolvente del RNV para un camión de "
+            "13,20 m (L 9,70 m) (decisión del dueño, 30/11/2026).")
 AVISO_T3S3 = ("El RNV admite el T3S3 hasta 22,00 m desde el D.S. 019-2018-MTC (la T202.01 dice 20,50 m): se usan las "
               "separaciones de la T202.01, porque el RNV no da otras.")
 
 # Nombre del conteo (normalizado: sin tildes, mayúsculas ni separadores) → (código, aviso de equivalencia o None).
-_LIGEROS = ("AUTO", "AUTOMOVIL", "STATIONWAGON", "SW", "PICKUP", "CAMIONETA", "CAMIONETAPICKUP", "PANEL", "RURALCOMBI",
-            "COMBI", "VL", "LIGERO", "LIGEROS")
+_LIGEROS = ("AUTO", "AUTOMOVIL", "STATIONWAGON", "SW", "PICKUP", "CAMIONETA", "CAMIONETAPICKUP", "PANEL", "VL", "LIGERO",
+            "LIGEROS")
+# La combi es categoría M2 (pesado para el tráfico, 202.01), pero por sus dimensiones (unos 5,4 m) cabe en el vehículo
+# ligero de la DG-2018 (5,80 × 2,10 m, 202.02): VL con aviso (decisión del dueño, 30/11/2026). El micro (7 m o más) no.
+AVISO_COMBI = ("La combi es categoría M2 del RNV (vehículo pesado para el tráfico, DG-2018 202.01), pero por sus "
+               "dimensiones cabe en el vehículo ligero de la DG-2018 (5,80 × 2,10 m, 202.02): se toma como VL.")
+# «Bus ≥3E»: la columna del conteo junta buses de 3 y 4 ejes: el más exigente de la T202.01, el B4-1 (decisión del dueño)
+AVISO_BUS_3_O_MAS = ("La columna «Bus ≥3E» junta buses de 3 y 4 ejes: se toma el más exigente de la T202.01, el B4-1 "
+                     "(L 10,95 m; el RNV lo admite hasta 15,00 m).")
 EQUIVALENCIAS = {**{k: ("VL", None) for k in _LIGEROS},
+                 "RURALCOMBI": ("VL", AVISO_COMBI), "COMBI": ("VL", AVISO_COMBI),
+                 "BUS3OMAS": ("B4-1", AVISO_BUS_3_O_MAS),
                  "MICRO": ("B2", "El micro no está en la T202.01: se toma el ómnibus más pequeño de la tabla (B2)."),
                  "B2": ("B2", None), "B2E": ("B2", None), "BUS2E": ("B2", None),
                  "B3": ("B3-1", None), "B3E": ("B3-1", None), "B31": ("B3-1", None), "BUS3E": ("B3-1", None),
                  "B4": ("B4-1", None), "B4E": ("B4-1", None), "B41": ("B4-1", None), "BUS4E": ("B4-1", None),
                  "BA": ("BA-1", None), "BA1": ("BA-1", None),
-                 "C2": ("SU-9", None), "C2E": ("SU-9", None), "SU9": ("SU-9", None),
-                 "C3": ("SU-12", None), "C3E": ("SU-12", None), "SU12": ("SU-12", None),
-                 "C4": ("B4-1", "El Green Book no tiene un camión rígido de 4 ejes: el C4 se toma como el B4-1 de la "
-                                "T202.01 (decisión del dueño, 30/11/2026)."),
-                 "C4E": ("B4-1", "El Green Book no tiene un camión rígido de 4 ejes: el C4 se toma como el B4-1 de la "
-                                 "T202.01 (decisión del dueño, 30/11/2026)."),
+                 # C2 y C3: la envolvente del RNV (decisión del dueño, 30/11/2026; DG-2018 202.03: «las dimensiones
+                 # máximas de los vehículos a emplear en la definición geométrica son las establecidas en el RNV»)
+                 "C2": ("C2", None), "C2E": ("C2", None), "SU9": ("SU-9", None),
+                 "C3": ("C3", None), "C3E": ("C3", None), "SU12": ("SU-12", None),
+                 "C4": ("B4-1", AVISO_C4), "C4E": ("B4-1", AVISO_C4),
                  "2S1": ("T2S1", None), "T2S1": ("T2S1", None),
                  # 1.26.0 (decisión del dueño, 30/11/2026): un semirremolque del conteo que no está en la T202.01 se
                  # toma como el semirremolque MÁS EXIGENTE de la tabla, el T2S1 (L 13,87 m), porque el RNV (Anexo IV)
                  # solo da la envolvente del grupo (20,50 m; el T3S3, 22,00 m desde el D.S. 019-2018-MTC) y no sus ejes
                  **{k: ("T2S1", AVISO_SEMIRREMOLQUE.format(k, "22,00" if k == "3S3" else "20,50")) for k in ("2S2", "T2S2", "2S3", "T2S3", "3S1", "T3S1", "3S2",
                                                                          "T3S2", "3S3")},
-                 "T3S3": ("T3S3", None),
+                 # en un CONTEO el T3S3 es un semirremolque más (decisión del dueño, 30/11/2026): T2S1 y se suma con
+                 # el 3S3; elegido a propósito como 'vehiculo_diseno', se respeta el T3S3 de la tabla
+                 "T3S3": ("T2S1", AVISO_SEMIRREMOLQUE.format("T3S3", "22,00")),
                  "2T2": ("C2R1", None), "C2R1": ("C2R1", None),
                  "2T3": ("C2R1", AVISO_REMOLQUE.format("2T3")),
                  "3T2": ("C2R1", AVISO_REMOLQUE.format("3T2")),
@@ -190,6 +216,10 @@ def equivalencia(nombre: str, por_codigo: dict, l_de=None) -> tuple[str | None, 
 def clave_equivalencia(nombre: str, por_codigo: dict) -> str | None:
     """La clave de EQUIVALENCIAS (o el código de la tabla) de un nombre simple del conteo, o None."""
     import re
+    # «Bus ≥3E», «Bus >= 3E», «Bus 3E o más»: clave() quita el «≥» y se leía como «Bus 3E» (auditoría 2, N9)
+    if re.search(r"(BUS|OMNIBUS|B)\s*(≥|>=|>|MAS\s*DE|MAYOR\s*A?)\s*3\s*E|(BUS|OMNIBUS|B)\s*3\s*E\s*(O\s*MAS|\+)",
+                 n.normalizar(nombre).upper().replace("Á", "A")):
+        return "BUS3OMAS"
     k = clave(nombre)
     if k in EQUIVALENCIAS:
         return k
@@ -340,14 +370,12 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separacione
         explicacion["l_usuario_origen"] = mejor["fuente"]
     if any(f["equivale_a"] == "SU-9" and f["llega_al_umbral"] and not f.get("l_usuario") for f in filas):
         explicacion["avisos"].append(AVISO_C2)
-    if elegido["codigo"] == "T3S3" and not mejor.get("l_usuario"):
-        explicacion["avisos"].append(AVISO_T3S3)
     explicacion["motivo"] = (f"De los tipos que llegan al {n._limpio(umbral_pct)} % del IMDA ({round(umbral, 2)} veh/día de "
                              f"{n._limpio(imda)}), el de mayor L es {mejor['tipo']} → {mejor['equivale_a']} "
                              f"(L = {mejor['l_m']} m, {mejor['fuente']}).")
     if elegido.get("fuera_de_la_dg"):
-        explicacion["avisos"].append(f"{elegido['codigo']} no es de la DG-2018: sale del Green Book ({REF_GREEN_BOOK}), "
-                                     "porque la T202.01 no tiene camiones rígidos C2/C3 (decisión del dueño, 30/11/2026).")
+        explicacion["avisos"].append(f"{elegido['codigo']} no está en la T202.01 de la DG-2018 (no tiene camiones rígidos "
+                                     f"C2/C3): su L sale de {elegido.get('ref')}.")
     if elegido["codigo"] == "VL":
         explicacion["avisos"].append("Sale un vehículo ligero (VL) como vehículo de diseño: solo los ligeros llegan al "
                                      "umbral. La DG-2018 (202.01) dice que «el vehículo de diseño normal será el vehículo "

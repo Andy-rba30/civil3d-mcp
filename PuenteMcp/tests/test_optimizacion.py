@@ -120,7 +120,10 @@ def test_limites_de_la_norma(base):
     lim = o.limites(base, contexto(base))
     assert lim["pendiente_max"] == pytest.approx(0.06) and lim["pendiente_exc"] == pytest.approx(0.07)
     assert lim["adelantamiento"]["da_m"] == 410 and lim["adelantamiento"]["pct_minimo"] == 33
-    assert lim["adelantamiento"]["altura_m"] == pytest.approx((410 / (20 * math.sqrt(195))) ** 2 / 2)
+    # 205.03: ojo 1,07 m y vehículo contrario 1,30 m (decisión del dueño, 30/11/2026: las de la norma)
+    assert lim["adelantamiento"]["altura_ojo_m"] == 1.07 and lim["adelantamiento"]["altura_objeto_m"] == 1.30
+    assert lim["adelantamiento"]["da_mas10_m"] == 485       # la de 70 km/h, para pendientes de más del 6 %
+    assert lim["adelantamiento"]["longitud_max_sin"]["longitud_m"] == 2500   # T205.04, Segunda Clase
     assert lim["k_convexa"] > 10 and lim["k_concava"] > 10
 
 
@@ -637,3 +640,36 @@ def test_m3_cada_incumplimiento_tiene_que_compensar():
                                                  for c in ("A", "B", "C", "D", "E")]}
     comp = o.comparar(cumple, blanda, op)       # 20 % entre 5 = 4 % cada uno < 5 %
     assert comp["ofrecer"] is False and "cada uno" in comp["motivo"]
+
+
+
+# ---------------------------------------------------------------------------------------------- 205.03 a 205.05 (30/11/2026)
+def test_da_de_v_mas_10_en_pendientes_de_mas_del_6(base):
+    info = o.limites(base, contexto(base))["adelantamiento"]
+    s = [i * 10.0 for i in range(201)]
+    llano = o._distancias(s, [100.0] * 201, info)
+    empinado = o._distancias(s, [100 + 0.07 * x for x in s], info)
+    assert set(llano) == {410.0} and set(empinado) == {485.0}
+
+
+def test_la_t205_05_vale_en_tramos_de_mas_de_5_km(base):
+    info = o.limites(base, contexto(base))["adelantamiento"]
+    for largo, corto in ((4000, True), (5000, True), (6000, False)):
+        s = [i * 20.0 for i in range(int(largo / 20) + 1)]
+        r = o.porcentaje_adelantamiento(s, [100.0] * len(s), info)
+        assert r["tramo_corto"] is corto, largo
+
+
+def test_la_t205_04_longitud_maxima_sin_visibilidad(base):
+    info = o.limites(base, contexto(base))["adelantamiento"]
+    s = [i * 20.0 for i in range(301)]                           # 6 km
+    # una sucesión de lomos de 6 m cada 300 m: nunca se ven 410 m por delante
+    z = [100 + 6 * math.sin(2 * math.pi * x / 300) for x in s]
+    r = o.porcentaje_adelantamiento(s, z, info)
+    filas = o.filas_adelantamiento(r, info, False)
+    f = next(x for x in filas if x["comprobacion"] == "Longitud máxima sin visibilidad de adelantar")
+    assert r["tramo_mas_largo_sin_m"] > 2500 and f["resultado"] == n.NO_CUMPLE and f["valor_exigido"] == 2500
+    llano = o.porcentaje_adelantamiento(s, [100.0] * len(s), info)
+    f2 = next(x for x in o.filas_adelantamiento(llano, info, False)
+              if x["comprobacion"] == "Longitud máxima sin visibilidad de adelantar")
+    assert f2["resultado"] == n.CUMPLE

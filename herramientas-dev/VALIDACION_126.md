@@ -11,7 +11,7 @@ Qué cambia:
   una restricción **blanda**: sale la mejor alternativa que cumple y, si otra que incumple algo ahorra al menos un 15 %,
   también esa, con cada incumplimiento y su referencia, para que decida el usuario.
 - **`crear_bordes_calzada` con la norma (puente):** `trafico_por_tipo` y `umbral_pct` (1 %): el vehículo de diseño es el
-  de mayor L de los tipos que llegan al umbral del IMDA; C2 = SU-9 (7,32 m) y C3 = SU-12 (8,84 m) del Green Book 2011,
+  de mayor L de los tipos que llegan al umbral del IMDA; C2 y C3 con la envolvente del RNV (L 8,80 y 9,70 m),
   C4 = B4-1.
 
 Nada de esto se probó en Civil 3D: se escribió en la nube, sin las DLL de Autodesk, con pruebas contra un plugin falso y
@@ -108,11 +108,12 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
 10. **(DECISIVO) Vehículo desde el tráfico.** `crear_bordes_calzada` `{"eje": "Eje 1", "simular": true,
     "velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2, "trafico_por_tipo": {"Auto": 700, "Pick Up": 150,
     "B2": 30, "C2": 80, "C3": 25, "3S3": 9}}`. Esperado: `propuesta_norma.proyecto.vehiculo_diseno: "B2"`, `l_m: 10.55`,
-    `vehiculo_desde_trafico` con `imda: 994`, `umbral_vehiculos_dia: 9.94` y el 3S3 (9) `llega_al_umbral: false`, y el
-    aviso del C2 del RNV (12,30 m, L ≈ 8,14 m). Con `"umbral_pct": 0.5`: `T2S1` (L 13,87: el semirremolque más exigente
+    `vehiculo_desde_trafico` con `imda: 994`, `umbral_vehiculos_dia: 9.94` y el 3S3 (9) `llega_al_umbral: false`, y el C2
+    con `equivale_a: "C2"` y `l_m: 8.8` (envolvente del RNV: 12,30 − 3,50). Con `"umbral_pct": 0.5`: `T2S1` (L 13,87: el semirremolque más exigente
     de la T202.01) y el 3S3 con `rnv.longitud_max_m: "22.00"`. Con `"umbral_pct": 0.5` y `"separaciones_por_tipo": {"3S3": [5.6, 12.1]}`:
-    L = 13,33 m y `l_origen` con «separaciones_por_tipo». El aviso del C2 dice L ≥ 8,8 m. Con `{"Auto": 500, "C2": 60, "C3": 40}`: `SU-12` (8,84) y el aviso de que no es
-    de la DG-2018. Con `"vehiculo_diseno": "B2"` y ese tráfico: manda B2 y un aviso dice que el tráfico daría SU-12.
+    L = 13,33 m, `l_origen` con «separaciones_por_tipo» y el aviso de que es menor que la del T2S1 (13,87). Con `{"Auto": 500, "C2": 60, "C3": 40}`: `C3` (L 9,70, envolvente del RNV) y el aviso de que no está en
+    la T202.01. Con `"vehiculo_diseno": "B2"` y ese tráfico: manda B2 y un aviso dice que el tráfico daría C3. «Bus ≥3E» →
+    B4-1; «Camioneta Rural (Combi)» → VL con el aviso de M2; `{"T3S3": 6, "3S3": 6}` con 900 Auto → T2S1 (se suman).
     Ninguna de estas llamadas deja entrada en Deshacer (son simulaciones).
 
 11. **(DECISIVO) Lo que encontró la auditoría (30/11/2026), ya corregido en la nube; confírmalo en Civil 3D.**
