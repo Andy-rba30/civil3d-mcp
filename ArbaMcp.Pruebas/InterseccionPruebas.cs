@@ -132,6 +132,20 @@ namespace ArbaMcp.Pruebas
         }
 
         [Fact]
+        public void TipoDeCurvaDelEnumeradoPorNombre()
+        {
+            var n = new[] { "Arc", "SpiralCurveSpiral", "CCC" };
+            Assert.Equal("Arc", Interseccion.ElegirTipoCurva(n, false));
+            Assert.Equal("CCC", Interseccion.ElegirTipoCurva(n, true));
+            Assert.Equal("ThreeCenteredCurve", Interseccion.ElegirTipoCurva(new[] { "SimpleCurve", "ThreeCenteredCurve", "SCS" }, true));
+            Assert.Equal("SimpleCurve", Interseccion.ElegirTipoCurva(new[] { "SimpleCurve", "ThreeCenteredCurve", "SCS" }, false));
+            Assert.Equal("CCC", Interseccion.ElegirTipoCurva(n, false, "ccc"));   // forzado manda
+            Assert.Contains("Valores: A, B", Assert.Throws<ArgumentException>(() => Interseccion.ElegirTipoCurva(new[] { "A", "B" }, false)).Message);
+            Assert.Contains("no es un valor", Assert.Throws<ArgumentException>(() => Interseccion.ElegirTipoCurva(n, false, "Otro")).Message);
+            Assert.Contains("encajan", Assert.Throws<ArgumentException>(() => Interseccion.ElegirTipoCurva(new[] { "Arc", "CircularCurve" }, false)).Message);
+        }
+
+        [Fact]
         public void PendientesDe502_12()
         {
             var p = Via("Eje 1", 1, 0);

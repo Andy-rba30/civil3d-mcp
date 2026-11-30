@@ -494,6 +494,7 @@ namespace ArbaMcp
             RegistrarEdicionEjes();     // 1.25.0: editar_alineamiento y editar_rasante (Herramientas.Alineamientos.Editar.cs)
             RegistrarLandXml();         // 1.25.0: landxml (Herramientas.LandXml.cs)
             RegistrarEnsamblajes();     // 1.23.0: listar_paleta_subensamblajes, crear_ensamblaje y cambiar_parametros_subensamblaje (Herramientas.Ensamblajes.cs)
+            RegistrarIntersecciones();  // 1.27.0: interseccion (Herramientas.Intersecciones.cs)
         }
 
         // ------------------------------------------------------------------ herramientas genéricas adicionales

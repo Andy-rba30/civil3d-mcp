@@ -232,6 +232,34 @@ namespace ArbaMcp.Nucleo
         public static (V2 a, V2 b) Triangulo(Esquina e, V2 cruce, double dpEntrada, double dpSalida)
             => (cruce + dpEntrada * e.Entrada.Direccion, cruce + dpSalida * e.Salida.Direccion);
 
+        /// <summary>
+        /// Nombre del valor de Autodesk.Civil.CurbReturnCurveGroupType para una curva simple o de tres centros. El catálogo
+        /// no trae los valores (por verificar, VALIDACION_127 paso 0): se elige por el nombre (ConnectedAlignmentInfo tiene
+        /// las subclases Arc, SCS y CCC). 'forzado' (el parámetro tipo_curva_api) manda si es uno de los nombres. Si no se
+        /// reconoce ninguno, error con la lista literal.
+        /// </summary>
+        public static string ElegirTipoCurva(IEnumerable<string> nombres, bool tresCentros, string forzado = null)
+        {
+            var l = (nombres ?? Enumerable.Empty<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+            string lista = l.Count == 0 ? "ninguno" : string.Join(", ", l);
+            if (!string.IsNullOrWhiteSpace(forzado))
+            {
+                var f = l.FirstOrDefault(n => string.Equals(n, forzado.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (f == null) throw new ArgumentException("tipo_curva_api '" + forzado + "' no es un valor de CurbReturnCurveGroupType. Valores: " + lista + ".");
+                return f;
+            }
+            Func<string, bool> esTres = n => n.IndexOf("CCC", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Compound", StringComparison.OrdinalIgnoreCase) >= 0
+                                          || n.IndexOf("Three", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Tres", StringComparison.OrdinalIgnoreCase) >= 0;
+            Func<string, bool> esEspiral = n => n.IndexOf("Spiral", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("SCS", StringComparison.OrdinalIgnoreCase) >= 0;
+            var candidatos = tresCentros
+                ? l.Where(esTres).ToList()
+                : l.Where(n => !esTres(n) && !esEspiral(n) && (n.IndexOf("Arc", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Circular", StringComparison.OrdinalIgnoreCase) >= 0
+                                                             || n.IndexOf("Simple", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Curve", StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+            if (candidatos.Count == 1) return candidatos[0];
+            throw new ArgumentException("No se pudo elegir el tipo de curva " + (tresCentros ? "de tres centros" : "simple") + " de CurbReturnCurveGroupType ("
+                + (candidatos.Count == 0 ? "ninguno encaja" : "encajan " + string.Join(", ", candidatos)) + "). Valores: " + lista + ". Pasa tipo_curva_api con el que corresponda.");
+        }
+
         private static V2 CortarRectas(V2 p, V2 u, V2 q, V2 v)
         {
             double den = u.Cross(v);
