@@ -931,8 +931,9 @@ def test_aviso_del_c2_largo_del_rnv(servidor, puente, plugin):
     p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
     r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 800, "C2": 100}, **p)
     assert r["propuesta_norma"]["proyecto"]["vehiculo_diseno"] == "SU-9"
-    assert any("12,30 m" in a and "8.14" in a for a in r["propuesta_norma"]["avisos"])
-    assert trafico.L_C2_RNV_M == round(1.22 + (12.30 - 1.22) / 1.6, 2)
+    # RNV, Anexo IV, 6.4: voladizo trasero de la categoría N ≤ 3,50 m → L ≥ 12,30 − 3,50 = 8,80 m (auditoría 2, N7)
+    assert trafico.L_C2_RNV_M == 8.8
+    assert any("12,30 m" in a and "8.8 m" in a for a in r["propuesta_norma"]["avisos"])
 
 
 @pytest.mark.parametrize("valor", ["no json", {"3S2": [5.6, -1]}, {"C2": 0}, {"C2": "x"}, "{}"])
@@ -955,3 +956,42 @@ def test_el_t3s3_elegido_avisa_de_los_22_m(servidor, puente, plugin):
     r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 800, "T3S3": 50}, **p)
     assert r["propuesta_norma"]["proyecto"]["vehiculo_diseno"] == "T3S3"
     assert any("22,00 m" in a for a in r["propuesta_norma"]["avisos"])
+
+
+# ---------------------------------------------------------------------------------------------- auditoría 2 (N8, N10, N11, N14, N15)
+def test_un_rigido_no_acepta_una_lista_de_separaciones(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", trafico_por_tipo={"Auto": 800, "C3": 100}, separaciones_por_tipo={"C3": [5.5, 1.3]}, **p)
+    assert servidor.llamadas == [] and "rígido" in [f for f in r["faltan"] if f["dato"] == "separaciones_por_tipo"][0]["motivo"]
+
+
+def test_una_l_menor_que_la_equivalencia_avisa(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 800, "C3": 100},
+              separaciones_por_tipo={"C3": 6.0}, **p)
+    assert any("es menor que la de su equivalencia" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_las_separaciones_casan_por_el_codigo_del_encabezado(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 800, "Semi Trayler 3S2": 50},
+              separaciones_por_tipo={"3S2": [5.6, 12.1]}, **p)
+    assert abs(r["propuesta_norma"]["proyecto"]["l_m"] - math.sqrt(5.6 ** 2 + 12.1 ** 2)) < 1e-3
+    assert not any("no están en el conteo" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_un_nombre_combinado_toma_el_de_mayor_l():
+    lista = [{"codigo": "SU-9", "l_m": 7.32}, {"codigo": "SU-12", "l_m": 8.84}, {"codigo": "B2", "l_m": 10.55},
+             {"codigo": "B3-1", "l_m": 9.95}]
+    por = {v["codigo"]: v for v in lista}
+    assert trafico.equivalencia("C3/C2", por, lambda v: v["l_m"])[0] == "SU-12"
+    assert trafico.equivalencia("B2/B3", por, lambda v: v["l_m"])[0] == "B2"
+
+
+def test_el_aviso_del_3s3_dice_22_m():
+    assert "22,00 m" in trafico.EQUIVALENCIAS["3S3"][1] and "20,50 m" in trafico.EQUIVALENCIAS["3S2"][1]
+
+
+def test_separaciones_sin_trafico_pregunta(servidor, puente, plugin):
+    r = crear(puente, eje="Eje 1", separaciones_por_tipo={"C2": 9.0}, **PROYECTO)
+    assert servidor.llamadas == [] and "separaciones_por_tipo" in [f["dato"] for f in r["faltan"]]

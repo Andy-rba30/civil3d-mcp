@@ -110,8 +110,8 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
     "B2": 30, "C2": 80, "C3": 25, "3S3": 9}}`. Esperado: `propuesta_norma.proyecto.vehiculo_diseno: "B2"`, `l_m: 10.55`,
     `vehiculo_desde_trafico` con `imda: 994`, `umbral_vehiculos_dia: 9.94` y el 3S3 (9) `llega_al_umbral: false`, y el
     aviso del C2 del RNV (12,30 m, L ≈ 8,14 m). Con `"umbral_pct": 0.5`: `T2S1` (L 13,87: el semirremolque más exigente
-    de la T202.01) y el 3S3 con `rnv.longitud_max_m: "22.00"`. Con `"separaciones_por_tipo": {"3S3": [5.6, 12.1]}`: L =
-    13,33 m y `l_origen` con «separaciones_por_tipo». Con `{"Auto": 500, "C2": 60, "C3": 40}`: `SU-12` (8,84) y el aviso de que no es
+    de la T202.01) y el 3S3 con `rnv.longitud_max_m: "22.00"`. Con `"umbral_pct": 0.5` y `"separaciones_por_tipo": {"3S3": [5.6, 12.1]}`:
+    L = 13,33 m y `l_origen` con «separaciones_por_tipo». El aviso del C2 dice L ≥ 8,8 m. Con `{"Auto": 500, "C2": 60, "C3": 40}`: `SU-12` (8,84) y el aviso de que no es
     de la DG-2018. Con `"vehiculo_diseno": "B2"` y ese tráfico: manda B2 y un aviso dice que el tráfico daría SU-12.
     Ninguna de estas llamadas deja entrada en Deshacer (son simulaciones).
 
@@ -134,6 +134,20 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
        «Semi Trayler 3S3»...): sale el vehículo de mayor L (no VL) y `tipos` con cada encabezado reconocido.
     i. `ms_puente` de una rasante en un eje de 5 km o más y de una planta con `esfuerzo` normal: el agente no corta la
        llamada por tiempo; y el tamaño de las líneas de `mcp_log.jsonl` de las llamadas con `puntos` (anótalo).
+
+    j. (Segunda auditoría.) Un eje cuya progresiva final real redondea **hacia abajo** en `listar_pis` (831,32744 →
+       831,3274; mírala en Propiedades con 5 decimales): `optimizar_geometria` rasante sin un último tramo de menos de
+       1 m entre los dos últimos PVI, y `verificar_norma` de la rasante creada sin una pendiente extrema al final.
+    k. Planta con `ruta` y `paso` 40: mide en Civil 3D el desvío máximo y medio de la ruta al eje creado y compáralos
+       con `desvio_max_real_m` y `desvio_medio_m`.
+    l. Rasante con **dos** controles interiores de cota exacta en pk que no caen en múltiplos del paso: la cota del
+       perfil creado en cada pk a ±5 mm, o la fila «Cota pedida por el usuario» y un aviso.
+    m. Rasante en un eje de 5 km o más con `tiempo_max_s` 5 y 15 (esfuerzo normal): no responde «no dio tiempo» antes
+       de agotar el tiempo; si `cumple` trae incumplimientos, hay un aviso que lo dice.
+    n. Tráfico: la cabecera «Bus ≥3E» sola (hoy B3-1), «Semi Trayler 3S2» con `separaciones_por_tipo` dadas por el
+       código `3S2`, «Camioneta Rural» (VL) y un C3 con `separaciones_por_tipo` en lista (debe pedir su L).
+    o. Una superficie con un hueco en modo planta: si un candidato se descarta, el aviso trae el primer error de
+       Civil 3D.
 
 12. **Deshacer y log.** Tras los pasos 1 a 4, 6, 7 y 9 (solo lecturas), el menú Deshacer no tiene entradas nuevas y
     `backups\` no tiene archivos nuevos; `mcp_log.jsonl` tiene una línea por cada lectura del plugin, con `ok: true`.

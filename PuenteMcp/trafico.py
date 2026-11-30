@@ -13,7 +13,9 @@ B3, B4, C2, C3, C4, 2S1, 2S2, 2S3, 3S1, 3S2, 3S3, 2T2, 2T3, 3T2, 3T3) o los cód
 C2 y C3 no están en la T202.01: se toman del Green Book (AASHTO 2011, Tabla 2-1a): C2 = SU-9 (L = 7,32 m: vuelo delantero 1,22 + WB 6,10; 24 ft = 7,315 m) y C3 = SU-12
 (L = 8,84 m), decisión del dueño del 30/11/2026 («revisa el Green Book; si no, opción 1»). El Green Book no tiene un camión
 rígido de 4 ejes, así que el C4 se toma como el ómnibus de cuatro ejes de la T202.01 (B4-1, opción 1). Los
-semirremolques y remolques que no están en la T202.01 se toman como el de la tabla más parecido, con un aviso.
+semirremolques y remolques que no están en la T202.01 se toman como el más exigente de la tabla en su grupo del RNV
+(D.S. 058-2003-MTC, Anexo IV): todo semirremolque → T2S1 y todo camión con remolque → C2R1, con aviso; las separaciones
+de ejes reales del usuario (separaciones_por_tipo) mandan (decisión del dueño del 30/11/2026).
 """
 import math
 
@@ -38,7 +40,7 @@ VEHICULOS_GREEN_BOOK = [
 ]
 
 AVISO_SEMIRREMOLQUE = ("El {} no está en la T202.01: se toma el semirremolque más exigente de la tabla, el T2S1 "
-                       "(L 13,87 m). El RNV (Anexo IV) solo da su longitud máxima, 20,50 m, no sus ejes: con sus "
+                       "(L 13,87 m). El RNV (Anexo IV) solo da su longitud máxima, {} m, no sus ejes: con sus "
                        "separaciones reales, pásalas en 'separaciones_por_tipo'.")
 AVISO_REMOLQUE = ("El {} no está en la T202.01: se toma el camión con remolque de la tabla, el C2R1 (L 13,09 m). El RNV "
                   "(Anexo IV) solo da su longitud máxima, 23,00 m, no sus ejes: con sus separaciones reales, pásalas en "
@@ -67,12 +69,16 @@ def grupo_rnv(clave_eq: str) -> dict | None:
     return None
 
 
-# El C2 más largo que permite el RNV: 12,30 m con el voladizo trasero máximo de la categoría N (60 % de la distancia
-# entre ejes, Anexo IV, numeral 6.4) y el vuelo delantero del SU-9 (1,22 m): L = 1,22 + (12,30 − 1,22) / 1,6
-L_C2_RNV_M = round(1.22 + (12.30 - 1.22) / 1.6, 2)
-AVISO_C2 = (f"El RNV permite C2 de hasta 12,30 m: con el voladizo trasero máximo (60 % de la distancia entre ejes) y "
-            f"1,22 m de vuelo delantero, su L llega a unos {L_C2_RNV_M} m, más que el SU-9 (7,32 m). Si en la vía hay C2 "
-            "largos, da sus separaciones en 'separaciones_por_tipo' (o 'vehiculo_diseno').")
+# El C2 más largo que permite el RNV: 12,30 m de longitud y un voladizo trasero de la categoría N de, como mucho, el 60 %
+# de la distancia entre ejes y nunca más de 3,50 m (Anexo IV, numeral 6.4). Como L = longitud − voladizo trasero, un C2
+# de 12,30 m tiene L ≥ 12,30 − 3,50 = 8,80 m, sea cual sea su vuelo delantero (auditoría 2, N7: la 1.26.0 decía 8,14 m
+# porque olvidaba el tope de 3,50 m).
+LARGO_C2_RNV_M = 12.30
+VOLADIZO_MAX_N_M = 3.50
+L_C2_RNV_M = round(LARGO_C2_RNV_M - VOLADIZO_MAX_N_M, 2)
+AVISO_C2 = (f"El RNV permite C2 de hasta 12,30 m, con un voladizo trasero de 3,50 m como mucho: un C2 así tiene L ≥ "
+            f"{n._limpio(L_C2_RNV_M)} m, tanto como el SU-12 (8,84 m) y más que el SU-9 (7,32 m) que se usa para el C2. Si "
+            "en la vía hay C2 largos, da su L en 'separaciones_por_tipo' (por ejemplo {\"C2\": 9.0}) o 'vehiculo_diseno'.")
 AVISO_T3S3 = ("El RNV admite el T3S3 hasta 22,00 m desde el D.S. 019-2018-MTC (la T202.01 dice 20,50 m): se usan las "
               "separaciones de la T202.01, porque el RNV no da otras.")
 
@@ -95,7 +101,7 @@ EQUIVALENCIAS = {**{k: ("VL", None) for k in _LIGEROS},
                  # 1.26.0 (decisión del dueño, 30/11/2026): un semirremolque del conteo que no está en la T202.01 se
                  # toma como el semirremolque MÁS EXIGENTE de la tabla, el T2S1 (L 13,87 m), porque el RNV (Anexo IV)
                  # solo da la envolvente del grupo (20,50 m; el T3S3, 22,00 m desde el D.S. 019-2018-MTC) y no sus ejes
-                 **{k: ("T2S1", AVISO_SEMIRREMOLQUE.format(k)) for k in ("2S2", "T2S2", "2S3", "T2S3", "3S1", "T3S1", "3S2",
+                 **{k: ("T2S1", AVISO_SEMIRREMOLQUE.format(k, "22,00" if k == "3S3" else "20,50")) for k in ("2S2", "T2S2", "2S3", "T2S3", "3S1", "T3S1", "3S2",
                                                                          "T3S2", "3S3")},
                  "T3S3": ("T3S3", None),
                  "2T2": ("C2R1", None), "C2R1": ("C2R1", None),
@@ -158,7 +164,7 @@ _PATRONES = [
 ]
 
 
-def equivalencia(nombre: str, por_codigo: dict) -> tuple[str | None, str | None]:
+def equivalencia(nombre: str, por_codigo: dict, l_de=None) -> tuple[str | None, str | None]:
     """(código de la T202.01 o del Green Book, aviso) de un tipo del conteo: los nombres del MTC («Camión 2E»,
     «Semi Trayler 2S2», «Camioneta Rural (Combi)», «2S1/2S2»...), los códigos de la tabla tal cual o (None, None).
     Auditoría 1.26.0 (I9): hasta entonces «Camión 2E» no se reconocía y salía un VL como vehículo de diseño."""
@@ -166,11 +172,13 @@ def equivalencia(nombre: str, por_codigo: dict) -> tuple[str | None, str | None]
     partes = [x for x in str(nombre).split("/") if x.strip()]
     if len(partes) > 1:
         # «2S1/2S2», «3S1/3S2»: el de mayor L de las dos (normalmente el mismo de la tabla)
-        opciones = [equivalencia(x, por_codigo) for x in partes]
+        opciones = [equivalencia(x, por_codigo, l_de) for x in partes]
         validas = [op for op in opciones if op[0] in por_codigo]
         if not validas:
             return None, None
-        return validas[-1]
+        if l_de is None:
+            return validas[-1]
+        return max(validas, key=lambda op: l_de(por_codigo[op[0]]) or 0.0)
     k = clave_equivalencia(nombre, por_codigo)
     if k is None:
         return None, None
@@ -221,8 +229,21 @@ def leer_separaciones(valor) -> tuple[dict | None, str | None]:
             if l_m is None or l_m <= 0:
                 return None, f"La L de '{tipo}' en 'separaciones_por_tipo' debe ser un número > 0 (m)."
             texto = f"{n._limpio(l_m)} m"
-        salida[clave(tipo)] = {"l_m": l_m, "texto": texto, "tipo": str(tipo)}
+        salida[clave(tipo)] = {"l_m": l_m, "texto": texto, "tipo": str(tipo),
+                               "lista": isinstance(v, (list, tuple)), "n": len(v) if isinstance(v, (list, tuple)) else 0}
     return salida, None
+
+
+def _separaciones_del_tipo(separaciones: dict | None, tipo: str, por_codigo: dict) -> dict | None:
+    """Las del usuario para este tipo: por su nombre del conteo o por su código («3S2» vale para «Semi Trayler 3S2»;
+    auditoría 2, N11)."""
+    if not separaciones:
+        return None
+    if clave(tipo) in separaciones:
+        return separaciones[clave(tipo)]
+    partes = [x for x in str(tipo).split("/") if x.strip()]
+    k = clave_equivalencia(partes[-1], por_codigo) if partes else None
+    return separaciones.get(k) if k else None
 
 
 def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separaciones: dict | None = None
@@ -235,10 +256,18 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separacione
     imda = sum(conteo.values())
     umbral = imda * umbral_pct / 100.0
     filas, sin_equivalencia, avisos = [], [], []
+    errores_sep = []
     suma = {}
-    sobran = [v["tipo"] for k, v in (separaciones or {}).items() if k not in {clave(t) for t in conteo}]
+    usadas = set()
+    for t in conteo:
+        usadas.add(clave(t))
+        partes = [x for x in str(t).split("/") if x.strip()]
+        k = clave_equivalencia(partes[-1], por_codigo) if partes else None
+        if k:
+            usadas.add(k)
+    sobran = [v["tipo"] for k, v in (separaciones or {}).items() if k not in usadas]
     for nombre, cantidad in conteo.items():
-        codigo, aviso = equivalencia(nombre, por_codigo)
+        codigo, aviso = equivalencia(nombre, por_codigo, l_de)
         if codigo is None or codigo not in por_codigo:
             sin_equivalencia.append((nombre, cantidad))
             continue
@@ -255,9 +284,24 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separacione
         f["llega_al_umbral"] = total >= umbral - 1e-9 and total > 0
         f["l_m"] = None if l_m is None else round(l_m, 2)
         f["fuente"] = v.get("ref") or "T202.01"
-        propia = (separaciones or {}).get(clave(f["tipo"]))
+        propia = _separaciones_del_tipo(separaciones, f["tipo"], por_codigo)
         if propia:
-            # las separaciones reales del usuario mandan sobre la equivalencia (1.26.0)
+            # las separaciones reales del usuario mandan sobre la equivalencia (1.26.0). En un rígido (una sola separación
+            # en la tabla) la L es del frente al eje trasero: una lista de separaciones no vale (√Σ s² daría de menos;
+            # auditoría 2, N8); en un articulado, las distancias entre grupos de ejes y del pivote al grupo trasero
+            rigido = (v.get("n_separaciones") or 1) <= 1
+            if rigido and propia["lista"]:
+                errores_sep.append(f"'{f['tipo']}' equivale a un vehículo rígido ({f['equivale_a']}): en "
+                                   "'separaciones_por_tipo' da su L en m (del parachoques delantero al eje trasero), no "
+                                   "una lista de separaciones.")
+                continue
+            if not rigido and propia["lista"] and propia["n"] < 2:
+                errores_sep.append(f"'{f['tipo']}' es articulado: da sus separaciones entre grupos de ejes y del pivote "
+                                   "al grupo trasero (dos o más), o su L en m.")
+                continue
+            if f["l_m"] is not None and propia["l_m"] < f["l_m"] - 1e-9:
+                avisos.append(f"La L que diste para '{f['tipo']}' ({propia['texto']}) es menor que la de su equivalencia "
+                              f"{f['equivale_a']} ({f['l_m']} m): da menos sobreancho. Compruébala.")
             f["l_m"] = round(propia["l_m"], 4)
             f["l_usuario"] = True
             f["fuente"] = f"separaciones_por_tipo del usuario: {propia['texto']}"
@@ -268,6 +312,10 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separacione
         avisos.append("'separaciones_por_tipo' trae tipos que no están en el conteo (no se usan): " + ", ".join(sobran) + ".")
     explicacion = {"imda": n._limpio(imda), "umbral_pct": n._limpio(umbral_pct), "umbral_vehiculos_dia": round(umbral, 2),
                    "criterio": CRITERIO, "tipos": filas, "avisos": avisos}
+    if errores_sep:
+        explicacion["error_separaciones"] = " ".join(errores_sep)
+        explicacion["motivo"] = explicacion["error_separaciones"]
+        return None, explicacion
     if sin_equivalencia:
         explicacion["sin_equivalencia"] = [{"tipo": t, "vehiculos_dia": n._limpio(c)} for t, c in sin_equivalencia]
     pesados = [t for t, c in sin_equivalencia if c >= umbral - 1e-9 and c > 0]
@@ -290,8 +338,7 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separacione
     if mejor.get("l_usuario"):
         explicacion["l_usuario_m"] = mejor["l_m"]
         explicacion["l_usuario_origen"] = mejor["fuente"]
-    usados = {clave(t) for t in (separaciones or {})}
-    if any(f["equivale_a"] == "SU-9" and f["llega_al_umbral"] and clave(f["tipo"]) not in usados for f in filas):
+    if any(f["equivale_a"] == "SU-9" and f["llega_al_umbral"] and not f.get("l_usuario") for f in filas):
         explicacion["avisos"].append(AVISO_C2)
     if elegido["codigo"] == "T3S3" and not mejor.get("l_usuario"):
         explicacion["avisos"].append(AVISO_T3S3)

@@ -147,15 +147,14 @@ async def _rasante(base, ctx, datos, op, paso, pend_usuario, llamar) -> dict:
         raise o.ErrorOptimizacion(f"El tramo {n._limpio(a)}-{n._limpio(b)} es demasiado corto para 'paso' {n._limpio(paso)}.")
     lim0 = o.limites(base, ctx, pend_usuario)
     delta = _uniforme(b - a, paso, lim0)
-    args_cotas = {"superficie": datos["superficie"], "alineamiento": eje, "paso": delta}
-    # los extremos del eje no se pasan: listar_pis redondea la progresiva final a 4 decimales y, si el redondeo sube,
-    # el plugin la veía fuera del eje (auditoría 1.26.0, C3)
-    if desde is not None and a > s0 + 1e-6:
-        args_cotas["desde"] = a
-    if hasta is not None and b < s1 - 1e-6:
-        args_cotas["hasta"] = b
-    r = await llamar("cota_superficie", args_cotas, TIMEOUT_LARGO)
+    # 'desde'/'hasta' siempre: el plugin recorta un exceso de menos de 1 mm (el redondeo de listar_pis hacia arriba,
+    # auditoría C3); sin 'hasta', con el redondeo hacia abajo salía un último tramo de 0,04 mm (auditoría 2, N1)
+    r = await llamar("cota_superficie", {"superficie": datos["superficie"], "alineamiento": eje, "paso": delta,
+                                         "desde": a, "hasta": b}, TIMEOUT_LARGO)
     filas = r.get("filas") or []
+    # y, por si acaso, un último tramo de menos de 1 mm se une al anterior
+    if len(filas) > 2 and float(filas[-1]["pk"]) - float(filas[-2]["pk"]) < 1e-3:
+        filas = filas[:-2] + [filas[-1]]
     s = [float(f["pk"]) for f in filas]
     zt = [f["cotas"][0] for f in filas]
     lim = o.limites(base, ctx, pend_usuario, max(z for z in zt if z is not None) if any(z is not None for z in zt) else None)
@@ -285,7 +284,8 @@ async def _planta(base, ctxs, datos, op, paso, pend_usuario, llamar) -> dict:
             [[round(x, 4), round(y, 4)] for _, x, y in muestras])}, TIMEOUT_LARGO)
         zt = rp.get("cotas") or []
         if len(zt) != len(muestras) or any(z is None for z in zt):
-            avisos.append(f"Un candidato (tolerancia {round(c['tolerancia'], 1)} m) sale de la superficie: se descarta.")
+            avisos.append(f"Un candidato (tolerancia {round(c['tolerancia'], 1)} m) sale de la superficie: se descarta."
+                          + (f" Primer error de Civil 3D: {rp['primer_error_fuera']}" if rp.get("primer_error_fuera") else ""))
             continue
         s = [m[0] for m in muestras]
         controles = op_rasante.leer_controles(None, s[0], s[-1], zt[0], zt[-1])

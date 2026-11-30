@@ -22,7 +22,7 @@ import norma as n
 import optimizacion as o
 
 TOLERANCIA_CONTROL_M = 0.005     # una cota exacta se da por cumplida a ±5 mm (la búsqueda trabaja con números reales)
-COSTO_CAMBIO_PENDIENTE = 0.01   # por cambio de pendiente en el DP, en fracción del movimiento medio por estación
+COSTO_CAMBIO_PENDIENTE = 0.002   # por cambio de pendiente en el DP, en fracción del movimiento medio por estación
 DZ_MAXIMO = 0.10                 # m: resolución de cotas de la malla
 DZ_MINIMO = 0.02
 FACTOR_K_BLANDA = 0.5            # con la norma blanda, la búsqueda admite hasta la mitad de la K
@@ -39,9 +39,11 @@ def leer_controles(controles, s0: float, s1: float, terreno_inicio: float, terre
     ci = o.numero(cota_inicio, "cota_inicio")
     cf = o.numero(cota_fin, "cota_fin")
     lista.append({"pk": s0, "cota_min": (ci if ci is not None else terreno_inicio - 0.5),
-                  "cota_max": (ci if ci is not None else terreno_inicio + 0.5), "origen": "inicio"})
+                  "cota_max": (ci if ci is not None else terreno_inicio + 0.5), "origen": "inicio",
+                  "por_defecto": ci is None})
     lista.append({"pk": s1, "cota_min": (cf if cf is not None else terreno_fin - 0.5),
-                  "cota_max": (cf if cf is not None else terreno_fin + 0.5), "origen": "final"})
+                  "cota_max": (cf if cf is not None else terreno_fin + 0.5), "origen": "final",
+                  "por_defecto": cf is None})
     if controles is None:
         return lista
     if isinstance(controles, str):
@@ -220,7 +222,7 @@ def _programacion_dinamica(s: list, zt: list, lim: dict, op: dict, controles: li
 
 
 # ---------------------------------------------------------------------------------------------- de cotas a PVI
-def a_pvis(s: list, z: list) -> list[dict]:
+def a_pvis(s: list, z: list, extremos: bool = False) -> list[dict]:
     """PVI [{pk, cota}] de una rasante por estaciones: rachas de pendiente constante (las de dos o más tramos, más la
     primera y la última, son tangentes) y, entre dos tangentes, el PVI en el cruce de sus prolongaciones."""
     g = [(z[i + 1] - z[i]) / (s[i + 1] - s[i]) for i in range(len(s) - 1)]
@@ -232,7 +234,7 @@ def a_pvis(s: list, z: list) -> list[dict]:
             i0 = i
     # tangentes: rachas de dos o más tramos (una primera o última racha corta no: su PVI no dejaría sitio a la curva
     # vertical junto al extremo; el inicio y el final se unen al primer y al último PVI)
-    tangentes = [r for r in rachas if r[1] - r[0] >= 2]
+    tangentes = [r for k, r in enumerate(rachas) if r[1] - r[0] >= 2 or (extremos and k in (0, len(rachas) - 1))]
     pvis = [{"pk": s[0], "cota": z[0]}]
     for t1, t2 in zip(tangentes, tangentes[1:]):
         a, g1 = t1[1], t1[2]       # la tangente 1 acaba en la estación a
@@ -251,13 +253,17 @@ def a_pvis(s: list, z: list) -> list[dict]:
             continue
         pvis.append({"pk": x, "cota": z[a] + g1 * (x - s[a])})
     pvis.append({"pk": s[-1], "cota": z[-1]})
-    # comprobación: la poligonal de los PVI no se separa de la rasante de la búsqueda más que en las curvas; si se
-    # separa más de 0,5 m, se toman todos los quiebres simplificados con Douglas-Peucker (0,05 m)
-    geo_z = [_poligonal(pvis, x) for x in s]
-    if max(abs(a_ - b_) for a_, b_ in zip(geo_z, z)) > 0.5 + _flecha_max(pvis, g):
-        pts = _dp_perfil(list(zip(s, z)), 0.05)
-        pvis = [{"pk": x, "cota": y} for x, y in pts]
     return pvis
+
+
+def variantes_pvis(s: list, z: list) -> list[list[dict]]:
+    """Las formas de pasar a PVI la rasante de la búsqueda (auditoría 1.26.0, N4): por tangentes sin las rachas cortas
+    de los extremos (deja sitio a la curva junto al extremo), con ellas (no pierde una cima junto al final) y con
+    Douglas-Peucker a 0,05 y 0,2 m (todos los quiebres). La búsqueda se queda con la que cuesta menos."""
+    out = [a_pvis(s, z, False), a_pvis(s, z, True)]
+    for tol in (0.05, 0.2):
+        out.append([{"pk": x, "cota": y} for x, y in _dp_perfil(list(zip(s, z)), tol)])
+    return out
 
 
 def _poligonal(pvis: list, x: float) -> float:
@@ -388,7 +394,8 @@ def controles_incumplidos(geo: list, controles: list) -> list[dict]:
         zc = cotas([c["pk"]], geo)[0]
         if zc < c["cota_min"] - TOLERANCIA_CONTROL_M or zc > c["cota_max"] + TOLERANCIA_CONTROL_M:
             limite = c["cota_min"] if zc < c["cota_min"] else c["cota_max"]
-            filas.append(n.fila(f"Control ({c['origen']})", "Cota pedida por el usuario", round(zc, 3), round(limite, 3),
+            que = ("Empalme con el terreno (±0,5 m por defecto)" if c.get("por_defecto") else "Cota pedida por el usuario")
+            filas.append(n.fila(f"Control ({c['origen']})", que, round(zc, 3), round(limite, 3),
                                 "m", n.MINIMO if zc < c["cota_min"] else n.MAXIMO, n.NO_CUMPLE, "control del usuario",
                                 n.progresiva_texto(c["pk"]),
                                 nota=f"La rasante pasa a {round(zc, 3)} m; se pidió entre "
@@ -398,6 +405,50 @@ def controles_incumplidos(geo: list, controles: list) -> list[dict]:
 
 def _texto_cota(v):
     return "—" if math.isinf(v) else str(round(v, 3))
+
+
+def reparar_controles(pvis: list, s: list, zt: list, lim: dict, op: dict, controles: list, modo: str,
+                      unidad: float) -> list[dict]:
+    """Después del afinado, lleva la rasante a los controles interiores que todavía no respeta (auditoría 1.26.0, C2):
+    mueve las cotas de los dos PVI del tramo del control lo justo (con el reparto de mínima norma), cinco pasadas como
+    mucho. Se queda con la reparación solo si el costo total (con los castigos) baja."""
+    actual = [dict(p) for p in pvis]
+    mejor_costo = evaluar(actual, s, zt, lim, op, controles, modo, unidad)["costo"]
+    prueba = [dict(p) for p in actual]
+    for _ in range(5):
+        geo = geometria(prueba, lim)
+        movido = False
+        for c in controles:
+            zc = cotas([c["pk"]], geo)[0]
+            objetivo = None
+            if zc < c["cota_min"] - TOLERANCIA_CONTROL_M:
+                objetivo = c["cota_min"] + TOLERANCIA_CONTROL_M / 2
+            elif zc > c["cota_max"] + TOLERANCIA_CONTROL_M:
+                objetivo = c["cota_max"] - TOLERANCIA_CONTROL_M / 2
+            if objetivo is None:
+                continue
+            d = objetivo - zc
+            j = next((k for k in range(len(prueba) - 1) if prueba[k]["pk"] <= c["pk"] <= prueba[k + 1]["pk"]), None)
+            if j is None:
+                continue
+            a, b = prueba[j], prueba[j + 1]
+            t = (c["pk"] - a["pk"]) / (b["pk"] - a["pk"])
+            libre_a, libre_b = j > 0, j + 1 < len(prueba) - 1   # el inicio y el final los fijan sus controles
+            if libre_a and libre_b:
+                den = (1 - t) ** 2 + t ** 2
+                a["cota"] += d * (1 - t) / den
+                b["cota"] += d * t / den
+            elif libre_b and t > 1e-6:
+                b["cota"] += d / t
+            elif libre_a and t < 1 - 1e-6:
+                a["cota"] += d / (1 - t)
+            else:
+                continue
+            movido = True
+        if not movido:
+            break
+    costo = evaluar(prueba, s, zt, lim, op, controles, modo, unidad)["costo"]
+    return prueba if costo < mejor_costo else actual
 
 
 def afinar(pvis: list, s: list, zt: list, lim: dict, op: dict, controles: list, modo: str, unidad: float,
@@ -538,7 +589,7 @@ def optimizar(base: n.BaseNorma, ctx: dict, s: list, zt: list, lim: dict, op: di
                 continue
             if z is None:
                 continue
-            pv = a_pvis(s, z)
+            pv = min(variantes_pvis(s, z), key=lambda q: evaluar(q, s, zt, lim, op, controles, modo, unidad)["costo"])
             mejores.append((evaluar(pv, s, zt, lim, op, controles, modo, unidad)["costo"], pv))
         if not mejores:
             return None, agotado
@@ -553,33 +604,47 @@ def optimizar(base: n.BaseNorma, ctx: dict, s: list, zt: list, lim: dict, op: di
         for k, (_, pv) in enumerate(mejores):
             queda = presupuesto - (time.perf_counter() - t0)
             pv = afinar(pv, s, zt, lim, op, controles, modo, unidad, rng, max(0.3, queda / (len(mejores) - k)))
+            pv = reparar_controles(pv, s, zt, lim, op, controles, modo, unidad)
             finales.append((evaluar(pv, s, zt, lim, op, controles, modo, unidad)["costo"], pv))
         return min(finales, key=lambda t: t[0])[1], False
 
-    # la búsqueda «cumple» tiene la mitad del tiempo; la blanda, lo que quede (auditoría, I2)
+    queda = lambda: limite_s - (time.perf_counter() - inicio)
+    # la búsqueda «cumple» tiene la mitad del tiempo; la blanda, lo que quede (auditoría, I2). Si la «cumple» no
+    # termina, se reintenta con casi todo lo que queda antes de rendirse (auditoría, N3)
     pv, agotado = buscar("dura", False, limite_s * 0.5)
-    inevitables = False
+    if pv is None and agotado and queda() > 1.0:
+        pv, agotado = buscar("dura", False, queda() * 0.8)
+    inevitables = sin_tiempo = False
     if pv is None:
         # cumplir es imposible con estos controles (o no dio tiempo): la que MENOS incumple, con castigos duros y la
         # búsqueda relajada (auditoría, I1)
-        pv, agotado2 = buscar("dura", True, max(1.0, limite_s * 0.5 - (time.perf_counter() - inicio)) + limite_s * 0.2)
+        pv, agotado2 = buscar("dura", True, max(1.0, queda()))
         if pv is None:
             causa = ("no dio tiempo (sube 'tiempo_max_s', baja 'esfuerzo' o sube 'paso')" if (agotado or agotado2) else
                      "ninguna cota posible respeta los controles con la altura máxima de corte/relleno "
                      f"({n._limpio(op['altura_max_m'])} m) y la pendiente excepcional + 2 %: revisa los controles y "
                      "las cotas de inicio y final, o sube 'altura_max_m'")
             raise o.ErrorOptimizacion("No se encontró ninguna rasante: " + causa + ".")
-        inevitables = True
+        sin_tiempo = agotado
+        inevitables = not agotado
     ev = evaluar(pv, s, zt, lim, op, controles, "dura", 0.0)
     ev["_zt"] = zt
     salida["dura"] = informe(base, ctx, ev, s, lim, "dura", tabla_pis, sin_vision_planta, controles)
     if inevitables:
         salida["dura"]["inevitables"] = True
-        salida["avisos"].append("No hay ninguna rasante que cumpla toda la norma con estos controles y esta altura máxima "
-                                "(o no dio tiempo a encontrarla): 'cumple' es la que MENOS incumple; sus incumplimientos "
-                                "son inevitables con estos datos.")
+        salida["avisos"].append("No hay ninguna rasante que cumpla toda la norma con estos controles y esta altura máxima: "
+                                "'cumple' es la que MENOS incumple; sus incumplimientos son inevitables con estos datos.")
+    elif sin_tiempo:
+        salida["dura"]["sin_tiempo"] = True
+        salida["avisos"].append("No dio tiempo a terminar la búsqueda que cumple toda la norma: 'cumple' es la que MENOS "
+                                "incumple de lo que dio tiempo a buscar; con más 'tiempo_max_s' puede que se cumpla todo.")
+    elif salida["dura"]["incumplimientos"]:
+        # auditoría 1.26.0, N6: la «cumple» con incumplimientos nunca en silencio
+        salida["avisos"].append(f"La búsqueda no logró cumplir todo: 'cumple' trae {len(salida['dura']['incumplimientos'])} "
+                                "incumplimiento(s) (no está demostrado que sean inevitables). Prueba 'esfuerzo': alto o "
+                                "más 'tiempo_max_s', o revisa los controles, y díselo al usuario.")
     unidad = op["peso_incumplimiento"] * max(ev["tierras"], 1.0)
-    resto = limite_s - (time.perf_counter() - inicio)
+    resto = queda()
     if resto < 1.0:
         salida["motivo_blanda"] = "No quedó tiempo para buscar la alternativa con incumplimientos (sube 'tiempo_max_s')."
     else:

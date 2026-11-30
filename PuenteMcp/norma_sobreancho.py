@@ -333,6 +333,10 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
     elegido = _elegir_vehiculo(lista, proyecto.get("vehiculo_diseno"))
     # 1.26.0: el vehículo a partir del tráfico (si no se da vehiculo_diseno, lo elige; si se da, solo se compara)
     eleccion = None
+    if proyecto.get("separaciones_por_tipo") is not None and proyecto.get("trafico_por_tipo") is None:
+        # auditoría 2, N15: sin conteo no se usan; mejor decirlo que ignorarlas
+        faltan.append(n._falta("separaciones_por_tipo", "'separaciones_por_tipo' solo se usa con 'trafico_por_tipo'. Para "
+                                                        "dar la L del vehículo de diseño, usa 'longitud_vehiculo'."))
     if proyecto.get("trafico_por_tipo") is not None:
         umbral = _numero(proyecto.get("umbral_pct")) if proyecto.get("umbral_pct") is not None else trafico.UMBRAL_PCT_POR_DEFECTO
         conteo, error_trafico = trafico.leer_trafico(proyecto.get("trafico_por_tipo"))
@@ -346,7 +350,9 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
                 faltan.append(n._falta("separaciones_por_tipo", error_seps))
                 seps = {}
             desde_trafico, eleccion = trafico.elegir(conteo, umbral, lista, l_de, seps)
-            if n._vacio(proyecto.get("vehiculo_diseno")):
+            if eleccion.get("error_separaciones"):
+                faltan.append(n._falta("separaciones_por_tipo", eleccion["error_separaciones"]))
+            elif n._vacio(proyecto.get("vehiculo_diseno")):
                 if desde_trafico is None:
                     faltan.append(n._falta("vehiculo_diseno", "El tráfico no da un vehículo de diseño: " + eleccion["motivo"]
                                            + " Da 'vehiculo_diseno' o corrige 'trafico_por_tipo'.", codigos))
@@ -372,6 +378,9 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         faltan.append(n._falta("longitud_vehiculo", "L del vehículo en m (> 0), del frente al eje trasero."))
         l_usuario = None
     origen_usuario = "usuario (longitud_vehiculo, P6)"
+    if l_usuario is not None and eleccion and eleccion.get("usado") and eleccion.get("l_usuario_m") is not None:
+        eleccion["avisos"].append(f"Manda 'longitud_vehiculo' ({n._limpio(l_usuario)} m) sobre la L de "
+                                  f"'separaciones_por_tipo' ({n._limpio(eleccion['l_usuario_m'])} m).")
     if l_usuario is None and eleccion and eleccion.get("usado") and eleccion.get("l_usuario_m") is not None:
         # 1.26.0: la L del tipo elegido sale de las separaciones del usuario (separaciones_por_tipo)
         l_usuario = float(eleccion["l_usuario_m"])

@@ -270,8 +270,13 @@ def desvios(guia: list, eje: list) -> tuple[float, float]:
     j = 0
     total, maximo = 0.0, 0.0
     m = len(eje) - 1
+    # la ventana, proporcional a la separación de los puntos de la guía frente a la de las muestras del eje (con
+    # 'paso' de 24 m o más, una ventana fija de 12 tramos se quedaba atrás: auditoría 2, N2)
+    sep_g = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(guia, guia[1:])) / max(1, len(guia) - 1)
+    sep_e = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(eje, eje[1:])) / max(1, m)
+    adelante = 12 + int(math.ceil(3.0 * sep_g / max(sep_e, 1e-9)))
     for g in guia:
-        lo, hi = max(0, j - 6), min(m, j + 12)
+        lo, hi = max(0, j - 6), min(m, j + adelante)
         d, k = min((_dist_segmento(g, eje[i], eje[i + 1]), i) for i in range(lo, hi))
         if d > 50.0:
             d, k = min((_dist_segmento(g, eje[i], eje[i + 1]), i) for i in range(m))

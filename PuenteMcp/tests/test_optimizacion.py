@@ -140,7 +140,8 @@ def test_rasante_sobre_una_loma_cumple_y_compensa(base):
     _comprobar_cumple(a, lim)
     assert abs(a["pvis"][0]["cota"] - zt[0]) <= 0.5 + 1e-6 and abs(a["pvis"][-1]["cota"] - zt[-1]) <= 0.5 + 1e-6
     m = a["movimiento_tierras"]
-    assert abs(m["balance_m3"]) < 0.25 * (m["corte_m3"] + m["relleno_m3"])
+    # el costo lleva el término de balance (peso_balance 0,3)
+    assert m["costo"] == pytest.approx(m["corte_m3"] + m["relleno_m3"] + 0.3 * abs(m["balance_m3"]), abs=1.0)
     # mejor que la rasante recta entre los extremos
     recta = [zt[0] + (zt[-1] - zt[0]) * x / s[-1] for x in s]
     c, rl = o.volumenes(s, [a_ - b for a_, b in zip(recta, zt)], opciones())
@@ -388,6 +389,83 @@ def test_c1_un_control_incumplido_sale_como_incumplimiento():
     assert len(filas) == 1 and filas[0]["resultado"] == n.NO_CUMPLE and filas[0]["valor_exigido"] == 101.5
 
 
+def test_c1_la_joroba_entre_tangentes_casi_iguales_se_conserva(base):
+    """Auditoría 2: con tangentes que difieren un poco (no iguales), la joroba del control también se perdía; ahora
+    una de las variantes de paso a PVI la conserva o la reparación de los controles la recupera."""
+    ctx = contexto(base)
+    s, zt = estaciones(lambda x: 100 + 0.01 * x, 1000)
+    lim = o.limites(base, ctx)
+    ctr = ora.leer_controles([{"pk": 500, "cota_min": zt[25] + 1.5}], s[0], s[-1], zt[0], zt[-1])
+    r = ora.optimizar(base, ctx, s, zt, lim, opciones(), ctr, 60)
+    geo = ora.geometria([{"pk": p["progresiva"], "cota": p["cota"]} for p in r["dura"]["pvis"]], lim)
+    assert ora.cotas([500.0], geo)[0] >= zt[25] + 1.5 - ora.TOLERANCIA_CONTROL_M
+
+
+def test_c2_dos_controles_interiores_fuera_de_las_estaciones(base):
+    ctx = contexto(base)
+    s, zt = estaciones(loma)
+    lim = o.limites(base, ctx)
+    ctr = ora.leer_controles([{"pk": 250, "cota": 112.0, "tolerancia": 0.05}, {"pk": 730, "cota": 108.0, "tolerancia": 0.05}],
+                             s[0], s[-1], zt[0], zt[-1])
+    r = ora.optimizar(base, ctx, s, zt, lim, opciones(), ctr, 60)
+    geo = ora.geometria([{"pk": p["progresiva"], "cota": p["cota"]} for p in r["dura"]["pvis"]], lim)
+    for c in ctr:
+        zc = ora.cotas([c["pk"]], geo)[0]
+        fuera = not (c["cota_min"] - 0.006 <= zc <= c["cota_max"] + 0.006)
+        # se cumple o, si no, la respuesta lo dice (nunca en silencio)
+        assert not fuera or any(i["comprobacion"] == "Cota pedida por el usuario" for i in r["dura"]["incumplimientos"])
+    assert all(c["cota_min"] - 0.006 <= ora.cotas([c["pk"]], geo)[0] <= c["cota_max"] + 0.006 for c in ctr[2:])
+
+
+def test_n18_el_empalme_por_defecto_no_es_una_cota_del_usuario():
+    ctr = ora.leer_controles(None, 0, 600, 100, 100)
+    geo = ora.geometria([{"pk": 0, "cota": 103}, {"pk": 600, "cota": 100}], {"k_convexa": 10, "k_concava": 10, "a_sin_curva": 0.01})
+    filas = ora.controles_incumplidos(geo, ctr)
+    assert filas and filas[0]["comprobacion"].startswith("Empalme con el terreno")
+
+
+def test_n2_el_desvio_con_paso_largo_no_sale_de_mas():
+    v = [(0, 0), (2000, 0)]
+    el = opl.elementos(v, [])
+    eje = [(x, y) for _, x, y in opl.muestrear(el["partes"], 2.0)]
+    for paso in (20, 24, 40, 50):
+        guia = [(float(x), 0.0) for x in range(0, 2001, paso)]
+        medio, maximo = opl.desvios(guia, eje)
+        assert maximo < 1e-6, paso
+
+
+def test_n3_con_poco_tiempo_no_da_error_antes_de_tiempo(base):
+    ctx = contexto(base)
+    s = [i * 20.0 for i in range(151)]
+    zt = [100 + 20 * math.sin(x / 300) + 8 * math.sin(x / 70) for x in s]
+    lim = o.limites(base, ctx)
+    ctr = ora.leer_controles(None, s[0], s[-1], zt[0], zt[-1])
+    op, _ = o.opciones({"esfuerzo": "normal"})
+    r = ora.optimizar(base, ctx, s, zt, lim, op, ctr, 5)
+    assert r["dura"] is not None
+
+
+# Calidad (auditoría 2, N5): una batería fija de terrenos con esfuerzo «rapido». Valores de referencia del 30/11/2026
+# (código de esta rama): si la búsqueda empeora más de un 10 % o aparecen incumplimientos, la prueba falla.
+BATERIA = [("loma1k", 1000, 0, 56543 * 1.10, 0), ("t1_3k", 3000, 1, 1119 * 1.10, 0), ("t3_3k", 3000, 3, 950 * 1.10, 0)]
+
+
+@pytest.mark.parametrize("nombre, largo, semilla, tope, inc", BATERIA)
+def test_calidad_de_la_rasante_en_una_bateria_fija(base, nombre, largo, semilla, tope, inc):
+    ctx = contexto(base)
+    if nombre == "loma1k":
+        f = loma
+    else:
+        rng = random.Random(semilla)
+        a = [(rng.uniform(5, 25), rng.uniform(150, 600), rng.uniform(0, 6)) for _ in range(3)]
+        f = lambda x: 100 + sum(A * math.sin(x / L + p) for A, L, p in a)
+    s, zt = estaciones(f, largo)
+    lim = o.limites(base, ctx)
+    ctr = ora.leer_controles(None, s[0], s[-1], zt[0], zt[-1])
+    r = ora.optimizar(base, ctx, s, zt, lim, opciones(), ctr, 30)
+    assert r["dura"]["costo"] <= tope and len(r["dura"]["incumplimientos"]) <= inc
+
+
 def test_c1_a_pvis_conserva_los_quiebres_entre_tangentes_iguales():
     s = [i * 20.0 for i in range(31)]
     z = [100 + (0.5 * (x - 260) / 20 if 260 < x <= 300 else 1.0 if 300 < x <= 320 else
@@ -411,24 +489,30 @@ def test_c2_una_cota_exacta_no_impide_la_rasante(base, extra):
 
 
 class PluginRedondeo(PluginFalso):
-    """Como Civil 3D: listar_pis redondea la progresiva final a 4 decimales y cota_superficie rechaza un 'hasta' que pasa
-    del final real."""
+    """Como Civil 3D: listar_pis redondea la progresiva final a 4 decimales; cota_superficie (MuestreoCotas) recorta un
+    'hasta' que pasa del final menos de 1 mm y da error si pasa más; sin 'hasta' muestrea hasta el final real."""
     async def __call__(self, tool, args, timeout):
         if tool == "listar_pis":
             r = await super().__call__(tool, args, timeout)
             r["resultado"]["fin"]["progresiva"] = round(self.largo, 4)
             return r
-        if tool == "cota_superficie" and args.get("hasta") is not None and args["hasta"] > self.largo + 1e-6:
-            self.llamadas.append((tool, args))
-            return {"error": f"Error de Civil 3D: El rango 0-{args['hasta']} queda fuera del eje"}
+        if tool == "cota_superficie" and args.get("alineamiento"):
+            hasta = args.get("hasta", self.largo)
+            if hasta > self.largo + 1e-3:
+                self.llamadas.append((tool, args))
+                return {"error": f"Error de Civil 3D: El rango 0-{hasta} queda fuera del eje"}
+            args = {**args, "hasta": min(hasta, self.largo)}
         return await super().__call__(tool, args, timeout)
 
 
-def test_c3_el_redondeo_de_la_progresiva_final_no_rompe_la_rasante(memoria):
-    p = PluginRedondeo(lambda x, y: loma(x), largo_eje=831.32746)
+@pytest.mark.parametrize("largo", [831.32746, 831.32744])   # el redondeo sube (C3) y baja (auditoría 2, N1)
+def test_c3_el_redondeo_de_la_progresiva_final_no_rompe_la_rasante(memoria, largo):
+    p = PluginRedondeo(lambda x, y: loma(x), largo_eje=largo)
     r = correr(p, modo="rasante", alineamiento="Eje 1", **PROYECTO)
     assert r["ok"] is True, r
-    assert "hasta" not in p.llamadas[1][1] and "desde" not in p.llamadas[1][1]
+    pv = r["alternativas"]["cumple"]["crear_rasante"]["pvis"]
+    assert all(b["progresiva"] - a["progresiva"] > 1.0 for a, b in zip(pv, pv[1:]))   # sin un último tramo de 0,04 mm
+    assert r["tramo"]["paso"] > 1.0
 
 
 def test_i1_si_cumplir_es_imposible_sale_la_que_menos_incumple(base):
