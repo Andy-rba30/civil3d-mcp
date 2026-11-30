@@ -57,15 +57,25 @@ namespace ArbaMcp
         // ------------------------------------------------------------------ pegado de superficies (1.25.0, bloque A1)
         /// <summary>
         /// Operaciones de la superficie leídas enteras (ArbaMcp.Nucleo.PegadoSuperficie): todas sus propiedades ObjectId
-        /// (como handle) y de texto. 'legibles' es false si la superficie no expone ninguna colección de operaciones.
+        /// (como handle) y de texto. 'legibles' es false si no se pueden leer las operaciones (Surface.Operations).
+        /// En Civil 3D 2027 SurfaceOperationCollection no es enumerable: recorrerla con foreach daba una lista vacía y el
+        /// pegado salía «se pidió True y tiene False» aunque sí pegaba (uso real de la 1.25.0, 30/11/2026). Se lee con
+        /// Count y el indexador Item[int] (catálogo e InspectC3D).
         /// </summary>
         private static List<PegadoSuperficie.Operacion> OperacionesSuperficie(CivSurface su, out bool legibles)
         {
             var l = new List<PegadoSuperficie.Operacion>();
-            legibles = Api.IntentarLeer(su, out object ops, "Operations", "EditsDefinition", "Edits");
-            if (!legibles) return l;
-            foreach (var op in Api.Lista(ops))
+            Civ.SurfaceOperationCollection ops;
+            int n;
+            try { ops = su.Operations; n = ops.Count; }
+            catch { legibles = false; return l; }
+            legibles = true;
+            for (int i = 0; i < n; i++)
+            {
+                object op;
+                try { op = ops[i]; } catch (Exception ex) { l.Add(new PegadoSuperficie.Operacion { Tipo = "(ilegible: " + Raiz(ex).Message + ")" }); continue; }
                 l.Add(PegadoSuperficie.Leer(op, typeof(ObjectId), v => ((ObjectId)v).IsNull ? "" : ((ObjectId)v).Handle.ToString()));
+            }
             return l;
         }
 
@@ -109,7 +119,7 @@ namespace ArbaMcp
                 (tr, su) =>
                 {
                     var e = new Dictionary<string, object>();
-                    if (Api.IntentarLeer(su, out _, "Operations", "EditsDefinition", "Edits")) e["origen_pegado"] = true;
+                    if (Seguro(() => su.Operations != null, false)) e["origen_pegado"] = true;
                     else ctx.Avisos.Add("La API no permite leer las operaciones de la superficie; no se verifica el pegado, solo se ejecuta. Compruébalo con cota_superficie.");
                     if (Desactualizada(su).HasValue) e["esta_desactualizada"] = false;
                     return e;

@@ -1154,7 +1154,7 @@ verificar** con `VALIDACION_125.md`:
 
 | Tipo | Miembro | Versión | Herramienta | Estado |
 |---|---|---|---|---|
-| propiedad | `TinSurface.Operations` y cada operación leída entera por reflexión (propiedades `ObjectId` y de texto) | 2027 | `pegar_superficie`, `superficie` (pegar) | por verificar: qué propiedad nombra el origen pegado (`datos.operaciones` lo dice) |
+| propiedad | `TinSurface.Operations` y cada operación leída entera por reflexión (propiedades `ObjectId` y de texto) | 2027 | `pegar_superficie`, `superficie` (pegar) | por verificar: qué propiedad nombra el origen pegado (`datos.operaciones` lo dice). **Corregido el 30/11/2026**: la colección no es enumerable; ver «1.25.0, correcciones del uso real» |
 | propiedad | `SubassemblyTargetInfo.TargetIds` con **dos o más** ids de tipos distintos (eje y alineamiento desplazado) | 2027 | `asignar_objetivo(s)` con lista | por verificar |
 | método | `Autodesk.AutoCAD.DatabaseServices.DBObject.Erase()` sobre un alineamiento desplazado | 2027 | `crear_bordes_calzada` (reemplazar) | por verificar (API estable de AutoCAD) |
 | propiedad | `Autodesk.Civil.DatabaseServices.Entity.Description` (escritura, en un alineamiento desplazado; texto largo con JSON) | 2027 | `crear_bordes_calzada`, `listar_bordes_calzada` | por verificar: longitud máxima del texto |
@@ -1188,7 +1188,23 @@ Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.m
 | método | `SurfaceDefinitionBoundaries.AddBoundaries(ObjectIdCollection, double, SurfaceBoundaryType, bool)` (por reflexión) | 2027 | `superficie` (contorno) | por verificar: por COM, `Boundaries.Add` con un safearray dio un error de tipo (obra, 29/11/2026) |
 | enumerado | `SurfaceBoundaryType` = `Outer`, `Hide`, `Show` | 2027 | `superficie` (contorno) | por verificar los nombres |
 | propiedad | `Name` de la operación que devuelve `AddBoundaries` (por reflexión) | 2027 | `superficie` (contorno con nombre) | por verificar |
-| método | `SurfaceDefinitionBoundaries.RemoveAt(int)` o `Remove(op)` (por reflexión) | 2027 | `superficie` (quitar_contorno) | por verificar; si no existen, el error lista los miembros |
+| método | `SurfaceDefinitionBoundaries.RemoveAt(int)` o `Remove(op)` (por reflexión) | 2027 | `superficie` (quitar_contorno) | **sustituido el 30/11/2026** por `RemoveAt(int)` con enlace directo; ver «1.25.0, correcciones del uso real» |
+
+## 1.25.0, correcciones del uso real (30/11/2026, compilado contra las DLL reales)
+
+En obra, `superficie pegar` y `superficie contorno` respondían errores falsos y `quitar_contorno` no veía los contornos
+(`informes/informe_uso_real_125_20261130.md`, punto 2). Causa, comprobada con `buscar_api` y con `InspectC3D`:
+`SurfaceOperationCollection` y `SurfaceDefinitionBase<T>` **no implementan `IEnumerable`**, así que recorrerlas con
+`foreach` (`Api.Lista`) daba una lista vacía. Los sustitutos de `CompilarSinCivil` sí eran enumerables y lo escondían; ya
+no lo son. Miembros confirmados en el catálogo y en las DLL, **por verificar en Civil 3D** con `VALIDACION_125.md`:
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| propiedad | `Surface.Operations` → `SurfaceOperationCollection`: `Count` y el indexador `[int]` (también hay `[Guid]`); no enumerable | 2027 | `pegar_superficie`, `superficie` (pegar) | confirmado en el catálogo y en las DLL; por verificar que `origen_pegado` sale `true` |
+| propiedad | `SurfaceOperationPasteSurface.SurfaceId` (`ObjectId`) | 2027 | `superficie` (pegar), leída por reflexión | confirmado en el catálogo; por verificar que la operación llega con su tipo derivado |
+| propiedad | `SurfaceDefinitionBase<T>.Count`, indexador `[int]` → `T` y `RemoveAt(int)`; `SurfaceDefinitionBoundaries` es `SurfaceDefinitionBase<SurfaceOperationAddBoundary>`; no enumerable | 2027 | `superficie` (contorno, quitar_contorno) | confirmado en el catálogo y en las DLL; por verificar |
+| propiedad | `SurfaceOperationAddBoundary.Name` (lectura y escritura), `BoundaryType`, `Count` e indexador `[int]` → `SurfaceBoundary` | 2027 | `superficie` (contorno, quitar_contorno) | confirmado en el catálogo y en las DLL; por verificar |
+| propiedad | `SurfaceBoundary.Vertices` (`Point3dCollection`) | 2027 | `superficie` (contorno: un contorno sin vértices o ilegible se marca como posiblemente roto) | confirmado en el catálogo; por verificar qué da un contorno cuya polilínea se borró |
 
 ## 1.25.0, bloque D: `editar_alineamiento`, `editar_rasante` y `vertices` (escrita sin probar en Civil 3D)
 

@@ -23,18 +23,37 @@ namespace ArbaMcp
     {
         private const string HerramientaSuperficie = "superficie";
 
-        /// <summary>Nombres y tipos de los contornos de la definición de una TIN (cada lectura en su try).</summary>
-        private static List<string> ContornosTin(Civ.TinSurface tin)
+        /// <summary>
+        /// Contornos de la definición de una TIN, con su nombre, tipo y vértices (cada lectura en su try). En Civil 3D 2027
+        /// BoundariesDefinition (SurfaceDefinitionBase&lt;SurfaceOperationAddBoundary&gt;) no es enumerable: recorrerla con
+        /// foreach daba una lista vacía (uso real de la 1.25.0, 30/11/2026). Se lee con Count y el indexador, como
+        /// listar_superficies. Un contorno cuya lectura falla o sin vértices se marca como posiblemente roto.
+        /// </summary>
+        private static List<ContornoLeido> LeerContornosTin(Civ.TinSurface tin)
         {
-            var l = new List<string>();
-            foreach (var b in Api.Lista(tin.BoundariesDefinition))
+            var l = new List<ContornoLeido>();
+            var defs = tin.BoundariesDefinition;
+            int n = defs.Count;
+            for (int i = 0; i < n; i++)
             {
-                string n = Seguro(() => Api.Leer<string>(b, null, "Name"), null);
-                string t = Seguro(() => Api.Leer<object>(b, null, "BoundaryType")?.ToString(), null);
-                l.Add((n ?? "(sin nombre)") + (t == null ? "" : " [" + t + "]"));
+                var c = new ContornoLeido();
+                try
+                {
+                    var op = defs[i];
+                    c.Nombre = Seguro(() => op.Name, null);
+                    c.Tipo = Seguro(() => op.BoundaryType.ToString(), null);
+                    int v = 0;
+                    for (int k = 0; k < op.Count; k++) v += op[k].Vertices.Count;
+                    c.Vertices = v;
+                }
+                catch (Exception ex) { c.Error = Raiz(ex).GetType().Name + ": " + Raiz(ex).Message; }
+                l.Add(c);
             }
             return l;
         }
+
+        /// <summary>Textos de los contornos de una TIN («Nombre [Tipo]», con la marca de posiblemente roto).</summary>
+        private static List<string> ContornosTin(Civ.TinSurface tin) => LeerContornosTin(tin).Select(SuperficieAcciones.Describir).ToList();
 
         /// <summary>La superficie de corredor con ese nombre: (corredor, superficie del corredor) o (null, null).</summary>
         private static (string corredor, string superficie) SuperficieDeCorredor(Transaction tr, string nombre, ObjectId idSu)
@@ -217,7 +236,11 @@ namespace ArbaMcp
                             var o = tr.GetObject(Poligono(tr), OpenMode.ForRead);
                             if (o is Curve cu && !Seguro(() => cu.Closed, true))
                                 ctx.Avisos.Add("La polilínea " + poligono + " no está cerrada: Civil 3D cierra el contorno uniendo su último vértice con el primero.");
-                            return new Dictionary<string, object> { ["n_contornos"] = ((Civ.TinSurface)su).BoundariesDefinition.Count + 1 };
+                            var actuales = LeerContornosTin((Civ.TinSurface)su);
+                            var rotos = SuperficieAcciones.AvisoContornosRotos(actuales);
+                            if (rotos != null) ctx.Avisos.Add(rotos);
+                            ctx.Avisos.Add(SuperficieAcciones.AvisoNoBorrarPoligono(poligono));
+                            return new Dictionary<string, object> { ["n_contornos"] = actuales.Count + 1 };
                         },
                         (tr, su) =>
                         {
@@ -225,7 +248,17 @@ namespace ArbaMcp
                             var ids = new ObjectIdCollection { Poligono(tr) };
                             var tipoApi = Enum.Parse(typeof(Autodesk.Civil.SurfaceBoundaryType), tipo.Api, true);
                             // API .NET: AddBoundaries(entidades, mid-ordinate, tipo, no destructivo). Por COM falló con un error de tipo.
-                            var op = Api.Invocar(tin.BoundariesDefinition, new[] { "AddBoundaries" }, ids, 1.0, tipoApi, true);
+                            // Si una operación anterior está rota (su polilínea se borró), Civil 3D responde «SurfaceException: Failure»:
+                            // el error se explica con los contornos que parecen rotos. Se lanza sin InnerException para que el servidor
+                            // informe este texto (el servidor da la excepción más interna).
+                            object op;
+                            try { op = Api.Invocar(tin.BoundariesDefinition, new[] { "AddBoundaries" }, ids, 1.0, tipoApi, true); }
+                            catch (Exception ex) when (!(ex is ArgumentException) && !(ex is MissingMethodException))
+                            {
+                                var r = Raiz(ex);
+                                Historial.Registrar("superficie contorno: AddBoundaries falló: " + r);
+                                throw new InvalidOperationException(SuperficieAcciones.ErrorContornoRechazado(r.GetType().Name + ": " + r.Message, Seguro(() => LeerContornosTin(tin), new List<ContornoLeido>())));
+                            }
                             if (!string.IsNullOrWhiteSpace(nombreContorno) && op != null)
                             {
                                 try { Api.Asignar(op, nombreContorno.Trim(), "Name"); }
@@ -257,10 +290,8 @@ namespace ArbaMcp
                         },
                         (tr, su) =>
                         {
-                            var defs = ((Civ.TinSurface)su).BoundariesDefinition;
-                            var b = Api.Lista(defs)[indice];
-                            bool hecho = Api.IntentarInvocar(defs, out _, new[] { "RemoveAt" }, indice) || Api.IntentarInvocar(defs, out _, new[] { "Remove" }, b);
-                            if (!hecho) throw new InvalidOperationException("La API no expone el borrado de contornos (SurfaceDefinitionBoundaries.RemoveAt / Remove; miembros: " + string.Join(", ", Api.Miembros(defs)) + "). Quítalo en Prospector → Definición → Contornos. Nada queda escrito.");
+                            // SurfaceDefinitionBase<T>.RemoveAt(int) (catálogo e InspectC3D, 30/11/2026); el índice es el de Count + indexador
+                            ((Civ.TinSurface)su).BoundariesDefinition.RemoveAt(indice);
                             su.Rebuild();
                         },
                         "Quitar el contorno '" + cual + "' de '" + nombre + "' y reconstruir");

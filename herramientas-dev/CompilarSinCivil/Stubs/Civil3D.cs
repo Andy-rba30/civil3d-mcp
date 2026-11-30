@@ -397,22 +397,42 @@ namespace Autodesk.Civil.DatabaseServices
         public void Rebuild() { }
         public double FindElevationAtXY(double x, double y) => 0;
         public GeneralSurfaceProperties GetGeneralProperties() => new GeneralSurfaceProperties();
+        public SurfaceOperationCollection Operations => new SurfaceOperationCollection();   // en la API real está en Surface
     }
     public class DefinicionConCuenta : IEnumerable { public int Count => 0; public IEnumerator GetEnumerator() => new List<object>().GetEnumerator(); }
     public class SurfaceOperationAddBreakline { }
-    public class SurfaceOperationPasteSurface { }
+    public class SurfaceOperationPasteSurface : SurfaceOperation { public ObjectId SurfaceId => ObjectId.Null; }
     public class SurfaceDefinitionBreaklines : DefinicionConCuenta
     {
         public SurfaceOperationAddBreakline AddStandardBreaklines(ObjectIdCollection ids, double midOrdinate, double maxDist, double weeding, double weedingAngle) => new SurfaceOperationAddBreakline();
     }
-    public class SurfaceDefinitionBoundaries : DefinicionConCuenta { }
-    // 1.25.0 (superficie contorno): se llama por reflexión (AddBoundaries, RemoveAt); el enumerado sí se nombra
-    public class SurfaceOperationCollection : DefinicionConCuenta { }
+    // 1.25.0 (corrección del uso real, 30/11/2026): como en la API real (catálogo e InspectC3D), SurfaceDefinitionBase<T>
+    // y SurfaceOperationCollection NO son enumerables: solo Count, el indexador y RemoveAt. Antes los sustitutos lo eran
+    // y foreach compilaba aquí, pero en Civil 3D daba una lista vacía. AddBoundaries se sigue llamando por reflexión.
+    public class SurfaceOperation : IDisposable { public bool Enabled { get; set; } public Guid Guid => Guid.Empty; public void Dispose() { } }
+    public class SurfaceBoundary { public SurfaceBoundaryType BoundaryType => SurfaceBoundaryType.Outer; public Point3dCollection Vertices => new Point3dCollection(); }
+    public class SurfaceOperationAddBoundary : SurfaceOperation, IEnumerable<SurfaceBoundary>
+    {
+        public string Name { get; set; }
+        public SurfaceBoundaryType BoundaryType => SurfaceBoundaryType.Outer;
+        public int Count => 0;
+        public SurfaceBoundary this[int i] => new SurfaceBoundary();
+        public IEnumerator<SurfaceBoundary> GetEnumerator() => new List<SurfaceBoundary>().GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+    public class SurfaceDefinitionBase<T> { public int Count => 0; public T this[int i] => default; public void RemoveAt(int i) { } }
+    public class SurfaceDefinitionBoundaries : SurfaceDefinitionBase<SurfaceOperationAddBoundary> { }
+    public class SurfaceOperationCollection
+    {
+        public int Count => 0;
+        public SurfaceOperation this[int i] => new SurfaceOperation();
+        public SurfaceOperation this[Guid g] => new SurfaceOperation();
+        public void RemoveAt(int i) { }
+    }
     public class TinSurface : Surface
     {
         public SurfaceDefinitionBreaklines BreaklinesDefinition => new SurfaceDefinitionBreaklines();
         public SurfaceDefinitionBoundaries BoundariesDefinition => new SurfaceDefinitionBoundaries();
-        public SurfaceOperationCollection Operations => new SurfaceOperationCollection();
         public SurfaceOperationPasteSurface PasteSurface(ObjectId id) => new SurfaceOperationPasteSurface();
         // 1.7.0 (crear_superficie_tin)
         public static ObjectId Create(Database db, string nombre) => ObjectId.Null;
