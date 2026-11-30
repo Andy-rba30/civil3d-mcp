@@ -29,7 +29,7 @@ import ortofoto  # 1.25.0: comparar_con_ortofoto (herramienta local del puente, 
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
 import optimizacion_herramienta  # 1.26.0: optimizar_geometria (rasante y planta que mueven menos tierra, con la DG-2018)
 
-__version__ = "1.25.0"
+__version__ = "1.26.0"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
