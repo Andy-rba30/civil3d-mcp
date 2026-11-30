@@ -83,9 +83,24 @@ namespace ArbaMcp.Pruebas
             Assert.Null(LandXml.NombreLibre("Eje 1", ex, "omitir"));
             Assert.Throws<ArgumentException>(() => LandXml.NombreLibre("Eje 1", ex, null));
             Assert.Equal("Eje 2", LandXml.NombreLibre("Eje 2", ex, null));
-            Assert.Equal("Miscellaneous", LandXml.TipoAlineamiento(null));
+            // Validación de la 1.25.0 (30/11/2026): en 2027 el «Misceláneo» de la interfaz es AlignmentType.Utility
+            Assert.Equal("Utility", LandXml.TipoAlineamiento(null));
             Assert.Equal("CurbReturn", LandXml.TipoAlineamiento("acuerdo"));
             Assert.Throws<ArgumentException>(() => LandXml.TipoAlineamiento("rampa"));
+        }
+
+        [Fact]
+        public void ElTipoMiscelaneoUsaElValorQueTieneElEnumerado()
+        {
+            // Los nombres de AlignmentType en AeccDbMgd.dll de Civil 3D 2027 (InspectC3D, 30/11/2026)
+            var enum2027 = new[] { "Centerline", "Offset", "CurbReturn", "Utility", "Rail" };
+            Assert.Equal("Utility", LandXml.ElegirNombreEnum(enum2027, LandXml.TiposAlineamientoPosibles(null)));
+            Assert.Equal("Utility", LandXml.ElegirNombreEnum(enum2027, LandXml.TiposAlineamientoPosibles("misceláneo")));
+            Assert.Equal("Centerline", LandXml.ElegirNombreEnum(enum2027, LandXml.TiposAlineamientoPosibles("eje")));
+            // Una versión que solo tuviera Miscellaneous también vale
+            Assert.Equal("Miscellaneous", LandXml.ElegirNombreEnum(new[] { "Centerline", "Miscellaneous" }, LandXml.TiposAlineamientoPosibles("")));
+            Assert.Null(LandXml.ElegirNombreEnum(new[] { "Centerline" }, LandXml.TiposAlineamientoPosibles("acuerdo")));
+            Assert.Equal("Offset", LandXml.ElegirNombreEnum(new[] { "Offset" }, new[] { "offset" }));   // con la grafía del enumerado
         }
 
         [Fact]
