@@ -1230,3 +1230,20 @@ lectura y sin error por los puntos de fuera). Lo que hay que confirmar con `VALI
 | método | `Surface.FindElevationAtXY(double, double)` llamado hasta 250000 veces en una transacción; fuera de la superficie (dentro de la extensión, en un hueco) lanza y el plugin lo cuenta como `null` | 2027 | `cota_superficie` (puntos, malla, alineamiento) | ya usado (un punto); por verificar el tiempo (se espera del orden de 10 s para 250000) y que una excepción por punto no ralentice demasiado una malla con huecos |
 | método | `Surface.GetGeneralProperties()` (`MinimumCoordinateX/Y`, `MaximumCoordinateX/Y`) como filtro previo: lo que cae fuera no se pregunta | 2027 | `cota_superficie` | ya usado en `extension_superficie` |
 | método | `Alignment.PointLocation(estación, desplazamiento, ref x, ref y)` con desplazamientos distintos de 0 en cada progresiva | 2027 | `cota_superficie` (alineamiento) | ya usado en `pk_a_punto`; por verificar el signo (negativo a la izquierda) |
+
+## 1.27.0: `interseccion` (escrita sin probar en Civil 3D)
+
+Firmas confirmadas en el catálogo de `memoria-firma` (consulta con `buscar_api`, 30/11/2026); el comportamiento, **por
+verificar** con `VALIDACION_127.md` (paso 0 primero). El catálogo no trae los valores de `CurbReturnCurveGroupType`: el
+plugin los elige por su nombre (`Interseccion.ElegirTipoCurva`) y `tipo_curva_api` lo fuerza.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `Alignment.CreateConnectedAlignment(string alignmentName, ObjectId siteId, ObjectId layerId, ObjectId styleId, ObjectId labelSetId, ConnectedAlignmentParams p)` (estático, devuelve `ObjectId`) | 2027 | `interseccion` (crear) | confirmado en el catálogo; por verificar (¿vale `ObjectId.Null` como conjunto de etiquetas?) |
+| clase | `ConnectedAlignmentParams()`: `IncomingParentAlignmentId`, `IncomingParentAlignmentStation`, `OutgoingParentAlignmentId`, `OutgoingParentAlignmentStation`, `OffsetIn`, `OffsetOut`, `CurveGroupType`, `CurveRadius`, `ArcInRadius`, `ArcMiddleRadius`, `ArcOutRadius`, `ArcInLength`, `ArcOutLength` (lectura y escritura) | 2027 | `interseccion` (crear) | confirmado en el catálogo; por verificar: qué es la progresiva (se pasa la del punto de tangencia) y el signo de `OffsetIn`/`OffsetOut` (se pasa negativo a la izquierda, como `CreateOffsetAlignment`; el plugin lo mide antes de confirmar) |
+| enum | `Autodesk.Civil.CurbReturnCurveGroupType` | 2027 | `interseccion` (crear, listar) | valores **por verificar** (`Enum.GetNames`, paso 0.a) |
+| propiedad | `Alignment.IsConnectedAlignment`, `Alignment.ConnectedAlignmentInfo` (`IncomingParentAlignmentId`, `OutgoingParentAlignmentId`, `OffsetIn`, `OffsetOut`, `CurveGroupType`) | 2027 | `interseccion` (crear, listar) | confirmados en el catálogo; por verificar |
+| clase | `ConnectedAlignmentArcInfo.CurveRadius`; `ConnectedAlignmentCCCInfo.ArcInRadius`, `ArcMiddleRadius`, `ArcOutRadius`, `ArcInLength`, `ArcOutLength` | 2027 | `interseccion` (relectura) | confirmados en el catálogo; por verificar que `ConnectedAlignmentInfo` devuelve esas subclases |
+| propiedad | `Alignment.SiteId` | 2027 | `interseccion` (crear: el sitio del eje principal) | confirmado en el catálogo; por verificar |
+| — | `Entity.IntersectWith`, `Alignment.StationOffset`, `Alignment.PointLocation`, `Profile.ElevationAt`, `Profile.CreateByLayout`, `ProfilePVICollection.AddPVI`, `Civil.Entity.Description` | 2027 | `interseccion` | ya ejecutados en otras herramientas |
+

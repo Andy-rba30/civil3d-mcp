@@ -201,7 +201,10 @@ namespace ArbaMcp
             double bombeo = Num(a, "bombeo", 2.0) / 100.0;
             double? dpP = Tiene(a, "dp_principal") ? Num(a, "dp_principal", double.NaN) : (double?)null;
             double? dpS = Tiene(a, "dp_secundaria") ? Num(a, "dp_secundaria", double.NaN) : (double?)null;
-            if (d.AnguloCruce < 60) avisos.Add("Los ejes se cruzan a " + F3(d.AnguloCruce) + "°: la DG-2018 (502.02.01) prefiere cruces casi perpendiculares; con menos de 60° conviene corregir el trazado de la secundaria cerca del cruce.");
+            // DG-2018, 502.02.01: «Las Intersecciones en ángulo recto, por lo general son las que proporcionan mayor seguridad»
+            // (sin un ángulo mínimo). El límite de 60° es del Green Book (2011, 9.4: ramas con PARE), no de la DG-2018.
+            if (d.AnguloCruce < 85) avisos.Add("Los ejes se cruzan a " + F3(d.AnguloCruce) + "°: la DG-2018 (502.02.01) dice que las intersecciones en ángulo recto son por lo general las más seguras (no da un ángulo mínimo)"
+                + (d.AnguloCruce < 60 ? "; el Green Book (AASHTO 2011, 9.4) pide no bajar de 60° en las ramas con PARE: conviene corregir el trazado de la secundaria cerca del cruce." : "."));
 
             var esquinas = new List<object>();
             foreach (var e in d.Esquinas)
