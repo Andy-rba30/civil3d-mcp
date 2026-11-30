@@ -253,7 +253,10 @@ namespace ArbaMcp
                 if (pis != null && !reemplazar) extremos = PeralteParcial.FiltrarExtremos(extremos, curvas, actual);
                 foreach (var b in extremos) if (b.Motivo != null) ctx.Avisos.Add(b.Motivo);
                 antes = Peralte.Estado(actualLeido);
+                // validación de la 1.25.0 (F10): las pendientes de BeginAlignment y EndAlignment, en antes y despues
+                antes["bombeo_extremos"] = Peralte.PendientesDeContorno(actualLeido);
                 prevision = Peralte.Prevision(al.Name, curvas, curvasAntes);
+                prevision["bombeo_extremos"] = Peralte.PendientesDeContorno(actualLeido, extremos);
                 if (soloBombeo != null) prevision["tiene_peralte"] = false;
                 prevision["bombeo_en_extremos"] = extremos.Select(b => (object)b.ComoDiccionario()).ToList();
                 if (reemplazar)
@@ -339,6 +342,7 @@ namespace ArbaMcp
                 tr.Commit();
             }
             var despues = Peralte.Estado(leido);
+            despues["bombeo_extremos"] = Peralte.PendientesDeContorno(leido);   // validación de la 1.25.0 (F10)
             string rutaCopia = Verificacion.RutaDeCopia(ctx.Copia);
             var diferencias = Peralte.Diferencias(curvas, leido, out var extra);
             diferencias.AddRange(Peralte.DiferenciasExtremos(extremos, leido));
@@ -432,7 +436,7 @@ namespace ArbaMcp
                 Parametros =
                 {
                     P("alineamiento", "string", "Nombre del alineamiento (eje) sin peralte; ver listar_alineamientos", true),
-                    P("curvas", "json", "Lista de curvas: [{\"pi\": 2, \"estaciones\": [{\"progresiva\": 105.2, \"tipo\": \"<tipo de progresiva crítica>\", \"region\": \"<región de transición>\", \"pendientes\": {\"<segmento>\": -2.0, \"<segmento>\": -2.0}}]}]. 'pi': número de PI de listar_pis (debe tener curva circular). 'tipo', 'region' (opcional) y los segmentos: nombres exactos de listar_peralte → enumerados. Pendientes en % con signo. Obligatorio salvo con solo_bombeo"),
+                    P("curvas", "json", "Lista de curvas: [{\"pi\": 2, \"estaciones\": [{\"progresiva\": 105.2, \"tipo\": \"<tipo de progresiva crítica>\", \"region\": \"<región de transición>\", \"pendientes\": {\"<segmento>\": -2.0, \"<segmento>\": -2.0}}]}]. 'pi': número de PI de listar_pis (debe tener curva circular). 'tipo', 'region' (opcional) y los segmentos: nombres exactos de listar_peralte → enumerados; en 'region' vale también la que da listar_peralte en cada progresiva (In = BeginingAttainmentRegion, Out = EndingAttainmentRegion). Pendientes en % con signo. Obligatorio salvo con solo_bombeo"),
                     P("pis", "json", "Desde 1.25.0: lista de PI, por ejemplo [3, 4, 5], para escribir solo en esas curvas en un eje que ya tiene peralte en otras. Cada PI debe estar sin peralte; avisa si su transición pisa la de una curva que ya lo tiene"),
                     P("reemplazar", "boolean", "Desde 1.25.0: con true vacía TODO el peralte del eje (las progresivas críticas, salvo BeginAlignment y EndAlignment) y escribe el pedido. Exige confirmar_reemplazo"),
                     P("confirmar_reemplazo", "string", "Con reemplazar=true: el nombre del eje, como confirmación explícita del usuario"),
