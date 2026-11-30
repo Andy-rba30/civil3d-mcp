@@ -466,6 +466,7 @@ namespace ArbaMcp
             RegistrarSeccionCorredor(); // ronda E (tarea 7.3): seccion_corredor (Herramientas.Corredores.Seccion.cs)
             RegistrarRegiones();        // 1.25.0: regiones (Herramientas.Corredores.Regiones.cs)
             RegistrarSuperficie();      // 1.25.0: superficie (Herramientas.Superficies.Accion.cs)
+            RegistrarEdicionEjes();     // 1.25.0: editar_alineamiento y editar_rasante (Herramientas.Alineamientos.Editar.cs)
             RegistrarEnsamblajes();     // 1.23.0: listar_paleta_subensamblajes, crear_ensamblaje y cambiar_parametros_subensamblaje (Herramientas.Ensamblajes.cs)
         }
 

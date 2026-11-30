@@ -127,6 +127,8 @@ namespace Autodesk.AutoCAD.DatabaseServices
     }
     public class Polyline : Curve
     {
+        public Polyline() { }   // 1.25.0 (vertices sin polilínea previa): polilínea temporal
+        public void AddVertexAt(int index, Point2d pt, double bulge, double startWidth, double endWidth) { }
         public int NumberOfVertices => 0;
         public Point2d GetPoint2dAt(int i) => new Point2d();
         public Point3d GetPoint3dAt(int i) => new Point3d();

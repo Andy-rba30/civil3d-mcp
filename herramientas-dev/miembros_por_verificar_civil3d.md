@@ -1189,3 +1189,18 @@ Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.m
 | enumerado | `SurfaceBoundaryType` = `Outer`, `Hide`, `Show` | 2027 | `superficie` (contorno) | por verificar los nombres |
 | propiedad | `Name` de la operación que devuelve `AddBoundaries` (por reflexión) | 2027 | `superficie` (contorno con nombre) | por verificar |
 | método | `SurfaceDefinitionBoundaries.RemoveAt(int)` o `Remove(op)` (por reflexión) | 2027 | `superficie` (quitar_contorno) | por verificar; si no existen, el error lista los miembros |
+
+## 1.25.0, bloque D: `editar_alineamiento`, `editar_rasante` y `vertices` (escrita sin probar en Civil 3D)
+
+Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.md`.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `AlignmentEntityCollection.AddFixedLine(int previousEntityId, double distance)` | 2027 | `editar_alineamiento` (prolongar) | usado en obra con `ejecutar_codigo` (28/11/2026): colineal, deja un PI de deflexión 0 |
+| método | `AlignmentEntityCollection.AddFixedLine(int previousEntityId, Point3d, Point3d)` | 2027 | `editar_alineamiento` (unir) | usado en obra (29/11/2026); por verificar desde la herramienta |
+| propiedad | `AlignmentLine.Length` (escritura, por reflexión) | 2027 | `editar_alineamiento` (recortar) | por verificar: si es de solo lectura, error claro |
+| propiedad | `Alignment.LabelSetId` y `Alignment.SiteId` (por reflexión) | 2027 | `editar_alineamiento` (reemplazar) | por verificar; sin ellos, el conjunto de etiquetas por defecto y sin sitio |
+| método | `Polyline()` + `AddVertexAt(i, Point2d, 0, 0, 0)` temporal y `Erase()` en la misma transacción que `Alignment.Create` | 2027 | `crear_alineamiento_desde_polilinea` (vertices), `editar_alineamiento` (reemplazar) | API estable de AutoCAD; por verificar que `Alignment.Create` acepta una polilínea aún sin confirmar |
+| método | `Baseline.SetAlignmentAndProfile(ObjectId, ObjectId)` | 2027 | `editar_rasante` | usado en obra con `ejecutar_codigo` (28/11/2026) |
+| propiedad | `Profile.Name` (escritura) y `DBObject.Erase()` de un perfil en la misma transacción | 2027 | `editar_rasante` | usado en obra; por verificar desde la herramienta |
+| propiedad | `Profile.LayerId` y `Entity.StyleId` de un perfil leídos para copiarlos | 2027 | `editar_rasante` | por verificar |

@@ -371,6 +371,9 @@ namespace Autodesk.Civil.DatabaseServices
         public int Count => 0;
         public AlignmentEntity GetEntityByOrder(int i) => new AlignmentEntity();
         public AlignmentArc AddFreeCurve(int anterior, int siguiente, double valor, CurveParamType tipoParametro, bool mayorDe180, CurveType tipoCurva) => new AlignmentArc();
+        // 1.25.0 (editar_alineamiento): usados en obra con ejecutar_codigo (28 y 29/11/2026); por verificar desde la herramienta
+        public AlignmentLine AddFixedLine(int previousEntityId, double distance) => new AlignmentLine();
+        public AlignmentLine AddFixedLine(int previousEntityId, Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
     }
     public class Site : Entity { }
 
@@ -512,6 +515,8 @@ namespace Autodesk.Civil.DatabaseServices
         public IEnumerable OffsetBaselineFeatureLinesCol => new List<BaselineFeatureLines>();
         // ronda E (tarea 7.3, seccion_corredor): confirmados en el catálogo (Baseline / BaseBaseline); por verificar
         public AppliedAssembly GetAppliedAssemblyAtStation(double station) => null;
+        // 1.25.0 (editar_rasante): cambiar la rasante de una línea base (usado en obra con ejecutar_codigo, 28/11/2026)
+        public void SetAlignmentAndProfile(ObjectId alignmentId, ObjectId profileId) { }
         public double[] SortedStations() => new double[0];
     }
     // ronda E (tarea 7.3, seccion_corredor): sección aplicada de un corredor; confirmados en el catálogo, por verificar

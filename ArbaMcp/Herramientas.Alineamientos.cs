@@ -269,7 +269,8 @@ namespace ArbaMcp
                 Parametros =
                 {
                     P("nombre", "string", "Nombre del alineamiento nuevo (no debe existir)", true),
-                    P("handle", "string", "Handle de la polilínea de tangentes (se ve con _.LIST). Excluyente con 'capa'"),
+                    P("handle", "string", "Handle de la polilínea de tangentes (se ve con _.LIST). Excluyente con 'capa' y 'vertices'"),
+                    P("vertices", "json", "Desde 1.25.0, en lugar de una polilínea: los PI en orden, [[x, y], [x, y], ...]. No hace falta dibujar antes la polilínea con _.PLINE (con OSNAPCOORD = 2 la referencia a objetos podía mover los vértices tecleados): el plugin crea una temporal y la borra en la misma transacción. Excluyente con 'handle' y 'capa'"),
                     P("capa", "string", "Capa que contiene una sola polilínea de tangentes. Si tiene varias o ninguna, error con los handles. Excluyente con 'handle'"),
                     P("radio", "number", "Radio por defecto (> 0) de la curva de cada PI, en unidades del dibujo", true),
                     P("radios_por_pi", "json", "Radios distintos por PI: lista en orden de PI ([80, 0, 120]; 0 o null = sin curva) o lista de objetos [{\"pi\": 2, \"radio\": 0}] con pi desde 1 (primer PI intermedio). Los PI no nombrados usan 'radio'"),
@@ -282,6 +283,13 @@ namespace ArbaMcp
                 {
                     string nombre = Requerido(a, "nombre").Trim();
                     string handle = Str(a, "handle"), capa = Str(a, "capa"), estilo = Str(a, "estilo"), conjunto = Str(a, "conjunto_etiquetas"), sitio = Str(a, "sitio");
+                    // 1.25.0 (D): vértices sin polilínea previa
+                    List<Punto2> verticesPedidos = null;
+                    if (Tiene(a, "vertices"))
+                    {
+                        if (!string.IsNullOrWhiteSpace(handle) || !string.IsNullOrWhiteSpace(capa)) throw new ArgumentException("Indica solo uno: 'vertices', 'handle' o 'capa'.");
+                        verticesPedidos = EdicionEjes.LeerVertices(JsonArg(a, "vertices"));
+                    }
                     if (!Tiene(a, "radio")) throw new ArgumentException("Falta el parámetro obligatorio 'radio' (radio por defecto de las curvas, > 0).");
                     double radio = Num(a, "radio", 0);
                     Alineamiento.ValidarRadio(radio);
@@ -315,15 +323,20 @@ namespace ArbaMcp
 
                     return Escritura.CrearObjeto(ctx, new Escritura.Creacion
                     {
-                        Accion = "Crear el alineamiento '" + nombre + "' desde la polilínea " + (string.IsNullOrWhiteSpace(handle) ? "de la capa '" + capa + "'" : "con handle '" + handle + "'") + " con radio " + radio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + (jsonRadios.ValueKind == System.Text.Json.JsonValueKind.Undefined ? "" : " y radios por PI") + " en cada PI",
+                        Accion = "Crear el alineamiento '" + nombre + "' desde " + (verticesPedidos != null ? verticesPedidos.Count + " vértices" : "la polilínea " + (string.IsNullOrWhiteSpace(handle) ? "de la capa '" + capa + "'" : "con handle '" + handle + "'")) + " con radio " + radio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + (jsonRadios.ValueKind == System.Text.Json.JsonValueKind.Undefined ? "" : " y radios por PI") + " en cada PI",
                         Antes = tr =>
                         {
                             if (!BuscarAlineamientoONull(tr, nombre).IsNull) throw new ArgumentException("Ya existe el alineamiento '" + nombre + "'. Usa listar_alineamientos.");
-                            idPolilinea = BuscarPolilinea(tr, db, handle, capa, out referencia);
-                            var pl = (Polyline)tr.GetObject(idPolilinea, OpenMode.ForRead);
-                            handlePolilinea = idPolilinea.Handle.ToString();
-                            capaPolilinea = pl.Layer;
-                            var vertices = VerticesDePolilinea(pl, referencia);
+                            List<Punto2> vertices;
+                            if (verticesPedidos != null) { vertices = verticesPedidos; referencia = "de 'vertices'"; }
+                            else
+                            {
+                                idPolilinea = BuscarPolilinea(tr, db, handle, capa, out referencia);
+                                var pl = (Polyline)tr.GetObject(idPolilinea, OpenMode.ForRead);
+                                handlePolilinea = idPolilinea.Handle.ToString();
+                                capaPolilinea = pl.Layer;
+                                vertices = VerticesDePolilinea(pl, referencia);
+                            }
                             var radios = Alineamiento.RadiosPorPi(jsonRadios, vertices.Count - 2, radio);
                             plan = Alineamiento.Planificar(vertices, radio, radios);
                             idEstilo = string.IsNullOrWhiteSpace(estilo) ? EstiloAlineamientoPorDefecto(tr, ctx.Avisos, out estiloUsado) : BuscarEstiloAlineamiento(tr, estilo.Trim());
@@ -342,6 +355,7 @@ namespace ArbaMcp
                         Esperado = esperado,
                         Crear = tr =>
                         {
+                            if (verticesPedidos != null) return CrearEjeDesdeVertices(tr, db, nombre, plan, idSitio, idCapa, idEstilo, idEtiquetas);
                             var opciones = new Civ.PolylineOptions { PlineId = idPolilinea, AddCurvesBetweenTangents = false, EraseExistingEntities = false };
                             ObjectId id = CivAlignment.Create(CivilApplication.ActiveDocument, opciones, nombre, idSitio, idCapa, idEstilo, idEtiquetas);
                             if (id.IsNull) return id;
