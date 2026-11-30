@@ -397,6 +397,8 @@ namespace Autodesk.Civil.DatabaseServices
         public SurfaceOperationAddBreakline AddStandardBreaklines(ObjectIdCollection ids, double midOrdinate, double maxDist, double weeding, double weedingAngle) => new SurfaceOperationAddBreakline();
     }
     public class SurfaceDefinitionBoundaries : DefinicionConCuenta { }
+    // 1.25.0 (superficie contorno): se llama por reflexión (AddBoundaries, RemoveAt); el enumerado sí se nombra
+    public enum SurfaceBoundaryType { Outer, Hide, Show, DataClip }
     public class SurfaceOperationCollection : DefinicionConCuenta { }
     public class TinSurface : Surface
     {

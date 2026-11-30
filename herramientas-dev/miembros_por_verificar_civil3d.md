@@ -1176,3 +1176,16 @@ Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.m
 | método | `BaselineRegionCollection.Add(nombre, ensamblaje, inicio, fin)` varias veces tras `CorridorCollection.Add` | 2027 | `crear_corredor` (regiones), `regiones` (rehacer) | ya usado en `dividir_region`; por verificar con varias |
 | método | `FeatureLine.GetPoints(FeatureLinePointType.AllPoints)` | 2027 | `regiones` (verificar) | por verificar el nombre del valor |
 | método | `Curve.GetPointAtDist`, `GetDistanceAtParameter(EndParam)` en polilíneas 2D y 3D | 2027 | `regiones` (verificar) | API estable de AutoCAD |
+
+## 1.25.0, bloque C: herramienta `superficie` (escrita sin probar en Civil 3D)
+
+Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.md`.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `TinSurface.Create(Database, string)` y `Create(string, ObjectId)` **sin** añadir datos (TIN vacía) | 2027 | `superficie` (crear) | ya usado en `crear_superficie_tin` con datos; por verificar vacía |
+| método | `SurfaceDefinitionBreaklines.AddStandardBreaklines(ids, 1, 0, 0, 0)` con polilíneas 3D y líneas características del dibujo | 2027 | `superficie` (rotura) | ya usado con polilíneas 3D creadas por el plugin; por verificar con las del usuario y con líneas características |
+| método | `SurfaceDefinitionBoundaries.AddBoundaries(ObjectIdCollection, double, SurfaceBoundaryType, bool)` (por reflexión) | 2027 | `superficie` (contorno) | por verificar: por COM, `Boundaries.Add` con un safearray dio un error de tipo (obra, 29/11/2026) |
+| enumerado | `SurfaceBoundaryType` = `Outer`, `Hide`, `Show` | 2027 | `superficie` (contorno) | por verificar los nombres |
+| propiedad | `Name` de la operación que devuelve `AddBoundaries` (por reflexión) | 2027 | `superficie` (contorno con nombre) | por verificar |
+| método | `SurfaceDefinitionBoundaries.RemoveAt(int)` o `Remove(op)` (por reflexión) | 2027 | `superficie` (quitar_contorno) | por verificar; si no existen, el error lista los miembros |

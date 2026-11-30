@@ -876,6 +876,61 @@ namespace ArbaMcp
             }
         }
 
+        /// <summary>
+        /// Contorno de una superficie de corredor: talud_automatico (extensión del corredor), talud_por_linea_base o
+        /// exterior_poligono (polilínea cerrada, por handle o nombre). Era agregar_contorno_superficie_corredor; desde 1.25.0
+        /// lo usa la acción 'contorno' de superficie cuando la superficie es de un corredor.
+        /// </summary>
+        private static object ContornoSuperficieCorredor(Escritura.Contexto ctx, string corredor, string superficie, string tipo, bool exterior, string poligono, string nombre)
+        {
+            if (tipo != "talud_automatico" && tipo != "talud_por_linea_base" && tipo != "exterior_poligono")
+                throw new ArgumentException("El tipo de contorno de una superficie de corredor debe ser 'talud_automatico', 'talud_por_linea_base' o 'exterior_poligono'.");
+            nombre = nombre ?? (tipo == "exterior_poligono" ? "Contorno exterior" : tipo == "talud_por_linea_base" ? "Talud por línea base" : "Talud automático");
+            var db = ctx.Db;
+
+            ObjectId ResolverPoligono(Transaction tr)
+            {
+                if (string.IsNullOrWhiteSpace(poligono)) throw new ArgumentException("Para 'exterior_poligono' indica 'poligono' (handle o nombre de una polilínea cerrada).");
+                if (IntentarHandle(db, poligono, out ObjectId id)) return id;
+                var idFl = BuscarLineaCaracteristica(tr, db, poligono);
+                if (!idFl.IsNull) return idFl;
+                throw new ArgumentException("No se encontró la polilínea '" + poligono + "' (usa el handle hexadecimal o el nombre de una línea característica).");
+            }
+            List<string> NombresContornos(Civ.CorridorSurface cs) => Ordenada(cs.Boundaries.BoundaryNames());
+
+            return CambiarCorredor(ctx, corredor,
+                (tr, cor) => { var cs = BuscarSuperficieCorredor(cor, superficie); var c = NombresContornos(cs); return new Dictionary<string, object> { ["superficie"] = cs.Name, ["n_contornos"] = c.Count, ["contornos"] = c }; },
+                (tr, cor) =>
+                {
+                    var cs = BuscarSuperficieCorredor(cor, superficie);
+                    if (tipo == "exterior_poligono") ResolverPoligono(tr);
+                    var c = NombresContornos(cs); c.Add(nombre);
+                    return new Dictionary<string, object> { ["n_contornos"] = c.Count, ["contornos"] = Ordenada(c) };
+                },
+                (tr, cor) =>
+                {
+                    var cs = BuscarSuperficieCorredor(cor, superficie);
+                    Civ.CorridorSurfaceBoundary contorno;
+                    try
+                    {
+                        if (tipo == "exterior_poligono")
+                            contorno = cs.Boundaries.Add(nombre, ResolverPoligono(tr));
+                        else
+                            contorno = cs.Boundaries.AddCorridorExtentsBoundary(nombre);
+                    }
+                    catch (Exception ex) when (EsErrorContornoAbierto(ex))
+                    {
+                        throw new InvalidOperationException("El talud no cierra; usa 'exterior_poligono' con una polilínea cerrada. Detalle: " + ex.Message);
+                    }
+                    if (contorno != null)
+                    {
+                        try { contorno.BoundaryType = exterior ? Civ.CorridorSurfaceBoundaryType.OutsideBoundary : Civ.CorridorSurfaceBoundaryType.InsideBoundary; }
+                        catch { }
+                    }
+                },
+                "Añadir el contorno '" + nombre + "' (" + tipo + ") a la superficie '" + superficie + "'");
+        }
+
         // ------------------------------------------------------------------ registro
         private static void RegistrarCorredores()
         {
@@ -1800,74 +1855,7 @@ namespace ArbaMcp
                 })
             });
 
-            Registrar(new Herramienta
-            {
-                Nombre = "agregar_contorno_superficie_corredor",
-                Descripcion = "Añade un contorno a una superficie de corredor: talud_automatico (extensión del corredor), talud_por_linea_base o exterior_poligono (polilínea cerrada, por handle o nombre). Si el talud no cierra, indica usar exterior_poligono.",
-                Parametros =
-                {
-                    P("corredor", "string", "Nombre del corredor", true),
-                    P("superficie", "string", "Nombre de la superficie del corredor", true),
-                    P("tipo", "string", "talud_automatico (por defecto), talud_por_linea_base o exterior_poligono"),
-                    P("usar_como_exterior", "boolean", "Usar como contorno exterior (por defecto true)"),
-                    P("poligono", "string", "Handle o nombre de la polilínea cerrada (para exterior_poligono)"),
-                    P("nombre", "string", "Nombre del contorno (por defecto según el tipo)"),
-                    P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
-                },
-                Ejecutar = a => Escritura.Ejecutar("agregar_contorno_superficie_corredor", a, ctx =>
-                {
-                    string superficie = Requerido(a, "superficie");
-                    string tipo = (Str(a, "tipo", "talud_automatico") ?? "talud_automatico").Trim().ToLowerInvariant();
-                    if (tipo != "talud_automatico" && tipo != "talud_por_linea_base" && tipo != "exterior_poligono")
-                        throw new ArgumentException("El parámetro 'tipo' debe ser 'talud_automatico', 'talud_por_linea_base' o 'exterior_poligono'.");
-                    bool exterior = Bool(a, "usar_como_exterior", true);
-                    string poligono = Str(a, "poligono");
-                    string nombre = Str(a, "nombre", tipo == "exterior_poligono" ? "Contorno exterior" : tipo == "talud_por_linea_base" ? "Talud por línea base" : "Talud automático");
-                    var db = ctx.Db;
-
-                    ObjectId ResolverPoligono(Transaction tr)
-                    {
-                        if (string.IsNullOrWhiteSpace(poligono)) throw new ArgumentException("Para 'exterior_poligono' indica 'poligono' (handle o nombre de una polilínea cerrada).");
-                        if (IntentarHandle(db, poligono, out ObjectId id)) return id;
-                        var idFl = BuscarLineaCaracteristica(tr, db, poligono);
-                        if (!idFl.IsNull) return idFl;
-                        throw new ArgumentException("No se encontró la polilínea '" + poligono + "' (usa el handle hexadecimal o el nombre de una línea característica).");
-                    }
-                    List<string> NombresContornos(Civ.CorridorSurface cs) => Ordenada(cs.Boundaries.BoundaryNames());
-
-                    return CambiarCorredor(ctx, Requerido(a, "corredor"),
-                        (tr, cor) => { var cs = BuscarSuperficieCorredor(cor, superficie); var c = NombresContornos(cs); return new Dictionary<string, object> { ["superficie"] = cs.Name, ["n_contornos"] = c.Count, ["contornos"] = c }; },
-                        (tr, cor) =>
-                        {
-                            var cs = BuscarSuperficieCorredor(cor, superficie);
-                            if (tipo == "exterior_poligono") ResolverPoligono(tr);
-                            var c = NombresContornos(cs); c.Add(nombre);
-                            return new Dictionary<string, object> { ["n_contornos"] = c.Count, ["contornos"] = Ordenada(c) };
-                        },
-                        (tr, cor) =>
-                        {
-                            var cs = BuscarSuperficieCorredor(cor, superficie);
-                            Civ.CorridorSurfaceBoundary contorno;
-                            try
-                            {
-                                if (tipo == "exterior_poligono")
-                                    contorno = cs.Boundaries.Add(nombre, ResolverPoligono(tr));
-                                else
-                                    contorno = cs.Boundaries.AddCorridorExtentsBoundary(nombre);
-                            }
-                            catch (Exception ex) when (EsErrorContornoAbierto(ex))
-                            {
-                                throw new InvalidOperationException("El talud no cierra; usa 'exterior_poligono' con una polilínea cerrada. Detalle: " + ex.Message);
-                            }
-                            if (contorno != null)
-                            {
-                                try { contorno.BoundaryType = exterior ? Civ.CorridorSurfaceBoundaryType.OutsideBoundary : Civ.CorridorSurfaceBoundaryType.InsideBoundary; }
-                                catch { }
-                            }
-                        },
-                        "Añadir el contorno '" + nombre + "' (" + tipo + ") a la superficie '" + superficie + "'");
-                })
-            });
+            // 1.25.0: agregar_contorno_superficie_corredor pasa a ser la acción 'contorno' de la herramienta superficie.
         }
 
         /// <summary>True si el error de la API indica que el contorno automático (talud) no cierra: eBoundaryNotClosed, máscara no añadida...</summary>

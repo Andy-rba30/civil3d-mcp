@@ -124,6 +124,66 @@ namespace ArbaMcp
                 () => new { ya_estaba_pegada = yaPegada, operaciones = resumen, comprobar = "cota_superficie en un punto del origen" });
         }
 
+        /// <summary>
+        /// Líneas características de un corredor (por código de punto o por los códigos de una superficie del corredor) como
+        /// líneas de rotura estándar de una TIN: crea polilíneas 3D en MCP_LINEAS_ROTURA y las añade con AddStandardBreaklines.
+        /// Era agregar_linea_rotura_superficie; desde 1.25.0 es la acción 'rotura' de superficie con 'corredor'.
+        /// </summary>
+        private static object RoturasDeCorredor(Escritura.Contexto ctx, JsonElement a, string superficieDestino)
+        {
+            string corredor = Requerido(a, "corredor"), supCor = Str(a, "superficie_corredor"), codigo = Str(a, "codigo");
+            if (string.IsNullOrWhiteSpace(supCor) && string.IsNullOrWhiteSpace(codigo)) throw new ArgumentException("Indica 'codigo' o 'superficie_corredor'.");
+            var db = ctx.Db;
+            int nLineas = 0;
+
+            List<string> CodigosPedidos(Transaction tr)
+            {
+                if (!string.IsNullOrWhiteSpace(codigo)) return ListaTextos(a, "codigo");
+                var cor = (Civ.Corridor)tr.GetObject(BuscarCorredor(tr, corredor), OpenMode.ForRead);
+                var l = Codigos(BuscarSuperficieCorredor(cor, supCor), "punto") ?? new List<string>();
+                if (l.Count == 0) throw new ArgumentException("La superficie '" + supCor + "' del corredor no tiene códigos de punto; indica 'codigo' con los códigos de línea característica (por ejemplo Crown;ETW;Daylight).");
+                return l;
+            }
+            List<(string codigo, Point3dCollection puntos)> Lineas(Transaction tr)
+            {
+                var cor = (Civ.Corridor)tr.GetObject(BuscarCorredor(tr, corredor), OpenMode.ForRead);
+                var pedidos = new HashSet<string>(CodigosPedidos(tr), StringComparer.OrdinalIgnoreCase);
+                var todas = LineasCaracteristicasCorredor(cor);
+                var mias = todas.Where(l => pedidos.Contains(l.codigo)).ToList();
+                if (mias.Count == 0)
+                    throw new ArgumentException("El corredor '" + cor.Name + "' no tiene líneas características con los códigos " + string.Join(";", pedidos) + ". Códigos disponibles: " + string.Join(", ", todas.Select(l => l.codigo).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x)) + ". ¿Está reconstruido el corredor?");
+                return mias;
+            }
+
+            return CambiarSuperficie(ctx, superficieDestino,
+                (tr, su) =>
+                {
+                    if (!(su is Civ.TinSurface tin)) throw new ArgumentException("La superficie '" + su.Name + "' no es TIN (" + su.GetType().Name + "); las líneas de rotura solo se añaden a superficies TIN.");
+                    return new Dictionary<string, object> { ["superficie"] = su.Name, ["n_lineas_rotura"] = tin.BreaklinesDefinition.Count, ["esta_desactualizada"] = Desactualizada(su) };
+                },
+                (tr, su) => { nLineas = Lineas(tr).Count; return new Dictionary<string, object>(); },
+                (tr, su) =>
+                {
+                    var tin = (Civ.TinSurface)su;
+                    var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                    var ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+                    var capa = AsegurarCapa(tr, db, CapaLineasRotura);
+                    var ids = new ObjectIdCollection();
+                    foreach (var (cod, pts) in Lineas(tr))
+                    {
+                        var pl = new Polyline3d(Poly3dType.SimplePoly, pts, false) { LayerId = capa };
+                        ids.Add(ms.AppendEntity(pl));
+                        tr.AddNewlyCreatedDBObject(pl, true);
+                    }
+                    int antes = tin.BreaklinesDefinition.Count;
+                    tin.BreaklinesDefinition.AddStandardBreaklines(ids, 1.0, 0.0, 0.0, 0.0);
+                    if (tin.BreaklinesDefinition.Count <= antes)
+                        throw new InvalidOperationException("La definición de la superficie no aumentó tras AddStandardBreaklines (" + antes + " → " + tin.BreaklinesDefinition.Count + "); no se reintenta.");
+                },
+                "Añadir las líneas características del corredor '" + corredor + "' (" + (codigo ?? "códigos de punto de " + supCor) + ") como líneas de rotura",
+                () => new { polilineas_creadas = nLineas, capa = CapaLineasRotura });
+        }
+
         private static bool? Desactualizada(CivSurface su) => su.IsOutOfDate;
 
         // ------------------------------------------------------------------ búsquedas para crear_superficie_tin (1.7.0)
@@ -601,86 +661,8 @@ namespace ArbaMcp
             });
 
             // ============================================================== escritura
-            Registrar(new Herramienta
-            {
-                Nombre = "agregar_linea_rotura_superficie",
-                Descripcion = "Añade a una superficie TIN, como líneas de rotura estándar, las líneas características de un corredor de un código de punto (por ejemplo Crown, ETW, Daylight) o los códigos de punto de una superficie del corredor. Crea polilíneas 3D en la capa MCP_LINEAS_ROTURA y las añade con BreaklinesDefinition.AddStandardBreaklines.",
-                Parametros =
-                {
-                    P("superficie", "string", "Superficie TIN de destino", true),
-                    P("corredor", "string", "Corredor del que tomar las líneas características", true),
-                    P("superficie_corredor", "string", "Superficie del corredor cuyos códigos de punto se usan (si no se indica 'codigo')"),
-                    P("codigo", "string", "Código(s) de punto separados por ';'"),
-                    P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
-                },
-                Ejecutar = a => Escritura.Ejecutar("agregar_linea_rotura_superficie", a, ctx =>
-                {
-                    string corredor = Requerido(a, "corredor"), supCor = Str(a, "superficie_corredor"), codigo = Str(a, "codigo");
-                    if (string.IsNullOrWhiteSpace(supCor) && string.IsNullOrWhiteSpace(codigo)) throw new ArgumentException("Indica 'codigo' o 'superficie_corredor'.");
-                    var db = ctx.Db;
-                    int nLineas = 0;
-
-                    List<string> CodigosPedidos(Transaction tr)
-                    {
-                        if (!string.IsNullOrWhiteSpace(codigo)) return ListaTextos(a, "codigo");
-                        var cor = (Civ.Corridor)tr.GetObject(BuscarCorredor(tr, corredor), OpenMode.ForRead);
-                        var l = Codigos(BuscarSuperficieCorredor(cor, supCor), "punto") ?? new List<string>();
-                        if (l.Count == 0) throw new ArgumentException("La superficie '" + supCor + "' del corredor no tiene códigos de punto; indica 'codigo' con los códigos de línea característica (por ejemplo Crown;ETW;Daylight).");
-                        return l;
-                    }
-                    List<(string codigo, Point3dCollection puntos)> Lineas(Transaction tr)
-                    {
-                        var cor = (Civ.Corridor)tr.GetObject(BuscarCorredor(tr, corredor), OpenMode.ForRead);
-                        var pedidos = new HashSet<string>(CodigosPedidos(tr), StringComparer.OrdinalIgnoreCase);
-                        var todas = LineasCaracteristicasCorredor(cor);
-                        var mias = todas.Where(l => pedidos.Contains(l.codigo)).ToList();
-                        if (mias.Count == 0)
-                            throw new ArgumentException("El corredor '" + cor.Name + "' no tiene líneas características con los códigos " + string.Join(";", pedidos) + ". Códigos disponibles: " + string.Join(", ", todas.Select(l => l.codigo).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x)) + ". ¿Está reconstruido el corredor?");
-                        return mias;
-                    }
-
-                    return CambiarSuperficie(ctx, Requerido(a, "superficie"),
-                        (tr, su) =>
-                        {
-                            if (!(su is Civ.TinSurface tin)) throw new ArgumentException("La superficie '" + su.Name + "' no es TIN (" + su.GetType().Name + "); las líneas de rotura solo se añaden a superficies TIN.");
-                            return new Dictionary<string, object> { ["superficie"] = su.Name, ["n_lineas_rotura"] = tin.BreaklinesDefinition.Count, ["esta_desactualizada"] = Desactualizada(su) };
-                        },
-                        (tr, su) => { nLineas = Lineas(tr).Count; return new Dictionary<string, object>(); },
-                        (tr, su) =>
-                        {
-                            var tin = (Civ.TinSurface)su;
-                            var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
-                            var ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
-                            var capa = AsegurarCapa(tr, db, CapaLineasRotura);
-                            var ids = new ObjectIdCollection();
-                            foreach (var (cod, pts) in Lineas(tr))
-                            {
-                                var pl = new Polyline3d(Poly3dType.SimplePoly, pts, false) { LayerId = capa };
-                                ids.Add(ms.AppendEntity(pl));
-                                tr.AddNewlyCreatedDBObject(pl, true);
-                            }
-                            int antes = tin.BreaklinesDefinition.Count;
-                            tin.BreaklinesDefinition.AddStandardBreaklines(ids, 1.0, 0.0, 0.0, 0.0);
-                            if (tin.BreaklinesDefinition.Count <= antes)
-                                throw new InvalidOperationException("La definición de la superficie no aumentó tras AddStandardBreaklines (" + antes + " → " + tin.BreaklinesDefinition.Count + "); no se reintenta.");
-                        },
-                        "Añadir las líneas características del corredor '" + corredor + "' (" + (codigo ?? "códigos de punto de " + supCor) + ") como líneas de rotura",
-                        () => new { polilineas_creadas = nLineas, capa = CapaLineasRotura });
-                })
-            });
-
-            Registrar(new Herramienta
-            {
-                Nombre = "pegar_superficie",
-                Descripcion = "Pega una superficie de origen en una superficie TIN de destino (TinSurface.PasteSurface). Si el origen ya estaba pegado, solo reconstruye el destino para que tome los cambios (por ejemplo, la rasante tras reconstruir el corredor).",
-                Parametros =
-                {
-                    P("superficie_destino", "string", "Superficie TIN que recibe el pegado", true),
-                    P("superficie_origen", "string", "Superficie que se pega", true),
-                    P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
-                },
-                Ejecutar = a => Escritura.Ejecutar("pegar_superficie", a, ctx => PegarSuperficie(ctx, Requerido(a, "superficie_destino"), Requerido(a, "superficie_origen")))
-            });
+            // 1.25.0: agregar_linea_rotura_superficie y pegar_superficie pasan a ser las acciones 'rotura' y 'pegar' de la
+            // herramienta superficie (Herramientas.Superficies.Accion.cs); el puente responde con la sustituta.
 
             Registrar(new Herramienta
             {

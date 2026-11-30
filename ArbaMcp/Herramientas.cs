@@ -465,6 +465,7 @@ namespace ArbaMcp
             RegistrarPeralte();         // 1.20.0: listar_peralte y aplicar_peralte (Herramientas.Alineamientos.Peralte.cs)
             RegistrarSeccionCorredor(); // ronda E (tarea 7.3): seccion_corredor (Herramientas.Corredores.Seccion.cs)
             RegistrarRegiones();        // 1.25.0: regiones (Herramientas.Corredores.Regiones.cs)
+            RegistrarSuperficie();      // 1.25.0: superficie (Herramientas.Superficies.Accion.cs)
             RegistrarEnsamblajes();     // 1.23.0: listar_paleta_subensamblajes, crear_ensamblaje y cambiar_parametros_subensamblaje (Herramientas.Ensamblajes.cs)
         }
 

@@ -872,6 +872,9 @@ async def update_tools_loop():
 HERRAMIENTAS_RETIRADAS = {
     "dividir_region": "regiones(accion=\"dividir\", corredor=..., region=..., pk=...)",
     "establecer_rango_region": "regiones(accion=\"rango\", corredor=..., region=..., inicio=..., fin=...)",
+    "pegar_superficie": "superficie(accion=\"pegar\", superficie=<destino>, origen=...)",
+    "agregar_linea_rotura_superficie": "superficie(accion=\"rotura\", superficie=..., corredor=..., codigo=... | polilineas=[...])",
+    "agregar_contorno_superficie_corredor": "superficie(accion=\"contorno\", superficie=<la del corredor>, tipo=..., poligono=...)",
 }
 
 
