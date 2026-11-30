@@ -27,7 +27,9 @@ PARAMETROS = [
 ]
 PROYECTO = {"velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2, "vehiculo_diseno": "B2"}
 L_B2, L_VL = 10.55, 4.30   # T202.01 (DG-2018), l_frontal_eje_trasero_m
-CON_L = ["VL", "B2", "B3-1", "B4-1"]   # los de la base de ejemplo con L de la tabla (los articulados la calculan, P6 c)
+# los de la base de ejemplo con L de la tabla (los articulados la calculan, P6 c) y, desde 1.26.0, los camiones rígidos del
+# Green Book (SU-9 y SU-12), que la T202.01 no tiene (decisión del dueño del 30/11/2026)
+CON_L = ["VL", "B2", "B3-1", "B4-1", "SU-9", "SU-12"]
 
 
 def curva(numero, giro, radio, pc, pt):
@@ -777,3 +779,98 @@ def test_actualizar_sin_bordes_de_la_norma_no_escribe(servidor, puente, plugin12
 def test_nota_del_xml_de_criterios(servidor, puente, plugin):
     r = crear(puente, eje="Eje 1", simular=True, **PROYECTO)
     assert "formula estandar" in r["propuesta_norma"]["nota_xml_criterios"]
+
+
+# ---------------------------------------------------------------------------------------------- 1.26.0: tráfico (IMDA)
+import trafico  # noqa: E402
+
+TRAFICO = {"Auto": 700, "Pick Up": 150, "Micro": 5, "B2": 30, "C2": 80, "C3": 25, "3S3": 9, "2T3": 1}
+
+
+def test_trafico_elige_el_de_mayor_l_que_llega_al_umbral(servidor, puente, plugin):
+    """IMDA 1000: al 1 % (10 veh/día) llegan Auto, Pick Up, B2, C2 y C3; el 3S3 (9) no llega. Mayor L: B2 (10,55)."""
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo=TRAFICO, **p)
+    pr = r["propuesta_norma"]["proyecto"]
+    assert pr["vehiculo_diseno"] == "B2" and pr["l_m"] == L_B2
+    e = pr["vehiculo_desde_trafico"]
+    assert e["imda"] == 1000 and e["umbral_vehiculos_dia"] == 10 and e["elegido"] == "B2" and e["usado"] is True
+    tipos = {t["tipo"]: t for t in e["tipos"]}
+    assert tipos["3S3"]["llega_al_umbral"] is False and tipos["C2"]["equivale_a"] == "SU-9"
+    assert tipos["C3"]["l_m"] == 8.84 and tipos["C2"]["l_m"] == 7.32
+    assert "criterio del proyecto" in e["criterio"]
+    _, ens = enviados(servidor)
+    assert ens[0]["sobreancho"] == round(sa(2, 80, L_B2, 60), 4)
+
+
+def test_trafico_con_umbral_menor_cuenta_el_articulado(servidor, puente, plugin):
+    """Con umbral 0,5 % (5 veh/día) llega el 3S3 → T3S3 (L 13,07, la mayor); el Micro → B2 con aviso."""
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo=json.dumps(TRAFICO), umbral_pct=0.5, **p)
+    pr = r["propuesta_norma"]["proyecto"]
+    assert pr["vehiculo_diseno"] == "T3S3" and abs(pr["l_m"] - math.sqrt(5.4 ** 2 + 11.9 ** 2)) < 1e-3
+    assert any("micro" in a.lower() for a in r["propuesta_norma"]["avisos"])
+
+
+def test_trafico_solo_camiones_rigidos_usa_el_green_book(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 500, "C2": 60, "C3": 40}, **p)
+    pr = r["propuesta_norma"]["proyecto"]
+    assert pr["vehiculo_diseno"] == "SU-12" and pr["l_m"] == 8.84
+    assert "Green Book" in pr["referencia_vehiculo"]
+    assert any("no es de la DG-2018" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_trafico_c4_es_el_b4_1(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 500, "C3": 40, "C4": 20}, **p)
+    assert r["propuesta_norma"]["proyecto"]["vehiculo_diseno"] == "B4-1"
+    assert any("4 ejes" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_vehiculo_diseno_del_usuario_manda_sobre_el_trafico(servidor, puente, plugin):
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 500, "C3": 40}, **PROYECTO)
+    pr = r["propuesta_norma"]["proyecto"]
+    assert pr["vehiculo_diseno"] == "B2" and pr["vehiculo_desde_trafico"]["usado"] is False
+    assert any("Manda el vehiculo_diseno que diste (B2)" in a and "SU-12" in a for a in r["propuesta_norma"]["avisos"])
+
+
+@pytest.mark.parametrize("trafico_valor, umbral, dato", [
+    ("no es json", None, "trafico_por_tipo"),
+    ({"Auto": -3}, None, "trafico_por_tipo"),
+    ({"Auto": 0}, None, "trafico_por_tipo"),
+    ({"Auto": 100}, 0, "umbral_pct"),
+    ({"Auto": 100}, 150, "umbral_pct"),
+])
+def test_trafico_no_valido_no_llama_al_plugin(servidor, puente, plugin, trafico_valor, umbral, dato):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    extra = {"umbral_pct": umbral} if umbral is not None else {}
+    r = crear(puente, eje="Eje 1", trafico_por_tipo=trafico_valor, **extra, **p)
+    assert servidor.llamadas == [] and r["ok"] is False
+    assert [f["dato"] for f in r["faltan"]] == [dato]
+
+
+def test_trafico_sin_equivalencias_pide_el_vehiculo(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", trafico_por_tipo={"Tractor agrícola": 30}, **p)
+    assert servidor.llamadas == []
+    f = r["faltan"][0]
+    assert f["dato"] == "vehiculo_diseno" and "El tráfico no da un vehículo" in f["motivo"]
+
+
+def test_equivalencias_del_conteo_del_mtc():
+    assert trafico.clave("Station Wagon") == "STATIONWAGON" and trafico.clave("B-3") == "B3"
+    assert trafico.EQUIVALENCIAS[trafico.clave("Camioneta Pick Up")][0] == "VL"
+    assert trafico.EQUIVALENCIAS[trafico.clave("2S3")][0] == "T2S1"
+    gb = {v["codigo"]: v for v in trafico.VEHICULOS_GREEN_BOOK}
+    # Green Book 2011, Tabla 2-1a: L = largo total − vuelo trasero = vuelo delantero + WB
+    for v in gb.values():
+        assert abs(v["l_m"] - (v["largo_total_m"] - v["vuelo_trasero_m"])) < 0.02
+    assert gb["SU-9"]["l_m"] == 7.32 and gb["SU-12"]["l_m"] == 8.84
+
+
+def test_actualizar_con_trafico_nuevo_no_usa_el_vehiculo_guardado():
+    bordes = {"bordes": [{"parametros_creacion": {"desplazamiento": 3.6, "norma": {
+        "velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2, "vehiculo_diseno": "B2"}}}]}
+    completo, _, error = ns.datos_para_actualizar(bordes, {"trafico_por_tipo": {"Auto": 10, "C3": 5}})
+    assert error is None and completo["vehiculo_diseno"] is None and completo["trafico_por_tipo"] == {"Auto": 10, "C3": 5}
