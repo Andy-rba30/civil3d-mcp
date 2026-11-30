@@ -136,6 +136,33 @@ namespace ArbaMcp.Pruebas
             string m2 = EnsamblajeCopia.MensajeFalloPieza("c", "Subassembly.BasicLane", "importarla", "otro error");
             Assert.DoesNotContain("generar_pkt", m2);
         }
+
+        [Fact]
+        public void ElFalloFueraDeUnaPiezaTambienDiceElPasoYSugiereUnPkt()
+        {
+            // Validación de la 1.25.0 (F7): LinkVertical (simular) dio el error genérico, sin paso ni sugerencia
+            string m = EnsamblajeCopia.MensajeFalloEnsamblaje("releer las piezas importadas", "Operation is not valid due to the current state of the object",
+                new[] { "Subassembly.BasicLane", "Subassembly.LinkVertical" });
+            Assert.StartsWith("El ensamblaje falló al releer las piezas importadas:", m);
+            Assert.Contains("Subassembly.LinkVertical", m); Assert.Contains("generar_pkt", m); Assert.EndsWith("Nada queda escrito.", m);
+            Assert.DoesNotContain("generar_pkt", EnsamblajeCopia.MensajeFalloEnsamblaje("crear el ensamblaje", "otro error", new[] { "Subassembly.BasicLane" }));
+            Assert.Contains("generar_pkt", EnsamblajeCopia.MensajeFalloEnsamblaje("crear el ensamblaje", "Operation is not valid due to the current state of the object", null));
+        }
+
+        [Fact]
+        public void CopiarDeConDosPiezasIgualesPideElGrupo()
+        {
+            // Validación de la 1.25.0 (F8): las dos LaneSuperelevationAOR del ensamblaje; se tomaba la primera (la derecha)
+            var piezas = new List<(string, string)> { ("Derecha", "LaneSuperelevationAOR"), ("Derecha", "ShoulderExtendSubbase"), ("Izquierda", "LaneSuperelevationAOR") };
+            var sinGrupo = CopiaDePieza.Leer(J("{\"ensamblaje\":\"Ensamblaje 1\",\"pieza\":\"LaneSuperelevationAOR\"}"), "Pieza 'c'");
+            var ex = Assert.Throws<ArgumentException>(() => sinGrupo.Elegir(piezas, "carril_i"));
+            Assert.Contains("2 piezas llamadas 'LaneSuperelevationAOR'", ex.Message); Assert.Contains("\"grupo\"", ex.Message);
+            var conGrupo = CopiaDePieza.Leer(J("{\"ensamblaje\":\"Ensamblaje 1\",\"pieza\":\"LaneSuperelevationAOR\",\"grupo\":\"izquierda\"}"), "Pieza 'c'");
+            Assert.Equal(2, conGrupo.Elegir(piezas, "carril_i"));
+            Assert.Equal(1, CopiaDePieza.Leer(J("{\"ensamblaje\":\"E\",\"pieza\":\"shoulderextendsubbase\"}"), "x").Elegir(piezas, "b"));
+            Assert.Throws<ArgumentException>(() => CopiaDePieza.Leer(J("{\"ensamblaje\":\"E\",\"pieza\":\"LaneSuperelevationAOR\",\"grupo\":\"Centro\"}"), "x").Elegir(piezas, "b"));
+            Assert.Throws<ArgumentException>(() => CopiaDePieza.Leer(J("{\"ensamblaje\":\"E\",\"pieza\":\"Otra\"}"), "x").Elegir(piezas, "b"));
+        }
     }
 }
 

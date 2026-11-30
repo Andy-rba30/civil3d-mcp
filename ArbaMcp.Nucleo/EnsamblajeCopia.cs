@@ -14,6 +14,9 @@ namespace ArbaMcp.Nucleo
     public sealed class CopiaDePieza
     {
         public string Ensamblaje, Pieza;
+        /// <summary>Validación de la 1.25.0 (F8): grupo de la pieza de origen (AssemblyGroup.Name), opcional; hace falta si el
+        /// ensamblaje tiene dos piezas con ese nombre (por ejemplo los dos LaneSuperelevationAOR).</summary>
+        public string Grupo;
 
         public static CopiaDePieza Leer(JsonElement e, string donde)
         {
@@ -23,7 +26,32 @@ namespace ArbaMcp.Nucleo
             string pieza = e.TryGetProperty("pieza", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()?.Trim() : null;
             if (string.IsNullOrWhiteSpace(asm) || string.IsNullOrWhiteSpace(pieza))
                 throw new ArgumentException(donde + ": 'copiar_de' necesita 'ensamblaje' y 'pieza' (el nombre del subensamblaje, como lo da listar_ensamblajes).");
-            return new CopiaDePieza { Ensamblaje = asm, Pieza = pieza };
+            string grupo = e.TryGetProperty("grupo", out var g) && g.ValueKind == JsonValueKind.String ? g.GetString()?.Trim() : null;
+            return new CopiaDePieza { Ensamblaje = asm, Pieza = pieza, Grupo = string.IsNullOrWhiteSpace(grupo) ? null : grupo };
+        }
+
+        /// <summary>
+        /// Validación de la 1.25.0 (F8): índice de la pieza de origen entre las del ensamblaje (grupo, nombre), en su orden.
+        /// Con 'grupo', la de ese grupo; sin él, la única con ese nombre: si hay varias, error que pide el grupo (antes se
+        /// tomaba la primera, la del lado derecho, y se ignoraba 'grupo'). Error con las piezas si no existe.
+        /// </summary>
+        public int Elegir(IList<(string grupo, string nombre)> piezas, string id)
+        {
+            string Lista() => string.Join(", ", piezas.Select(x => x.nombre + " (grupo '" + x.grupo + "')"));
+            var mismas = Enumerable.Range(0, piezas.Count).Where(i => string.Equals(piezas[i].nombre, Pieza, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (mismas.Count == 0)
+                throw new ArgumentException("Pieza '" + id + "', copiar_de: el ensamblaje '" + Ensamblaje + "' no tiene la pieza '" + Pieza + "'. Piezas: " + Lista() + ". Usa listar_ensamblajes.");
+            if (Grupo != null)
+            {
+                var delGrupo = mismas.Where(i => string.Equals(piezas[i].grupo, Grupo, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (delGrupo.Count == 0)
+                    throw new ArgumentException("Pieza '" + id + "', copiar_de: el ensamblaje '" + Ensamblaje + "' no tiene la pieza '" + Pieza + "' en el grupo '" + Grupo + "'. Piezas: " + Lista() + ".");
+                return delGrupo[0];
+            }
+            if (mismas.Count > 1)
+                throw new ArgumentException("Pieza '" + id + "', copiar_de: el ensamblaje '" + Ensamblaje + "' tiene " + mismas.Count + " piezas llamadas '" + Pieza + "' (en los grupos "
+                    + string.Join(", ", mismas.Select(i => "'" + piezas[i].grupo + "'")) + "): di cuál con \"grupo\" en copiar_de, por ejemplo {\"ensamblaje\": \"" + Ensamblaje + "\", \"pieza\": \"" + Pieza + "\", \"grupo\": \"" + piezas[mismas[0]].grupo + "\"}.");
+            return mismas[0];
         }
     }
 
@@ -70,6 +98,20 @@ namespace ArbaMcp.Nucleo
         /// 1.25.0 (A3): Subassembly.LinkVertical falla en obra con «Operation is not valid due to the current state of the
         /// object» aunque esté sola; el mensaje dice en qué paso y propone un PKT de Subassembly Composer con un enlace vertical.
         /// </summary>
+        /// <summary>
+        /// Validación de la 1.25.0 (F7): error de la construcción del ensamblaje fuera de una pieza (crearlo, releerlo) o de
+        /// un paso sin nombre. Si alguna pieza es LinkVertical o el error es «current state of the object», propone el PKT.
+        /// </summary>
+        public static string MensajeFalloEnsamblaje(string paso, string error, IEnumerable<string> clases)
+        {
+            string m = "El ensamblaje falló al " + paso + ": " + error + ".";
+            var vertical = (clases ?? Enumerable.Empty<string>()).FirstOrDefault(c => (c ?? "").IndexOf("LinkVertical", StringComparison.OrdinalIgnoreCase) >= 0);
+            bool estado = (error ?? "").IndexOf("current state of the object", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (vertical != null || estado)
+                m += " Civil 3D no deja insertar " + (vertical != null ? "Subassembly.LinkVertical" : "alguna pieza de la paleta") + " desde la API. Usa en su lugar una pieza PKT de Subassembly Composer con un enlace vertical: genérala con generar_pkt (un punto P2 con dx 0 y dy la altura, y un enlace de P1 a P2) y pásala con 'pkt' en esa pieza.";
+            return m + " Nada queda escrito.";
+        }
+
         public static string MensajeFalloPieza(string id, string clase, string paso, string error)
         {
             string m = "La pieza '" + id + "' (" + clase + ") falló al " + paso + ": " + error + ".";
