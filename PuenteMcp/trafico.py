@@ -106,35 +106,91 @@ def leer_trafico(valor) -> tuple[dict | None, str | None]:
     return conteo, None
 
 
+_PATRONES = [
+    # (expresión sobre la clave, función → clave de EQUIVALENCIAS)
+    (r"^(?:CAMION|CAMIONES|C)(\d)E?$", lambda m: f"C{min(int(m.group(1)), 4)}"),
+    (r"^(?:BUS|BUSES|OMNIBUS|B)(\d)E?$", lambda m: f"B{min(int(m.group(1)), 4)}"),
+    (r"^(?:BUS|BUSES|OMNIBUS)MAYORA?(\d)E?$", lambda m: f"B{min(int(m.group(1)), 4)}"),
+    (r"^(?:SEMITRAYLER|SEMITRAILER|SEMIREMOLQUE|TRAYLER|TRAILER|REMOLQUE|T|C)?(\d)([ST])(\d)$",
+     lambda m: f"{m.group(1)}{m.group(2)}{min(int(m.group(3)), 3)}"),
+    (r"^(?:CAMIONETAS?)?(?:RURAL)?(?:COMBI)$|^CAMIONETAS?RURAL$", lambda m: "RURALCOMBI"),
+    (r"^(?:CAMIONETAS?)?PICKUPS?$|^CAMIONETAS$", lambda m: "PICKUP"),
+    (r"^AUTOS?$|^AUTOMOVILES$", lambda m: "AUTO"),
+    (r"^STATIONWAGONS?$", lambda m: "STATIONWAGON"),
+    (r"^PANELES$", lambda m: "PANEL"),
+    (r"^MICROS?(?:BUS)?$|^MICROBUSES$", lambda m: "MICRO"),
+]
+
+
+def equivalencia(nombre: str, por_codigo: dict) -> tuple[str | None, str | None]:
+    """(código de la T202.01 o del Green Book, aviso) de un tipo del conteo: los nombres del MTC («Camión 2E»,
+    «Semi Trayler 2S2», «Camioneta Rural (Combi)», «2S1/2S2»...), los códigos de la tabla tal cual o (None, None).
+    Auditoría 1.26.0 (I9): hasta entonces «Camión 2E» no se reconocía y salía un VL como vehículo de diseño."""
+    import re
+    partes = [x for x in str(nombre).split("/") if x.strip()]
+    if len(partes) > 1:
+        # «2S1/2S2», «3S1/3S2»: el de mayor L de las dos (normalmente el mismo de la tabla)
+        opciones = [equivalencia(x, por_codigo) for x in partes]
+        validas = [op for op in opciones if op[0] in por_codigo]
+        if not validas:
+            return None, None
+        return validas[-1]
+    k = clave(nombre)
+    if k in EQUIVALENCIAS:
+        return EQUIVALENCIAS[k]
+    codigo = next((c for c in por_codigo if clave(c) == k), None)
+    if codigo:
+        return codigo, None
+    for patron, f in _PATRONES:
+        m = re.match(patron, k)
+        if m and f(m) in EQUIVALENCIAS:
+            return EQUIVALENCIAS[f(m)]
+    return None, None
+
+
 def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de) -> tuple[dict | None, dict]:
     """(vehículo elegido o None, explicación). 'lista' son los vehículos de la base más los del Green Book; 'l_de(v)'
-    da la L de un vehículo (la de la tabla o, en un articulado, la de sus separaciones), o None."""
+    da la L de un vehículo (la de la tabla o, en un articulado, la de sus separaciones), o None. Los tipos que equivalen
+    al mismo vehículo se suman antes de comparar con el umbral (Micro y B2 son B2). Si un tipo SIN equivalencia llega
+    al umbral, no se elige: hay que preguntar (podría ser el vehículo de diseño)."""
     por_codigo = {v["codigo"]: v for v in lista}
     imda = sum(conteo.values())
     umbral = imda * umbral_pct / 100.0
     filas, sin_equivalencia, avisos = [], [], []
+    suma = {}
     for nombre, cantidad in conteo.items():
-        codigo, aviso = EQUIVALENCIAS.get(clave(nombre), (None, None))
-        if codigo is None:
-            # también un código de la tabla escrito tal cual (B3-1, T3S2S2...)
-            codigo = next((c for c in por_codigo if clave(c) == clave(nombre)), None)
+        codigo, aviso = equivalencia(nombre, por_codigo)
         if codigo is None or codigo not in por_codigo:
-            sin_equivalencia.append(nombre)
+            sin_equivalencia.append((nombre, cantidad))
             continue
-        v = por_codigo[codigo]
-        l_m = l_de(v)
-        llega = cantidad >= umbral - 1e-9 and cantidad > 0
+        suma[codigo] = suma.get(codigo, 0.0) + cantidad
         filas.append({"tipo": nombre, "vehiculos_dia": n._limpio(cantidad), "porcentaje": round(100.0 * cantidad / imda, 2),
-                      "llega_al_umbral": llega, "equivale_a": codigo, "l_m": None if l_m is None else round(l_m, 2),
-                      "fuente": v.get("ref") or "T202.01"})
-        if aviso and llega:
+                      "equivale_a": codigo, "_aviso": aviso})
+    for f in filas:
+        v = por_codigo[f["equivale_a"]]
+        l_m = l_de(v)
+        total = suma[f["equivale_a"]]
+        f["vehiculos_dia_equivalente"] = n._limpio(total)
+        f["llega_al_umbral"] = total >= umbral - 1e-9 and total > 0
+        f["l_m"] = None if l_m is None else round(l_m, 2)
+        f["fuente"] = v.get("ref") or "T202.01"
+        aviso = f.pop("_aviso")
+        if aviso and f["llega_al_umbral"] and aviso not in avisos:
             avisos.append(aviso)
-    if sin_equivalencia:
-        avisos.append("Sin equivalencia en la T202.01 ni en el Green Book (no cuentan): " + ", ".join(sin_equivalencia)
-                      + ". Usa los nombres del conteo del MTC (Auto, Micro, B2, C2, C3, 3S3...) o los códigos de la T202.01.")
-    candidatos = [f for f in filas if f["llega_al_umbral"] and f["l_m"] is not None]
     explicacion = {"imda": n._limpio(imda), "umbral_pct": n._limpio(umbral_pct), "umbral_vehiculos_dia": round(umbral, 2),
                    "criterio": CRITERIO, "tipos": filas, "avisos": avisos}
+    if sin_equivalencia:
+        explicacion["sin_equivalencia"] = [{"tipo": t, "vehiculos_dia": n._limpio(c)} for t, c in sin_equivalencia]
+    pesados = [t for t, c in sin_equivalencia if c >= umbral - 1e-9 and c > 0]
+    if pesados:
+        explicacion["motivo"] = (f"{', '.join(pesados)} llega(n) al {n._limpio(umbral_pct)} % del IMDA y no tiene(n) "
+                                 "equivalencia en la T202.01 ni en el Green Book: podría ser el vehículo de diseño. Dime a "
+                                 "qué tipo equivale (por ejemplo C3 o 3S3) o da 'vehiculo_diseno'.")
+        return None, explicacion
+    if sin_equivalencia:
+        avisos.append("Sin equivalencia (no llegan al umbral, no cuentan): " + ", ".join(t for t, _ in sin_equivalencia)
+                      + ".")
+    candidatos = [f for f in filas if f["llega_al_umbral"] and f["l_m"] is not None]
     if not candidatos:
         explicacion["motivo"] = "Ningún tipo con equivalencia llega al umbral."
         return None, explicacion
@@ -147,4 +203,8 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de) -> tuple[di
     if elegido.get("fuera_de_la_dg"):
         explicacion["avisos"].append(f"{elegido['codigo']} no es de la DG-2018: sale del Green Book ({REF_GREEN_BOOK}), "
                                      "porque la T202.01 no tiene camiones rígidos C2/C3 (decisión del dueño, 30/11/2026).")
+    if elegido["codigo"] == "VL":
+        explicacion["avisos"].append("Sale un vehículo ligero (VL) como vehículo de diseño: solo los ligeros llegan al "
+                                     "umbral. La DG-2018 (202.01) dice que «el vehículo de diseño normal será el vehículo "
+                                     "comercial rígido»: confírmalo con el usuario o baja 'umbral_pct'.")
     return elegido, explicacion

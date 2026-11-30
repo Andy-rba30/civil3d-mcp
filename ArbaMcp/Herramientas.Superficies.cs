@@ -558,11 +558,12 @@ namespace ArbaMcp
                         var gp = su.GetGeneralProperties();
                         double minX = gp.MinimumCoordinateX, minY = gp.MinimumCoordinateY, maxX = gp.MaximumCoordinateX, maxY = gp.MaximumCoordinateY;
                         int fuera = 0;
+                        string primerError = null;   // 1.26.0 (auditoría, M2): el texto de la primera excepción, en la respuesta
                         double? Cota(double x, double y)
                         {
                             if (!MuestreoCotas.EnExtension(x, y, minX, minY, maxX, maxY)) { fuera++; return null; }
                             try { return N(su.FindElevationAtXY(x, y)); }
-                            catch { fuera++; return null; }
+                            catch (Exception ex) { fuera++; if (primerError == null) primerError = "(" + x + ", " + y + "): " + ex.Message; return null; }
                         }
                         var reloj = System.Diagnostics.Stopwatch.StartNew();
                         object r;
@@ -570,7 +571,7 @@ namespace ArbaMcp
                         {
                             var pts = MuestreoCotas.LeerPuntos(JsonArg(a, "puntos"));
                             var cotas = pts.Select(p => Cota(p.X, p.Y)).ToList();
-                            r = new { superficie = su.Name, modo = "puntos", n = pts.Count, fuera, cotas, ms_lectura = reloj.ElapsedMilliseconds };
+                            r = new { superficie = su.Name, modo = "puntos", n = pts.Count, fuera, cotas, primer_error_fuera = primerError, ms_lectura = reloj.ElapsedMilliseconds };
                         }
                         else if (modo == MuestreoCotas.Modo.Malla)
                         {
@@ -582,7 +583,7 @@ namespace ArbaMcp
                                 for (int i = 0; i < m.Nx; i++) fila[i] = Cota(m.X(i), m.Y(j));
                                 filas.Add(fila);
                             }
-                            r = new { superficie = su.Name, modo = "malla", xmin = N(m.Xmin), ymin = N(m.Ymin), paso = N(m.Paso), nx = m.Nx, ny = m.Ny, n = m.Nx * m.Ny, fuera, cotas = filas, ms_lectura = reloj.ElapsedMilliseconds };
+                            r = new { superficie = su.Name, modo = "malla", xmin = N(m.Xmin), ymin = N(m.Ymin), paso = N(m.Paso), nx = m.Nx, ny = m.Ny, n = m.Nx * m.Ny, fuera, cotas = filas, primer_error_fuera = primerError, ms_lectura = reloj.ElapsedMilliseconds };
                         }
                         else
                         {
@@ -606,7 +607,7 @@ namespace ArbaMcp
                                 }
                                 filas.Add(new { pk = N(pk), x = N(x0), y = N(y0), cotas });
                             }
-                            r = new { superficie = su.Name, modo = "alineamiento", alineamiento = al.Name, paso = N(paso), desplazamientos = desp.Select(N).ToList(), n = pks.Count * desp.Count, fuera, filas, ms_lectura = reloj.ElapsedMilliseconds };
+                            r = new { superficie = su.Name, modo = "alineamiento", alineamiento = al.Name, paso = N(paso), desplazamientos = desp.Select(N).ToList(), n = pks.Count * desp.Count, fuera, filas, primer_error_fuera = primerError, ms_lectura = reloj.ElapsedMilliseconds };
                         }
                         tr.Commit();
                         return r;

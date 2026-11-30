@@ -21,7 +21,8 @@ import time
 import norma as n
 import optimizacion as o
 
-COSTO_CAMBIO_PENDIENTE = 0.002   # por cambio de pendiente en el DP, en fracción del movimiento medio por estación
+TOLERANCIA_CONTROL_M = 0.005     # una cota exacta se da por cumplida a ±5 mm (la búsqueda trabaja con números reales)
+COSTO_CAMBIO_PENDIENTE = 0.01   # por cambio de pendiente en el DP, en fracción del movimiento medio por estación
 DZ_MAXIMO = 0.10                 # m: resolución de cotas de la malla
 DZ_MINIMO = 0.02
 FACTOR_K_BLANDA = 0.5            # con la norma blanda, la búsqueda admite hasta la mitad de la K
@@ -85,26 +86,32 @@ def malla_dp(paso: float, lim: dict) -> tuple[float, float]:
     return delta, dz
 
 
+class TiempoAgotado(Exception):
+    """La búsqueda no terminó en su tiempo (no es lo mismo que «no hay camino»)."""
+
+
 def programacion_dinamica(s: list, zt: list, lim: dict, op: dict, controles: list, modo: str, unidad: float,
-                          lam: float, limite_s: float) -> list[float] | None:
-    """Cotas de la rasante en las estaciones 's' (equiespaciadas). None si ningún camino respeta los controles. Con la
-    norma dura, primero con las cotas que llegan a los controles con la pendiente máxima; si así no hay camino, con la
-    excepcional (la verificación lo marcará)."""
-    if modo == "dura":
-        z = _programacion_dinamica(s, zt, lim, op, controles, modo, unidad, lam, limite_s, lim["pendiente_max"])
+                          lam: float, limite_s: float, relajar: bool | None = None) -> list[float] | None:
+    """Cotas de la rasante en las estaciones 's' (equiespaciadas). None si ningún camino respeta los controles; lanza
+    TiempoAgotado si no termina en 'limite_s'. 'relajar' (por defecto, con la norma blanda) admite la pendiente
+    excepcional + 2 % y la mitad de la K; los castigos los pone 'modo' (con modo dura y relajar, sale la rasante que
+    menos incumple). Sin relajar, primero con las cotas que llegan a los controles con la pendiente máxima; si así no
+    hay camino, con la excepcional (la verificación lo marcará)."""
+    relajar = (modo == "blanda") if relajar is None else relajar
+    if not relajar:
+        z = _programacion_dinamica(s, zt, lim, op, controles, modo, unidad, lam, limite_s, lim["pendiente_max"], False)
         if z is not None:
             return z
-    return _programacion_dinamica(s, zt, lim, op, controles, modo, unidad, lam, limite_s, None)
+    return _programacion_dinamica(s, zt, lim, op, controles, modo, unidad, lam, limite_s, None, relajar)
 
 
 def _programacion_dinamica(s: list, zt: list, lim: dict, op: dict, controles: list, modo: str, unidad: float,
-                           lam: float, limite_s: float, pendiente_banda: float | None) -> list[float] | None:
+                           lam: float, limite_s: float, pendiente_banda: float | None, relajar: bool) -> list[float] | None:
     N = len(s)
     delta = s[1] - s[0]
     _, dz = malla_dp(delta, lim)
     paso_g = dz / delta                                  # pendiente de un nivel
-    blanda = modo == "blanda"
-    pmax = lim["pendiente_exc" if blanda else "pendiente_max"]
+    blanda = relajar
     tope = lim["pendiente_exc"] + (0.02 if blanda else 0.0)
     gmax = int(math.floor(tope / paso_g + 1e-9))
     g_lim = int(math.floor(lim["pendiente_max"] / paso_g + 1e-9))
@@ -139,10 +146,14 @@ def _programacion_dinamica(s: list, zt: list, lim: dict, op: dict, controles: li
 
     def rango(i):
         lo, hi = banda[i]
-        if hi < lo:
+        if hi < lo - 1e-9:
             return None
         a, b = int(math.ceil(lo / dz - 1e-9)), int(math.floor(hi / dz + 1e-9))
-        return (a, b) if a <= b else None
+        if a > b:
+            # banda más estrecha que dz (una cota exacta): el nivel de la malla más cercano; la cota exacta la ponen el
+            # afinado y la comprobación final de los controles
+            a = b = int(round((lo + hi) / 2.0 / dz))
+        return a, b
 
     def area_i(i, zk):
         h = zk * dz - zt[i]
@@ -157,7 +168,7 @@ def _programacion_dinamica(s: list, zt: list, lim: dict, op: dict, controles: li
     atras = [dict() for _ in range(N)]
     for i in range(N - 1):
         if time.perf_counter() - inicio > limite_s:
-            return None
+            raise TiempoAgotado()
         r = rango(i + 1)
         if r is None:
             return None
@@ -219,12 +230,19 @@ def a_pvis(s: list, z: list) -> list[dict]:
         if i == len(g) or abs(g[i] - g[i0]) > 1e-9:
             rachas.append((i0, i, g[i0]))
             i0 = i
-    tangentes = [r for k, r in enumerate(rachas) if r[1] - r[0] >= 2 or k in (0, len(rachas) - 1)]
+    # tangentes: rachas de dos o más tramos (una primera o última racha corta no: su PVI no dejaría sitio a la curva
+    # vertical junto al extremo; el inicio y el final se unen al primer y al último PVI)
+    tangentes = [r for r in rachas if r[1] - r[0] >= 2]
     pvis = [{"pk": s[0], "cota": z[0]}]
     for t1, t2 in zip(tangentes, tangentes[1:]):
         a, g1 = t1[1], t1[2]       # la tangente 1 acaba en la estación a
         b, g2 = t2[0], t2[2]       # la tangente 2 empieza en la estación b
         if abs(g1 - g2) < 1e-6:
+            # misma pendiente: si en medio hay una «joroba» (tramos sueltos que suben o bajan), sus quiebres son PVI;
+            # saltarla la borraba y la rasante dejaba de pasar por un control (auditoría 1.26.0, C1)
+            for k in range(a, b + 1):
+                if 0 < k < len(s) - 1 and abs(g[k] - g[k - 1]) > 1e-9 and s[k] > pvis[-1]["pk"] + 1e-6:
+                    pvis.append({"pk": s[k], "cota": z[k]})
             continue
         # z1(x) = z[a] + g1 (x − s[a]);  z2(x) = z[b] + g2 (x − s[b])
         x = (z[b] - z[a] + g1 * s[a] - g2 * s[b]) / (g1 - g2)
@@ -233,7 +251,45 @@ def a_pvis(s: list, z: list) -> list[dict]:
             continue
         pvis.append({"pk": x, "cota": z[a] + g1 * (x - s[a])})
     pvis.append({"pk": s[-1], "cota": z[-1]})
+    # comprobación: la poligonal de los PVI no se separa de la rasante de la búsqueda más que en las curvas; si se
+    # separa más de 0,5 m, se toman todos los quiebres simplificados con Douglas-Peucker (0,05 m)
+    geo_z = [_poligonal(pvis, x) for x in s]
+    if max(abs(a_ - b_) for a_, b_ in zip(geo_z, z)) > 0.5 + _flecha_max(pvis, g):
+        pts = _dp_perfil(list(zip(s, z)), 0.05)
+        pvis = [{"pk": x, "cota": y} for x, y in pts]
     return pvis
+
+
+def _poligonal(pvis: list, x: float) -> float:
+    for a, b in zip(pvis, pvis[1:]):
+        if x <= b["pk"] + 1e-9:
+            return a["cota"] + (b["cota"] - a["cota"]) * (x - a["pk"]) / (b["pk"] - a["pk"])
+    return pvis[-1]["cota"]
+
+
+def _flecha_max(pvis: list, g: list) -> float:
+    """Lo que la poligonal se puede separar de una rasante con curvas: A L / 8 con A el mayor cambio de pendiente y L
+    la mayor separación entre PVI (cota generosa)."""
+    if len(pvis) < 3:
+        return 0.0
+    a = max(g) - min(g)
+    largo = max(b["pk"] - p["pk"] for p, b in zip(pvis, pvis[1:]))
+    return a * largo / 8.0
+
+
+def _dp_perfil(pts: list, tol: float) -> list:
+    if len(pts) < 3:
+        return list(pts)
+    (x0, y0), (x1, y1) = pts[0], pts[-1]
+    peor, k = -1.0, 0
+    for i in range(1, len(pts) - 1):
+        x, y = pts[i]
+        d = abs(y - (y0 + (y1 - y0) * (x - x0) / (x1 - x0)))
+        if d > peor:
+            peor, k = d, i
+    if peor <= tol:
+        return [pts[0], pts[-1]]
+    return _dp_perfil(pts[:k + 1], tol)[:-1] + _dp_perfil(pts[k:], tol)
 
 
 # ---------------------------------------------------------------------------------------------- rasante exacta
@@ -257,7 +313,7 @@ def geometria(pvis: list, lim: dict, factor_k: float = 1.0) -> list[dict]:
             cabe = min(p["pk"] - pvis[i - 1]["pk"], pvis[i + 1]["pk"] - p["pk"])
             q["L_exigida"] = exigida
             q["L_cabe"] = cabe
-            q["L"] = min(math.ceil(exigida - 1e-9), cabe) if exigida > 0 else 0.0
+            q["L"] = min(math.ceil(exigida - 1e-9), math.floor(cabe * 100.0) / 100.0) if exigida > 0 else 0.0
         out.append(q)
     return out
 
@@ -297,19 +353,51 @@ def evaluar(pvis: list, s: list, zt: list, lim: dict, op: dict, controles: list,
             penal += o.castigo((p["L_exigida"] - p["L"]) / p["L_exigida"], modo, unidad)
     for c in controles:
         zc = cotas([c["pk"]], geo)[0]
-        if zc < c["cota_min"] - 1e-6 or zc > c["cota_max"] + 1e-6:
+        if zc < c["cota_min"] - TOLERANCIA_CONTROL_M or zc > c["cota_max"] + TOLERANCIA_CONTROL_M:
             penal += o.PENALIZACION_DURA * (1 + abs(zc - min(max(zc, c["cota_min"]), c["cota_max"])))
+    extra = lim.get("_reglas_extra")
+    if extra:
+        # 1.26.0 (auditoría, I8): las reglas de Tercera Clase que verificar_rasante marca y la búsqueda no conocía
+        for f in extra(pvis_para_verificar(geo)):
+            penal += o.castigo(_exceso_fila(f), modo, unidad)
     info = lim.get("adelantamiento")
     adel = None
     if info and lim.get("adelantamiento_en_busqueda", True):
         adel = o.porcentaje_adelantamiento(s, z, info)
-        if not adel["cumple"]:
+        # en un tramo de menos de 3 km el % es solo indicativo (fila «Aviso»): no guía la búsqueda
+        if not adel["cumple"] and not adel["tramo_corto"]:
             # % de la carretera ENTERA (T205.05): en un tramo puede no alcanzarse; pesa siempre como castigo blando,
             # también en la búsqueda «cumple», para que no se sacrifique todo el movimiento de tierras por él
             penal += o.castigo((info["pct_minimo"] - adel["pct"]) / info["pct_minimo"], "blanda",
                                unidad if modo == "blanda" else lim.get("_unidad_adelantamiento", 0.0))
     return {"costo": costo + penal, "tierras": costo, "corte": corte, "relleno": relleno, "z": z, "geo": geo,
             "adelantamiento": adel}
+
+
+def _exceso_fila(f: dict) -> float:
+    v, e = f.get("valor_diseno"), f.get("valor_exigido")
+    if isinstance(v, (int, float)) and isinstance(e, (int, float)) and e:
+        return abs(v - e) / abs(e)
+    return 0.0
+
+
+def controles_incumplidos(geo: list, controles: list) -> list[dict]:
+    """Filas «No cumple» de los controles del usuario que la rasante final no respeta (auditoría 1.26.0, C1)."""
+    filas = []
+    for c in controles:
+        zc = cotas([c["pk"]], geo)[0]
+        if zc < c["cota_min"] - TOLERANCIA_CONTROL_M or zc > c["cota_max"] + TOLERANCIA_CONTROL_M:
+            limite = c["cota_min"] if zc < c["cota_min"] else c["cota_max"]
+            filas.append(n.fila(f"Control ({c['origen']})", "Cota pedida por el usuario", round(zc, 3), round(limite, 3),
+                                "m", n.MINIMO if zc < c["cota_min"] else n.MAXIMO, n.NO_CUMPLE, "control del usuario",
+                                n.progresiva_texto(c["pk"]),
+                                nota=f"La rasante pasa a {round(zc, 3)} m; se pidió entre "
+                                     f"{_texto_cota(c['cota_min'])} y {_texto_cota(c['cota_max'])} m."))
+    return filas
+
+
+def _texto_cota(v):
+    return "—" if math.isinf(v) else str(round(v, 3))
 
 
 def afinar(pvis: list, s: list, zt: list, lim: dict, op: dict, controles: list, modo: str, unidad: float,
@@ -340,7 +428,13 @@ def afinar(pvis: list, s: list, zt: list, lim: dict, op: dict, controles: list, 
         return evaluar(q, s, zt, lim, op, controles, modo, unidad)["costo"]
 
     mejor, _, _ = o.evolucion_diferencial(f, x0, lo, hi, rng, op["poblacion"], op["generaciones"], limite_s)
-    return desde(mejor)
+    out = desde(mejor)
+    # el inicio y el final, dentro de su control (con una cota exacta, la exacta)
+    for c in controles:
+        for q in (out[0], out[-1]):
+            if abs(q["pk"] - c["pk"]) < 1e-6:
+                q["cota"] = min(max(q["cota"], c["cota_min"]), c["cota_max"])
+    return out
 
 
 # ---------------------------------------------------------------------------------------------- informe
@@ -361,14 +455,17 @@ def para_crear_rasante(geo: list) -> list[dict]:
     for i, p in enumerate(geo):
         q = {"progresiva": round(p["pk"], 3), "cota": round(p["cota"], 3)}
         if 0 < i < len(geo) - 1 and p["L"] > 0:
-            q["longitud_curva"] = round(p["L"], 2)
+            q["longitud_curva"] = math.floor(p["L"] * 100.0) / 100.0   # hacia abajo: dos curvas que llenan el hueco no se solapan
         out.append(q)
     return out
 
 
 def informe(base: n.BaseNorma, ctx: dict, ev: dict, s: list, lim: dict, modo: str, tabla_pis: dict | None = None,
-            sin_vision_planta: list | None = None) -> dict:
+            sin_vision_planta: list | None = None, controles: list | None = None) -> dict:
     filas, no_comprobado = n.verificar_rasante(base, ctx, pvis_para_verificar(ev["geo"]), tabla_pis)
+    # el adelantamiento sí se comprueba aquí (fila propia): fuera de la lista de lo no comprobado (auditoría, I5)
+    no_comprobado = [x for x in no_comprobado if not str(x.get("que", "")).startswith("Visibilidad de paso")]
+    filas.extend(controles_incumplidos(ev["geo"], controles or []))
     info = lim.get("adelantamiento")
     if info:
         adel = o.porcentaje_adelantamiento(s, ev["z"], info, sin_vision_planta)
@@ -390,43 +487,111 @@ def informe(base: n.BaseNorma, ctx: dict, ev: dict, s: list, lim: dict, modo: st
     }
 
 
+def reglas_extra(base: n.BaseNorma, ctx: dict):
+    """En Tercera Clase, las reglas de verificar_rasante que la búsqueda tiene que conocer: tramos de más del 10 %,
+    pendiente media en 2000 m y descansos (auditoría 1.26.0, I8). Devuelve una función pvis → filas «No cumple»."""
+    if not ctx.get("tercera_clase"):
+        return None
+
+    def f(pvis):
+        tramos = n._tramos(pvis)
+        filas = list(n.comprobar_tramos_mas_de_10(base, ctx, tramos))
+        media = n.comprobar_pendiente_media(base, ctx, pvis)
+        if media:
+            filas.append(media)
+        filas.extend(n.comprobar_descansos(base, ctx, tramos))
+        return [x for x in filas if x.get("resultado") == n.NO_CUMPLE]
+    return f
+
+
 def optimizar(base: n.BaseNorma, ctx: dict, s: list, zt: list, lim: dict, op: dict, controles: list,
               limite_s: float, tabla_pis: dict | None = None, sin_vision_planta: list | None = None) -> dict:
-    """Las dos alternativas (cumple y, si compensa, con incumplimientos) de la rasante sobre el terreno 'zt'."""
+    """Las dos alternativas de la rasante sobre el terreno 'zt': 'dura' (la que cumple o, si cumplir es imposible con
+    los controles, la que menos incumple: 'inevitables') y 'blanda' (con incumplimientos, si la búsqueda terminó);
+    'motivo_blanda' dice por qué no hay blanda."""
     if len(s) < 3:
         raise o.ErrorOptimizacion("El eje es demasiado corto para optimizar la rasante con ese 'paso' (hacen falta 3 estaciones).")
     if any(z is None for z in zt):
         malos = [n._limpio(s[i]) for i, z in enumerate(zt) if z is None][:5]
         raise o.ErrorOptimizacion(f"El eje sale de la superficie en las progresivas {malos}...: no hay terreno. Recorta con "
                                   "'desde'/'hasta' o usa otra superficie.")
+    lim = dict(lim)   # cada llamada, sus valores internos (en planta se comparte entre candidatos; auditoría, M7)
+    lim["_reglas_extra"] = reglas_extra(base, ctx)
     rng = random.Random(op["semilla"])
     inicio = time.perf_counter()
-    resto = lambda: max(1.0, limite_s - (time.perf_counter() - inicio))
-    salida = {}
+    salida = {"dura": None, "blanda": None, "motivo_blanda": None, "avisos": []}
     unidad = 0.0
-    for modo in ("dura", "blanda"):
-        mejores = []
+
+    def buscar(modo, relajar, presupuesto):
+        """(pvis o None, tiempo agotado)."""
+        t0 = time.perf_counter()
+        mejores, agotado = [], False
         for lam in (0.0, 0.25, -0.25):
-            z = programacion_dinamica(s, zt, lim, op, controles, modo, unidad, lam, resto() / 4)
+            queda = presupuesto * 0.6 - (time.perf_counter() - t0)
+            if queda <= 0.2:
+                agotado = True
+                break
+            try:
+                z = programacion_dinamica(s, zt, lim, op, controles, modo, unidad, lam, queda / 2, relajar)
+            except TiempoAgotado:
+                agotado = True
+                continue
             if z is None:
                 continue
             pv = a_pvis(s, z)
             mejores.append((evaluar(pv, s, zt, lim, op, controles, modo, unidad)["costo"], pv))
         if not mejores:
-            if modo == "dura":
-                raise o.ErrorOptimizacion("No se encontró ninguna rasante que respete los controles con la altura máxima de "
-                                          f"corte/relleno ({n._limpio(op['altura_max_m'])} m): sube 'altura_max_m' o revisa "
-                                          "los controles y las cotas de inicio y final.")
-            break
-        pv = min(mejores, key=lambda t: t[0])[1]
+            return None, agotado
+        mejores.sort(key=lambda t: t[0])
         if modo == "dura":
             lim["_unidad_adelantamiento"] = op["peso_incumplimiento"] * max(
-                evaluar(pv, s, zt, {**lim, "adelantamiento_en_busqueda": False}, op, controles, modo, 0.0)["tierras"], 1.0)
-        pv = afinar(pv, s, zt, lim, op, controles, modo, unidad, rng, resto() / 2)
-        ev = evaluar(pv, s, zt, lim, op, controles, modo, unidad)
-        ev["_zt"] = zt
-        salida[modo] = informe(base, ctx, ev, s, lim, modo, tabla_pis, sin_vision_planta)
-        if modo == "dura":
-            unidad = op["peso_incumplimiento"] * max(ev["tierras"], 1.0)
-    salida["dura"], salida["blanda"] = o.reconciliar(salida.get("dura"), salida.get("blanda"))
+                evaluar(mejores[0][1], s, zt, {**lim, "adelantamiento_en_busqueda": False}, op, controles, modo,
+                        0.0)["tierras"], 1.0)
+        # se afinan todas las de la etapa 1 (una por peso del balance) y gana la mejor al final: partir solo de la mejor
+        # de la etapa 1 dejaba el resultado a merced de un mínimo local
+        finales = []
+        for k, (_, pv) in enumerate(mejores):
+            queda = presupuesto - (time.perf_counter() - t0)
+            pv = afinar(pv, s, zt, lim, op, controles, modo, unidad, rng, max(0.3, queda / (len(mejores) - k)))
+            finales.append((evaluar(pv, s, zt, lim, op, controles, modo, unidad)["costo"], pv))
+        return min(finales, key=lambda t: t[0])[1], False
+
+    # la búsqueda «cumple» tiene la mitad del tiempo; la blanda, lo que quede (auditoría, I2)
+    pv, agotado = buscar("dura", False, limite_s * 0.5)
+    inevitables = False
+    if pv is None:
+        # cumplir es imposible con estos controles (o no dio tiempo): la que MENOS incumple, con castigos duros y la
+        # búsqueda relajada (auditoría, I1)
+        pv, agotado2 = buscar("dura", True, max(1.0, limite_s * 0.5 - (time.perf_counter() - inicio)) + limite_s * 0.2)
+        if pv is None:
+            causa = ("no dio tiempo (sube 'tiempo_max_s', baja 'esfuerzo' o sube 'paso')" if (agotado or agotado2) else
+                     "ninguna cota posible respeta los controles con la altura máxima de corte/relleno "
+                     f"({n._limpio(op['altura_max_m'])} m) y la pendiente excepcional + 2 %: revisa los controles y "
+                     "las cotas de inicio y final, o sube 'altura_max_m'")
+            raise o.ErrorOptimizacion("No se encontró ninguna rasante: " + causa + ".")
+        inevitables = True
+    ev = evaluar(pv, s, zt, lim, op, controles, "dura", 0.0)
+    ev["_zt"] = zt
+    salida["dura"] = informe(base, ctx, ev, s, lim, "dura", tabla_pis, sin_vision_planta, controles)
+    if inevitables:
+        salida["dura"]["inevitables"] = True
+        salida["avisos"].append("No hay ninguna rasante que cumpla toda la norma con estos controles y esta altura máxima "
+                                "(o no dio tiempo a encontrarla): 'cumple' es la que MENOS incumple; sus incumplimientos "
+                                "son inevitables con estos datos.")
+    unidad = op["peso_incumplimiento"] * max(ev["tierras"], 1.0)
+    resto = limite_s - (time.perf_counter() - inicio)
+    if resto < 1.0:
+        salida["motivo_blanda"] = "No quedó tiempo para buscar la alternativa con incumplimientos (sube 'tiempo_max_s')."
+    else:
+        pvb, agotado_b = buscar("blanda", True, resto)
+        if pvb is None:
+            salida["motivo_blanda"] = ("No dio tiempo a terminar la búsqueda con la norma blanda (sube 'tiempo_max_s')."
+                                       if agotado_b else "La búsqueda con la norma blanda no encontró rasante.")
+        else:
+            evb = evaluar(pvb, s, zt, lim, op, controles, "blanda", unidad)
+            evb["_zt"] = zt
+            salida["blanda"] = informe(base, ctx, evb, s, lim, "blanda", tabla_pis, sin_vision_planta, controles)
+    if salida["motivo_blanda"]:
+        salida["avisos"].append(salida["motivo_blanda"])
+    salida["dura"], salida["blanda"] = o.reconciliar(salida["dura"], salida["blanda"])
     return salida

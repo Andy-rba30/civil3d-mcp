@@ -64,6 +64,34 @@ namespace ArbaMcp.Pruebas
         }
 
         [Fact]
+        public void ElRedondeoDeLaProgresivaFinalNoEsError()
+        {
+            // auditoría 1.26.0, C3: EndingStation 831.32746 y listar_pis da 831.3275
+            var r = MuestreoCotas.Progresivas(0, 831.32746, 20, null, 831.3275, 1000);
+            Assert.Equal(831.32746, r[r.Count - 1], 9);
+            var r2 = MuestreoCotas.Progresivas(10.00004, 100, 20, 10.0, null, 1000);
+            Assert.Equal(10.00004, r2[0], 9);
+            // más de 1 mm fuera sigue siendo error
+            Assert.Throws<ArgumentException>(() => MuestreoCotas.Progresivas(0, 831.32746, 20, null, 831.33, 1000));
+        }
+
+        [Fact]
+        public void NingunaProgresivaPasaDelFinal()
+        {
+            // auditoría 1.26.0, M1: a + i·paso podía pasar de b en 1e-12
+            var rnd = new Random(7);
+            for (int k = 0; k < 2000; k++)
+            {
+                double fin = 100 + rnd.NextDouble() * 5000, paso = 1 + rnd.NextDouble() * 40;
+                int n = (int)Math.Round(fin / paso);
+                if (n < 1) continue;
+                var r = MuestreoCotas.Progresivas(0, fin, fin / n, null, null, 100000);
+                Assert.All(r, x => Assert.True(x <= fin));
+                Assert.Equal(fin, r[r.Count - 1]);
+            }
+        }
+
+        [Fact]
         public void DesplazamientosPorDefectoCero()
         {
             Assert.Equal(new double[] { 0 }, MuestreoCotas.LeerDesplazamientos(default));

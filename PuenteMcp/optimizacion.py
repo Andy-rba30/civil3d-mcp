@@ -73,7 +73,7 @@ def opciones(datos: dict) -> tuple[dict, list]:
     op.update(ESFUERZOS[esfuerzo])
     semilla = datos.get("semilla")
     op["semilla"] = int(numero(semilla, "semilla") or 1) if semilla is not None else 1
-    op["tiempo_max_s"] = numero(datos.get("tiempo_max_s"), "tiempo_max_s", 5.0) or 120.0
+    op["tiempo_max_s"] = numero(datos.get("tiempo_max_s"), "tiempo_max_s", 5.0, 600.0) or 120.0
     return op, supuestos
 
 
@@ -199,67 +199,90 @@ def incumplimientos(filas: list) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------------------------- visibilidad vertical
-def visibilidad_vertical(s: list, z: list, h1: float, h2: float, distancia: float) -> list[bool]:
+def visibilidad_vertical(s: list, z: list, h1: float, h2: float, distancia: float) -> list:
     """Por estación, si desde ella (ojo a h1 sobre la rasante) se ve un objeto a h2 a 'distancia' m hacia delante, sin
-    que la rasante corte la visual (pendiente máxima vista desde el ojo). Al final del tramo, sin distancia, cuenta
-    como visible."""
+    que la rasante corte la visual (pendiente máxima vista desde el ojo). None si no quedan 'distancia' m por delante
+    (no se puede saber: hasta la 1.26.0 contaba como visible y un tramo corto salía «Cumple» con todo tapado)."""
     out = []
     m = len(s)
     for i in range(m):
         objetivo = s[i] + distancia
         if objetivo > s[-1] + 1e-9:
-            out.append(True)
+            out.append(None)
             continue
         ojo = z[i] + h1
         maxima = -math.inf
-        visible = True
         j = i + 1
         while j < m and s[j] < objetivo - 1e-9:
-            pend = (z[j] - ojo) / (s[j] - s[i])
-            maxima = max(maxima, pend)
+            maxima = max(maxima, (z[j] - ojo) / (s[j] - s[i]))
             j += 1
-        # cota del objeto en 'objetivo' (interpolada)
         k = min(max(j, 1), m - 1)
         t = (objetivo - s[k - 1]) / (s[k] - s[k - 1]) if s[k] > s[k - 1] else 0.0
         z_obj = z[k - 1] + t * (z[k] - z[k - 1]) + h2
-        if (z_obj - ojo) / distancia < maxima - 1e-12:
-            visible = False
-        out.append(visible)
+        out.append((z_obj - ojo) / distancia >= maxima - 1e-12)
     return out
 
 
+TRAMO_MINIMO_ADELANTAMIENTO_M = 3000.0   # por debajo, el % de la T205.05 (de la carretera entera) solo es indicativo
+
+
 def porcentaje_adelantamiento(s: list, z: list, info: dict, sin_vision_planta: list | None = None) -> dict:
-    """% de la longitud con visibilidad de adelantar en los dos sentidos (vertical; y, si se da, la planta)."""
-    h = info["altura_m"]
-    ida = visibilidad_vertical(s, z, h, h, info["da_m"])
+    """% de la longitud con visibilidad de adelantar, en cada sentido sobre las estaciones que tienen Da por delante, y
+    la media de los dos sentidos (en alzado; y, si se da, la planta)."""
+    h, da = info["altura_m"], info["da_m"]
+    ida = visibilidad_vertical(s, z, h, h, da)
     sr = [s[-1] - x for x in reversed(s)]
-    vuelta = list(reversed(visibilidad_vertical(sr, list(reversed(z)), h, h, info["da_m"])))
-    ok = [a and b for a, b in zip(ida, vuelta)]
+    vuelta = list(reversed(visibilidad_vertical(sr, list(reversed(z)), h, h, da)))
     if sin_vision_planta:
-        ok = [a and not b for a, b in zip(ok, sin_vision_planta)]
+        ida = [None if a is None else (a and not b) for a, b in zip(ida, sin_vision_planta)]
+        vuelta = [None if a is None else (a and not b) for a, b in zip(vuelta, sin_vision_planta)]
+
+    def sentido(vis):
+        con = total = tramo = maximo = 0.0
+        for i in range(1, len(s)):
+            a, b = vis[i - 1], vis[i]
+            if a is None or b is None:
+                continue
+            d = s[i] - s[i - 1]
+            total += d
+            if a and b:
+                con += d
+                tramo = 0.0
+            else:
+                tramo += d
+                maximo = max(maximo, tramo)
+        return (100.0 * con / total if total > 0 else None), total, maximo
+
+    p1, t1, m1 = sentido(ida)
+    p2, t2, m2 = sentido(vuelta)
+    validos = [p for p in (p1, p2) if p is not None]
+    pct = sum(validos) / len(validos) if validos else None
     largo = s[-1] - s[0]
-    con = 0.0
-    tramo_sin, maximo_sin = 0.0, 0.0
-    for i in range(1, len(s)):
-        d = s[i] - s[i - 1]
-        if ok[i - 1] and ok[i]:
-            con += d
-            tramo_sin = 0.0
-        else:
-            tramo_sin += d
-            maximo_sin = max(maximo_sin, tramo_sin)
-    pct = 100.0 * con / largo if largo > 0 else 100.0
-    return {"pct": pct, "pct_minimo": info["pct_minimo"], "cumple": pct >= info["pct_minimo"] - 1e-9,
-            "tramo_mas_largo_sin_m": maximo_sin}
+    return {"pct": pct, "pct_minimo": info["pct_minimo"],
+            "cumple": pct is None or pct >= info["pct_minimo"] - 1e-9,
+            "evaluable_m": max(t1, t2), "tramo_corto": largo < TRAMO_MINIMO_ADELANTAMIENTO_M or pct is None,
+            "tramo_mas_largo_sin_m": max(m1, m2)}
 
 
 def fila_adelantamiento(r: dict, info: dict, planta: bool) -> dict:
+    """Fila de la verificación. En un tramo de menos de 3 km (o sin Da por delante en ninguna estación) es «Aviso»: la
+    T205.05 es un % de la carretera entera."""
+    nota = (f"Da = {n._limpio(info['da_m'])} m ({info['da_ref']}); {info['condicion']}; {info['altura_origen']}. "
+            + ("Visibilidad en alzado y en planta (despeje_lateral_m)." if planta else
+               "Solo en alzado: la planta no se comprueba sin 'despeje_lateral_m'.")
+            + " Media de los dos sentidos, sobre las estaciones con Da por delante"
+            + f" ({round(r['evaluable_m'], 1)} m). Tramo más largo sin visibilidad: {round(r['tramo_mas_largo_sin_m'], 1)} m."
+            + " En la búsqueda «cumple» pesa como castigo blando (es un criterio de la carretera entera).")
+    if r["pct"] is None:
+        return n.fila("Tramo", "Longitud con visibilidad de adelantar (%)", None, info["pct_minimo"], "%", n.MINIMO,
+                      n.AVISO, info["pct_ref"], nota="El tramo es más corto que Da: no se puede medir. " + nota)
+    if r["tramo_corto"]:
+        resultado = n.AVISO
+        nota = ("Tramo de menos de 3 km: el % de la T205.05 es de la carretera entera; aquí solo es indicativo. " + nota)
+    else:
+        resultado = n.CUMPLE if r["cumple"] else n.NO_CUMPLE
     return n.fila("Tramo", "Longitud con visibilidad de adelantar (%)", round(r["pct"], 1), info["pct_minimo"], "%",
-                  n.MINIMO, n.CUMPLE if r["cumple"] else n.NO_CUMPLE, info["pct_ref"],
-                  nota=(f"Da = {n._limpio(info['da_m'])} m ({info['da_ref']}); {info['condicion']}; {info['altura_origen']}. "
-                        + ("Visibilidad en alzado y en planta (despeje_lateral_m)." if planta else
-                           "Solo en alzado: la planta no se comprueba sin 'despeje_lateral_m'.")
-                        + f" Tramo más largo sin visibilidad: {round(r['tramo_mas_largo_sin_m'], 1)} m."))
+                  n.MINIMO, resultado, info["pct_ref"], nota=nota)
 
 
 # ---------------------------------------------------------------------------------------------- evolución diferencial
@@ -300,36 +323,69 @@ def evolucion_diferencial(f, x0: list, lo: list, hi: list, rng: random.Random, p
 
 
 # ---------------------------------------------------------------------------------------------- comparación
+def _rango_pk(texto) -> tuple[float, float] | None:
+    """'0+400.000 a 0+600.000' → (400, 600); '1+200.000' → (1200, 1200); None si no hay progresiva."""
+    if not texto:
+        return None
+    import re
+    pks = [float(a) * 1000 + float(b) for a, b in re.findall(r"(\d+)\+(\d+(?:\.\d+)?)", str(texto))]
+    if not pks:
+        return None
+    return min(pks), max(pks)
+
+
+def _exceso(i: dict) -> float | None:
+    v, e = i.get("valor"), i.get("exigido")
+    if isinstance(v, (int, float)) and isinstance(e, (int, float)) and e:
+        return abs(v - e) / abs(e)
+    return None
+
+
+MARGEN_SITIO_M = 100.0     # dos incumplimientos son «el mismo» si caen a menos de 100 m (o se solapan)
+MARGEN_PEOR = 0.10         # y si el de la blanda no es más de un 10 % (relativo al exigido) peor
+
+
+def _mismo(a: dict, b: dict) -> bool:
+    if a["comprobacion"] != b["comprobacion"]:
+        return False
+    ra, rb = _rango_pk(a.get("progresiva")), _rango_pk(b.get("progresiva"))
+    if ra and rb and (rb[0] > ra[1] + MARGEN_SITIO_M or ra[0] > rb[1] + MARGEN_SITIO_M):
+        return False
+    ea, eb = _exceso(a), _exceso(b)
+    return not (ea is not None and eb is not None and eb > ea + MARGEN_PEOR)
+
+
 def nuevos(inc_cumple: list, inc_blanda: list) -> list:
-    """Los incumplimientos de la alternativa blanda que la «cumple» no tiene (por tipo de comprobación: si la que cumple
-    ya incumple dos veces la visibilidad de adelantar, los dos primeros de la blanda no son nuevos)."""
-    cuenta = {}
-    for i in inc_cumple or []:
-        cuenta[i["comprobacion"]] = cuenta.get(i["comprobacion"], 0) + 1
+    """Los incumplimientos de la alternativa blanda que la «cumple» no tiene: misma comprobación, en el mismo sitio
+    (±100 m) y no claramente peor (+10 % del exigido) cuentan como el mismo; si no, es nuevo (auditoría 1.26.0, I7)."""
+    libres = list(inc_cumple or [])
     salida = []
-    for i in inc_blanda or []:
-        if cuenta.get(i["comprobacion"], 0) > 0:
-            cuenta[i["comprobacion"]] -= 1
+    for b in inc_blanda or []:
+        k = next((idx for idx, a in enumerate(libres) if _mismo(a, b)), None)
+        if k is None:
+            salida.append(b)
         else:
-            salida.append(i)
+            libres.pop(k)
     return salida
 
 
 def reconciliar(cumple: dict | None, blanda: dict | None) -> tuple[dict | None, dict | None]:
-    """Si la blanda cuesta menos sin añadir incumplimientos, es una «cumple» mejor: pasa a serlo (y no hay alternativa
-    con incumplimientos que ofrecer)."""
+    """Si la blanda cuesta menos sin incumplimientos nuevos ni peores, es una «cumple» mejor: pasa a serlo (y no hay
+    alternativa con incumplimientos que ofrecer)."""
     if cumple is not None and blanda is not None and blanda["costo"] < cumple["costo"] \
             and not nuevos(cumple["incumplimientos"], blanda["incumplimientos"]):
-        return {**blanda, "norma": "dura", "nota_busqueda": "La búsqueda con la norma blanda encontró una solución "
-                "más barata sin incumplimientos nuevos: se toma como la que cumple."}, None
+        extra = {k: cumple[k] for k in ("inevitables",) if k in cumple}
+        return {**blanda, **extra, "norma": "dura", "nota_busqueda": "La búsqueda con la norma blanda encontró una "
+                "solución más barata sin incumplimientos nuevos ni peores: se toma como la que cumple."}, None
     return cumple, blanda
 
 
-def comparar(cumple: dict | None, blanda: dict | None, op: dict) -> dict:
+def comparar(cumple: dict | None, blanda: dict | None, op: dict, motivo_sin_blanda: str | None = None) -> dict:
     """Decide si se ofrece la alternativa con incumplimientos: solo si añade alguno y ahorra ≥ ahorro_minimo_pct del
     costo frente a la que cumple."""
     if blanda is None or cumple is None:
-        return {"ofrecer": False, "motivo": "No hay alternativa con incumplimientos que ahorre frente a la que cumple."}
+        return {"ofrecer": False, "motivo": motivo_sin_blanda or "No hay alternativa con incumplimientos que ahorre frente "
+                                                                  "a la que cumple."}
     extra = nuevos(cumple["incumplimientos"], blanda["incumplimientos"])
     if not extra:
         return {"ofrecer": False, "motivo": "La búsqueda con la norma blanda no encontró nada mejor que incumpla más."}
@@ -339,6 +395,14 @@ def comparar(cumple: dict | None, blanda: dict | None, op: dict) -> dict:
         return {"ofrecer": False, "ahorro_pct": round(ahorro, 1),
                 "motivo": f"La alternativa con {len(extra)} incumplimiento(s) más solo ahorra {round(ahorro, 1)} % (menos "
                           f"del {n._limpio(op['ahorro_minimo_pct'])} %): no compensa."}
+    # cada sacrificio tiene que compensar por sí mismo: al menos peso_incumplimiento (5 %) de ahorro por incumplimiento
+    # nuevo (auditoría 1.26.0, M3)
+    por_cada = ahorro / len(extra)
+    if por_cada < 100.0 * op["peso_incumplimiento"] - 1e-9:
+        return {"ofrecer": False, "ahorro_pct": round(ahorro, 1),
+                "motivo": f"Ahorra {round(ahorro, 1)} %, pero repartido entre {len(extra)} incumplimientos nuevos sale a "
+                          f"{round(por_cada, 1)} % cada uno (menos del {n._limpio(100 * op['peso_incumplimiento'])} %): no "
+                          "compensa."}
     return {"ofrecer": True, "ahorro_pct": round(ahorro, 1), "incumplimientos_nuevos": extra,
             "motivo": f"Ahorra {round(ahorro, 1)} % del costo frente a la que cumple, a cambio de {len(extra)} "
                       "incumplimiento(s) más de la norma (incumplimientos_nuevos): decide el proyectista; no la apliques "

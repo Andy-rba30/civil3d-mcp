@@ -117,6 +117,11 @@ namespace ArbaMcp.Nucleo
             if (!(paso > 0) || double.IsInfinity(paso)) throw new ArgumentException("'paso' debe ser mayor que 0.");
             double a = desde ?? inicioEje, b = hasta ?? finEje;
             const double tol = 1e-6;
+            // 1.26.0 (auditoría, C3): listar_pis da las progresivas redondeadas a 4 decimales; un 'desde'/'hasta' que se
+            // sale del eje menos de 1 mm es ese redondeo y se recorta al extremo (antes era error en la mitad de los ejes)
+            const double redondeo = 1e-3;
+            if (a < inicioEje && a >= inicioEje - redondeo) a = inicioEje;
+            if (b > finEje && b <= finEje + redondeo) b = finEje;
             if (a < inicioEje - tol || b > finEje + tol)
                 throw new ArgumentException("El rango " + a + "-" + b + " queda fuera del eje (" + Math.Round(inicioEje, 4) + "-" + Math.Round(finEje, 4) + ").");
             a = Math.Max(a, inicioEje); b = Math.Min(b, finEje);
@@ -124,8 +129,9 @@ namespace ArbaMcp.Nucleo
             double n = Math.Floor((b - a) / paso + 1e-9);
             if (n + 2 > maximo) throw new ArgumentException("Salen " + (long)(n + 2) + " progresivas, más de " + maximo + ": sube 'paso' o acorta el rango.");
             var r = new List<double>();
-            for (int i = 0; i <= n; i++) r.Add(a + i * paso);
+            for (int i = 0; i <= n; i++) r.Add(Math.Min(a + i * paso, b));   // nunca más allá del final (M1)
             if (b - r[r.Count - 1] > tol) r.Add(b);
+            else r[r.Count - 1] = b;   // la última, el final exacto
             return r;
         }
 

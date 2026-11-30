@@ -874,3 +874,35 @@ def test_actualizar_con_trafico_nuevo_no_usa_el_vehiculo_guardado():
         "velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2, "vehiculo_diseno": "B2"}}}]}
     completo, _, error = ns.datos_para_actualizar(bordes, {"trafico_por_tipo": {"Auto": 10, "C3": 5}})
     assert error is None and completo["vehiculo_diseno"] is None and completo["trafico_por_tipo"] == {"Auto": 10, "C3": 5}
+
+
+# ---------------------------------------------------------------------------------------------- auditoría 1.26.0 (I9, M8)
+def test_nombres_largos_del_conteo_del_mtc():
+    lista = [{"codigo": c} for c in ("VL", "B2", "B3-1", "B4-1", "T2S1", "T3S3", "C2R1", "SU-9", "SU-12")]
+    por = {v["codigo"]: v for v in lista}
+    casos = {"Camión 2E": "SU-9", "Camión 3E": "SU-12", "Camión 4E": "B4-1", "Semi Trayler 2S2": "T2S1",
+             "Semi Trayler >=3S3": "T3S3", "Trayler 3T3": "C2R1", "Camioneta Rural (Combi)": "VL",
+             "Camionetas Pick Up": "VL", "2S1/2S2": "T2S1", "3S1/3S2": "T3S3", "Bus 3E": "B3-1", "Ómnibus 2E": "B2"}
+    for nombre, codigo in casos.items():
+        assert trafico.equivalencia(nombre, por)[0] == codigo, nombre
+
+
+def test_un_tipo_sin_equivalencia_que_llega_al_umbral_pregunta(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", trafico_por_tipo={"Auto": 800, "Volquete raro": 140}, **p)
+    assert servidor.llamadas == [] and r["faltan"][0]["dato"] == "vehiculo_diseno"
+    assert "Volquete raro" in r["faltan"][0]["motivo"]
+
+
+def test_solo_ligeros_avisa_del_vl(servidor, puente, plugin):
+    p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}
+    r = crear(puente, eje="Eje 1", simular=True, trafico_por_tipo={"Auto": 800, "C2": 5}, **p)
+    assert r["propuesta_norma"]["proyecto"]["vehiculo_diseno"] == "VL"
+    assert any("vehículo ligero (VL)" in a for a in r["propuesta_norma"]["avisos"])
+
+
+def test_los_tipos_equivalentes_se_suman_para_el_umbral():
+    lista = [{"codigo": "VL", "l_m": 4.3}, {"codigo": "B2", "l_m": 10.55}]
+    # Micro 6 + B2 6 = 12 ≥ 10 (1 % de 1000): B2 llega aunque cada uno por separado no
+    e, x = trafico.elegir({"Auto": 988, "Micro": 6, "B2": 6}, 1.0, lista, lambda v: v["l_m"])
+    assert e["codigo"] == "B2" and all(t["vehiculos_dia_equivalente"] == 12 for t in x["tipos"] if t["equivale_a"] == "B2")

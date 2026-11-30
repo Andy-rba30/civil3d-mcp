@@ -253,6 +253,38 @@ def distancia_a_polilinea(p, pts: list) -> float:
     return mejor
 
 
+def _dist_segmento(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    l2 = dx * dx + dy * dy
+    t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2))
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
+def desvios(guia: list, eje: list) -> tuple[float, float]:
+    """(desvío medio, desvío máximo) de los puntos de la guía al EJE con sus curvas ('eje': sus muestras en orden).
+    Hasta la auditoría de la 1.26.0 se medía a la poligonal de los PI y daba 0 con el eje a 72 m de la ruta (I3).
+    Recorre los dos en orden: cada punto de la guía busca en una ventana de tramos alrededor del último más cercano
+    (y, si queda lejos, en todos)."""
+    if not guia or len(eje) < 2:
+        return 0.0, 0.0
+    j = 0
+    total, maximo = 0.0, 0.0
+    m = len(eje) - 1
+    for g in guia:
+        lo, hi = max(0, j - 6), min(m, j + 12)
+        d, k = min((_dist_segmento(g, eje[i], eje[i + 1]), i) for i in range(lo, hi))
+        if d > 50.0:
+            d, k = min((_dist_segmento(g, eje[i], eje[i + 1]), i) for i in range(m))
+        j = k
+        total += d
+        maximo = max(maximo, d)
+    return total / len(guia), maximo
+
+
+def distancia_al_eje(p, eje: list) -> float:
+    return min(_dist_segmento(p, a, b) for a, b in zip(eje, eje[1:]))
+
+
 # ---------------------------------------------------------------------------------------------- norma en la búsqueda
 class NormaPlanta:
     """Los mínimos de radio por deflexión y la tangente mínima, en caché (la búsqueda los pide miles de veces)."""
@@ -351,11 +383,15 @@ def costo_rapido(vertices: list, malla: Malla, norma: NormaPlanta, lim: dict, op
     economico = tierras + op["costo_por_metro"] * el["longitud"]
     penal = sum(o.castigo(e, modo, unidad) for _, e in excesos)
     desvio = 0.0
+    eje = [(x, y) for _, x, y in muestras]
     if guia:
-        desvio = sum(distancia_a_polilinea(g, vertices) for g in guia) / len(guia)
+        desvio, maximo = desvios(guia, eje)
         penal += op["peso_guia"] * desvio * el["longitud"]
+        if op.get("desvio_max_m") and maximo > op["desvio_max_m"]:
+            # límite del usuario: siempre duro (con la ruta de una vía existente, salirse es expropiar o cortar)
+            penal += o.PENALIZACION_DURA * (1 + (maximo - op["desvio_max_m"]) / op["desvio_max_m"])
     for p in obligados:
-        dist = min(math.hypot(p[0] - x, p[1] - y) for _, x, y in muestras)
+        dist = distancia_al_eje(p, eje)
         if dist > op["tolerancia_paso_m"]:
             penal += o.PENALIZACION_DURA * (1 + dist)
     return {"costo": economico + penal, "economico": economico, "radios": radios, "desvio": desvio,

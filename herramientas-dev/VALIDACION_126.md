@@ -83,8 +83,9 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
 7. **(DECISIVO) Eje desde una ruta del usuario.** `optimizar_geometria` `{"modo": "planta", "superficie": "Terreno",
    "ruta_alineamiento": "Ruta 1", "desvio_max_m": 20, "esfuerzo": "rapido", <datos del proyecto>}` (o `"ruta"` con los
    vértices). Esperado: `alternativas.cumple` con `vertices` (el primero y el último los de la ruta), `radios_por_pi`
-   (los de la norma o, si no caben, con `requiere_confirmacion`), `desvio_medio_m` pequeño (del orden de `desvio_max_m` o
-   menos), `pvis`, `incumplimientos` y `no_comprobado` con «Visibilidad en planta» (no se pasó `despeje_lateral_m`).
+   (los de la norma o, si no caben, con `requiere_confirmacion`), `desvio_max_real_m` ≤ 20 o, si no, el incumplimiento
+   «Desvío máximo de la ruta del usuario» (no basta `desvio_medio_m`), `pvis`, `incumplimientos` y `no_comprobado` con «Visibilidad de parada en curvas horizontales» y «Visibilidad de adelantamiento en planta» (no se
+   pasó `despeje_lateral_m`).
    `lecturas`: `extension_superficie`, una `cota_superficie` con `malla` (y una con `alineamiento` para la ruta) y una con
    `puntos` por candidato. Anota `ms_puente` y `malla.paso`.
 
@@ -94,13 +95,15 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
    propuesta, la longitud del eje coincide con `longitud_m` (±0,05 m) y la verificación adjunta da los mismos «No
    cumple» que `resumen_norma_planta`. Después `crear_perfil_terreno_y_vista` y `crear_rasante` con la `pvis` de la
    propuesta: las progresivas empiezan en 0 en el primer vértice (si el eje empieza en otra progresiva, anótalo). Un
-   `_.UNDO 1` por escritura las quita.
+   `_.UNDO 1` por escritura las quita. **Mide en Civil 3D la separación máxima entre el eje creado y la ruta** (por
+   ejemplo en el centro de cada curva) y compárala con `desvio_max_real_m`.
 
 9. **Eje desde puntos de paso.** `optimizar_geometria` `{"modo": "planta", "superficie": "Terreno", "puntos_paso":
    [[<inicio>], [<fin>]], "esfuerzo": "rapido", ...}` con una loma entre los dos puntos: el eje la rodea (no pasa por la
-   cumbre) si eso mueve menos tierra; con un tercer punto intermedio, el eje pasa a menos de 5 m de él. Con
-   `"despeje_lateral_m": 6`: desaparece «Visibilidad en planta» de `no_comprobado` y la fila de adelantamiento dice «en
-   alzado y en planta».
+   cumbre) si eso mueve menos tierra; con un tercer punto intermedio, el eje creado pasa a menos de 5 m de él (mídelo en Civil 3D) o la respuesta trae el
+   incumplimiento «Distancia al punto de paso obligado». Con `"despeje_lateral_m": 6`: desaparece «Visibilidad de
+   adelantamiento en planta» de `no_comprobado` (la de **parada** en curvas horizontales sigue: no se calcula) y la fila
+   de adelantamiento dice «en alzado y en planta».
 
 10. **(DECISIVO) Vehículo desde el tráfico.** `crear_bordes_calzada` `{"eje": "Eje 1", "simular": true,
     "velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2, "trafico_por_tipo": {"Auto": 700, "Pick Up": 150,
@@ -110,7 +113,27 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
     de la DG-2018. Con `"vehiculo_diseno": "B2"` y ese tráfico: manda B2 y un aviso dice que el tráfico daría SU-12.
     Ninguna de estas llamadas deja entrada en Deshacer (son simulaciones).
 
-11. **Deshacer y log.** Tras los pasos 1 a 4, 6, 7 y 9 (solo lecturas), el menú Deshacer no tiene entradas nuevas y
+11. **(DECISIVO) Lo que encontró la auditoría (30/11/2026), ya corregido en la nube; confírmalo en Civil 3D.**
+    a. `listar_pis` de dos ejes: anota `fin.progresiva` y compárala con Propiedades del alineamiento (con 5 decimales).
+       `optimizar_geometria` `modo=rasante` en los dos responde `ok: true` (antes, si el redondeo subía, «queda fuera del eje»).
+    b. `cota_superficie` con `alineamiento`, `paso` no entero (19.9124) y sin `desde`/`hasta`: sin error y la última
+       `pk` igual a la progresiva final del eje.
+    c. `optimizar_geometria` rasante con `cota_inicio` exacta (la cota del terreno con 3 decimales) y con un control
+       `{"pk": ..., "cota": ...}` sin tolerancia: `ok: true` y, tras crear la rasante, su cota en esa pk a ±5 mm.
+    d. Control `cota_min` en una vaguada en terreno llano: crear la rasante y leer su cota en esa pk en la vista de
+       perfil (no basta `cumple_todo`).
+    e. Dos controles que obligan a una pendiente mayor que la máxima: `ok: true`, `inevitables: true` y el aviso «la que
+       MENOS incumple» (no un error).
+    f. `crear_rasante` con las `pvis` propuestas: ningún aviso «queda como quiebre»; el `resumen` de `verificar_norma`
+       es igual que `resumen_norma` salvo la fila de adelantamiento (que `verificar_norma` no tiene).
+    g. Una malla con huecos (superficie con contorno): `fuera` cuenta los huecos y, si `primer_error_fuera` trae un
+       texto distinto de «fuera de la superficie», cópialo.
+    h. `crear_bordes_calzada` con un conteo con los encabezados reales de una hoja del MTC («Camión 2E», «Camión 3E»,
+       «Semi Trayler 3S3»...): sale el vehículo de mayor L (no VL) y `tipos` con cada encabezado reconocido.
+    i. `ms_puente` de una rasante en un eje de 5 km o más y de una planta con `esfuerzo` normal: el agente no corta la
+       llamada por tiempo; y el tamaño de las líneas de `mcp_log.jsonl` de las llamadas con `puntos` (anótalo).
+
+12. **Deshacer y log.** Tras los pasos 1 a 4, 6, 7 y 9 (solo lecturas), el menú Deshacer no tiene entradas nuevas y
     `backups\` no tiene archivos nuevos; `mcp_log.jsonl` tiene una línea por cada lectura del plugin, con `ok: true`.
 
 Informe en `herramientas-dev/informes/informe_validacion_126_<AAAAMMDD>.md`, con la respuesta literal de cada paso

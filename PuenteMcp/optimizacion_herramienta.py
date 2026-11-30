@@ -114,6 +114,9 @@ async def ejecutar_herramienta(ejecutar, datos: dict) -> dict:
         return salida
     except (o.ErrorOptimizacion, n.ErrorNorma) as e:
         return {"ok": False, "error": str(e), "lecturas": lecturas}
+    except Exception as e:   # noqa: BLE001 — nunca una traza en bruto al agente (auditoría 1.26.0, M6)
+        return {"ok": False, "error": f"Error interno de optimizar_geometria ({type(e).__name__}: {e}). No se creó nada; "
+                                      "copia este mensaje al informe.", "lecturas": lecturas}
     finally:
         base.cerrar()
         # ms en la respuesta
@@ -144,8 +147,14 @@ async def _rasante(base, ctx, datos, op, paso, pend_usuario, llamar) -> dict:
         raise o.ErrorOptimizacion(f"El tramo {n._limpio(a)}-{n._limpio(b)} es demasiado corto para 'paso' {n._limpio(paso)}.")
     lim0 = o.limites(base, ctx, pend_usuario)
     delta = _uniforme(b - a, paso, lim0)
-    r = await llamar("cota_superficie", {"superficie": datos["superficie"], "alineamiento": eje, "paso": delta,
-                                         "desde": a, "hasta": b}, TIMEOUT_LARGO)
+    args_cotas = {"superficie": datos["superficie"], "alineamiento": eje, "paso": delta}
+    # los extremos del eje no se pasan: listar_pis redondea la progresiva final a 4 decimales y, si el redondeo sube,
+    # el plugin la veía fuera del eje (auditoría 1.26.0, C3)
+    if desde is not None and a > s0 + 1e-6:
+        args_cotas["desde"] = a
+    if hasta is not None and b < s1 - 1e-6:
+        args_cotas["hasta"] = b
+    r = await llamar("cota_superficie", args_cotas, TIMEOUT_LARGO)
     filas = r.get("filas") or []
     s = [float(f["pk"]) for f in filas]
     zt = [f["cotas"][0] for f in filas]
@@ -159,7 +168,10 @@ async def _rasante(base, ctx, datos, op, paso, pend_usuario, llamar) -> dict:
     res = await anyio.to_thread.run_sync(
         lambda: op_rasante.optimizar(base, ctx, s, zt, lim, op, controles, op["tiempo_max_s"], tabla))
     cumple, blanda = res.get("dura"), res.get("blanda")
-    comp = o.comparar(cumple, blanda, op)
+    comp = o.comparar(cumple, blanda, op, res.get("motivo_blanda"))
+    avisos_r = list(res.get("avisos") or [])
+    if datos.get("despeje_lateral_m") is not None:
+        avisos_r.append("'despeje_lateral_m' no se usa en modo 'rasante' (es para la visibilidad en planta).")
     alternativas = {"cumple": _alternativa(cumple, {"crear_rasante": {"alineamiento": eje, "pvis": cumple["pvis"]}})}
     if comp["ofrecer"]:
         alternativas["con_incumplimientos"] = _alternativa(blanda, {"crear_rasante": {"alineamiento": eje,
@@ -171,7 +183,8 @@ async def _rasante(base, ctx, datos, op, paso, pend_usuario, llamar) -> dict:
                  "cota_max": None if math.isinf(c["cota_max"]) else round(c["cota_max"], 3)} for c in controles],
             "alternativas": alternativas,
             "comparacion": comp, "cumple_todo": not cumple["incumplimientos"],
-            "no_comprobado": lim["no_comprobado"] + cumple["no_comprobado"], "avisos": lim["avisos"],
+            "inevitables": bool(cumple.get("inevitables")),
+            "no_comprobado": lim["no_comprobado"] + cumple["no_comprobado"], "avisos": lim["avisos"] + avisos_r,
             "siguiente_paso": "Con la aprobación del usuario: crear_rasante con el 'crear_rasante' de la alternativa "
                               "elegida y un 'nombre' nuevo, primero con simular=true; después verificar_norma con "
                               "tipo_elemento='rasante'."}
@@ -241,8 +254,12 @@ async def _planta(base, ctxs, datos, op, paso, pend_usuario, llamar) -> dict:
             obligados = []
         norma_planta = op_planta.NormaPlanta(base, ctx_al)
         dmax = desvio or (30.0 if con_guia else max(50.0, 4 * pm))
+        op["desvio_max_m"] = dmax if con_guia else None
         guia_eval = densificar(guia, paso) if con_guia else None
-        cands = op_planta.candidatos(piezas, norma_planta, malla, lim, op, obligados, paso, dmax, resto() * 0.5,
+        # cada PI se puede mover hasta 3 × desvio_max_m (en una curva cerrada el PI tiene que salir hacia fuera para que el
+        # eje siga la ruta); el límite de desvío lo pone el castigo del desvío máximo, medido sobre el eje con curvas
+        caja_pi = 3.0 * dmax if con_guia else dmax
+        cands = op_planta.candidatos(piezas, norma_planta, malla, lim, op, obligados, paso, caja_pi, resto() * 0.5,
                                      guia_eval)
         return cands, piezas, obligados, guia_eval, dmax
 
@@ -282,8 +299,22 @@ async def _planta(base, ctxs, datos, op, paso, pend_usuario, llamar) -> dict:
         except o.ErrorOptimizacion as e:
             avisos.append(f"Un candidato (tolerancia {round(c['tolerancia'], 1)} m) no tiene rasante posible: {e}")
             continue
-        desvio_medio = (sum(op_planta.distancia_a_polilinea(g, c["vertices"]) for g in guia_eval) / len(guia_eval)
-                        if guia_eval else None)
+        # el eje con sus curvas, cada 2 m: el desvío de la ruta y los puntos de paso se miden contra él (I3, I4)
+        eje_fino = [(x, y) for _, x, y in op_planta.muestrear(el["partes"], 2.0)]
+        desvio_medio, desvio_maximo = op_planta.desvios(guia_eval, eje_fino) if guia_eval else (None, None)
+        propios = []
+        if desvio_maximo is not None and desvio_maximo > dmax + 1e-6:
+            propios.append({"elemento": "Eje", "progresiva": None, "comprobacion": "Desvío máximo de la ruta del usuario",
+                            "valor": round(desvio_maximo, 2), "exigido": dmax, "unidad": "m",
+                            "referencia": "límite del usuario (desvio_max_m)", "nota": None})
+        for k, pnt in enumerate(obligados, 1):
+            dpp = op_planta.distancia_al_eje(pnt, eje_fino)
+            if dpp > op["tolerancia_paso_m"] + 1e-6:
+                propios.append({"elemento": f"Punto de paso {k}", "progresiva": None,
+                                "comprobacion": "Distancia al punto de paso obligado", "valor": round(dpp, 2),
+                                "exigido": op["tolerancia_paso_m"], "unidad": "m",
+                                "referencia": "límite del usuario (tolerancia_paso_m)",
+                                "nota": f"El eje pasa a {round(dpp, 2)} m de ({n._limpio(pnt[0])}, {n._limpio(pnt[1])})."})
         for modo_r in ("dura", "blanda"):
             rr = ras.get(modo_r)
             if rr is None or (c["norma"] == "dura" and modo_r == "blanda"):
@@ -300,9 +331,11 @@ async def _planta(base, ctxs, datos, op, paso, pend_usuario, llamar) -> dict:
                 "radios_por_pi": [n._limpio(r) for r in radios],
                 "longitud_m": round(el["longitud"], 2), "numero_pi": len(c["vertices"]) - 2,
                 "desvio_medio_m": None if desvio_medio is None else round(desvio_medio, 2),
+                "desvio_max_real_m": None if desvio_maximo is None else round(desvio_maximo, 2),
                 "movimiento_tierras": rr["movimiento_tierras"], "pvis": rr["pvis"],
                 "pendiente_max_pct": rr["pendiente_max_pct"],
-                "incumplimientos": inf["incumplimientos"] + rr["incumplimientos"],
+                "incumplimientos": propios + inf["incumplimientos"] + rr["incumplimientos"],
+                "no_comprobado": inf["no_comprobado"] + rr["no_comprobado"],
                 "resumen_norma_planta": inf["resumen_norma"], "resumen_norma_rasante": rr["resumen_norma"],
                 "filas_planta": inf["filas"], "filas": rr["filas"],
                 "avisos_radios": prop.get("avisos") or [],
@@ -317,6 +350,18 @@ async def _planta(base, ctxs, datos, op, paso, pend_usuario, llamar) -> dict:
         blanda = None
     cumple, blanda = o.reconciliar(cumple, blanda)
     comp = o.comparar(cumple, blanda, op)
+    # lo no comprobado: lo de la verificación de planta y rasante, la visibilidad de parada en curvas horizontales
+    # (no se calcula nunca) y, sin despeje lateral, la de adelantamiento en planta (auditoría 1.26.0, I5)
+    no_comprobado = list(lim["no_comprobado"])
+    for x in cumple.get("no_comprobado") or []:
+        if x not in no_comprobado:
+            no_comprobado.append(x)
+    no_comprobado.append({"que": "Visibilidad de parada en curvas horizontales (despeje lateral frente a Dp)",
+                          "motivo": "optimizar_geometria no la calcula: compruébala con el despeje real de cada curva"})
+    if datos.get("despeje_lateral_m") is None:
+        no_comprobado.append({"que": "Visibilidad de adelantamiento en planta (curvas horizontales)",
+                              "motivo": "hace falta 'despeje_lateral_m' (distancia libre del eje al obstáculo en el "
+                                        "interior de la curva); sin él solo se mide en alzado"})
 
     def con_pasos(a):
         return _alternativa(a, {"crear_alineamiento_desde_polilinea": {
@@ -332,10 +377,7 @@ async def _planta(base, ctxs, datos, op, paso, pend_usuario, llamar) -> dict:
             "limites_norma": _limites_publicos(lim) | {"radio_minimo_m": op_planta.NormaPlanta(base, ctx_al).radio_minimo},
             "candidatos_evaluados": len(evaluadas), "alternativas": alternativas, "comparacion": comp,
             "cumple_todo": not cumple["incumplimientos"], "supuestos": supuestos,
-            "no_comprobado": lim["no_comprobado"] + (
-                [] if datos.get("despeje_lateral_m") is not None else
-                [{"que": "Visibilidad en planta (parada y adelantamiento en curvas horizontales)",
-                  "motivo": "hace falta 'despeje_lateral_m' (distancia libre del eje al obstáculo en el interior de la curva)"}]),
+            "no_comprobado": no_comprobado,
             "avisos": lim["avisos"] + avisos,
             "siguiente_paso": "Con la aprobación del usuario: crear_alineamiento_desde_polilinea con 'vertices' y "
                               "'radios_por_pi' de la alternativa elegida (los radios son los de la norma: pasa también "

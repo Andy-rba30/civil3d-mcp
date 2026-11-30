@@ -82,7 +82,9 @@ def test_evolucion_diferencial_minimiza_y_nunca_empeora():
 
 def test_visibilidad_vertical_en_llano_y_tras_un_lomo():
     s = [i * 10.0 for i in range(101)]
-    assert all(o.visibilidad_vertical(s, [100.0] * 101, 1.08, 1.08, 300))
+    vis = o.visibilidad_vertical(s, [100.0] * 101, 1.08, 1.08, 300)
+    # 1.26.0 (auditoría, I6): sin 300 m por delante no se sabe (None), ya no cuenta como visible
+    assert all(vis[:71]) and vis[71:] == [None] * 30
     z = [100 + 10 * math.exp(-((x - 500) / 60) ** 2) for x in s]
     vis = o.visibilidad_vertical(s, z, 1.08, 1.08, 300)
     assert vis[0] is True and vis[30] is False     # desde 300 m el lomo de 500 tapa el objeto a 600
@@ -324,7 +326,10 @@ def test_herramienta_planta_desde_puntos_de_paso(memoria):
     herramientas = [t for t, _ in p.llamadas]
     assert herramientas[:2] == ["extension_superficie", "cota_superficie"] and "malla" in p.llamadas[1][1]
     assert all("puntos" in a_ for t, a_ in p.llamadas[2:])
-    assert any(x["que"].startswith("Visibilidad en planta") for x in r["no_comprobado"])
+    que = [x["que"] for x in r["no_comprobado"]]
+    # la de parada en curvas horizontales no se calcula nunca; la de adelantamiento en planta, sin despeje_lateral_m
+    assert any(q.startswith("Visibilidad de parada en curvas horizontales") for q in que)
+    assert any(q.startswith("Visibilidad de adelantamiento en planta") for q in que)
     json.dumps(r, allow_nan=False)
 
 
@@ -356,3 +361,195 @@ def test_rasante_larga_no_pierde_el_final_por_el_haz(base):
     r = ora.optimizar(base, ctx, s, zt, lim, opciones(), ctr, 60)
     _comprobar_cumple(r["dura"], lim)
     assert abs(r["dura"]["pvis"][-1]["cota"] - zt[-1]) <= 0.5 + 1e-6
+
+
+# ---------------------------------------------------------------------------------------------- auditoría 1.26.0
+def llano(x):
+    return 100.0
+
+
+def test_c1_la_joroba_de_un_control_no_se_borra(base):
+    """Terreno llano y un control cota_min 101,5 en la pk 300 (un paso de agua): la rasante pasa por encima, y si no,
+    la respuesta lo dice; nunca cumple_todo con el control incumplido."""
+    ctx = contexto(base)
+    s, zt = estaciones(llano, 600)
+    lim = o.limites(base, ctx)
+    ctr = ora.leer_controles([{"pk": 300, "cota_min": 101.5}], s[0], s[-1], zt[0], zt[-1])
+    r = ora.optimizar(base, ctx, s, zt, lim, opciones(), ctr, 60)
+    geo = ora.geometria([{"pk": p["progresiva"], "cota": p["cota"]} for p in r["dura"]["pvis"]], lim)
+    assert ora.cotas([300.0], geo)[0] >= 101.5 - ora.TOLERANCIA_CONTROL_M
+    assert not [i for i in r["dura"]["incumplimientos"] if i["comprobacion"] == "Cota pedida por el usuario"]
+
+
+def test_c1_un_control_incumplido_sale_como_incumplimiento():
+    geo = ora.geometria([{"pk": 0, "cota": 100}, {"pk": 600, "cota": 100}],
+                        {"k_convexa": 10, "k_concava": 10, "a_sin_curva": 0.01})
+    filas = ora.controles_incumplidos(geo, [{"pk": 300, "cota_min": 101.5, "cota_max": math.inf, "origen": "control 1"}])
+    assert len(filas) == 1 and filas[0]["resultado"] == n.NO_CUMPLE and filas[0]["valor_exigido"] == 101.5
+
+
+def test_c1_a_pvis_conserva_los_quiebres_entre_tangentes_iguales():
+    s = [i * 20.0 for i in range(31)]
+    z = [100 + (0.5 * (x - 260) / 20 if 260 < x <= 300 else 1.0 if 300 < x <= 320 else
+                0.5 * (360 - x) / 20 if 320 < x < 360 else 0.0) for x in s]
+    pv = ora.a_pvis(s, z)
+    assert max(p["cota"] for p in pv) >= 101.0 - 1e-9
+
+
+@pytest.mark.parametrize("extra", [{"cota_inicio": 100.05}, {"cota_inicio": 100.037},
+                                   {"controles": [{"pk": 500, "cota": 101.234}]}])
+def test_c2_una_cota_exacta_no_impide_la_rasante(base, extra):
+    ctx = contexto(base)
+    s, zt = estaciones(llano)
+    lim = o.limites(base, ctx)
+    ctr = ora.leer_controles(extra.get("controles"), s[0], s[-1], zt[0], zt[-1], extra.get("cota_inicio"))
+    r = ora.optimizar(base, ctx, s, zt, lim, opciones(), ctr, 60)
+    geo = ora.geometria([{"pk": p["progresiva"], "cota": p["cota"]} for p in r["dura"]["pvis"]], lim)
+    for c in ctr:
+        zc = ora.cotas([c["pk"]], geo)[0]
+        assert c["cota_min"] - 0.006 <= zc <= c["cota_max"] + 0.006
+
+
+class PluginRedondeo(PluginFalso):
+    """Como Civil 3D: listar_pis redondea la progresiva final a 4 decimales y cota_superficie rechaza un 'hasta' que pasa
+    del final real."""
+    async def __call__(self, tool, args, timeout):
+        if tool == "listar_pis":
+            r = await super().__call__(tool, args, timeout)
+            r["resultado"]["fin"]["progresiva"] = round(self.largo, 4)
+            return r
+        if tool == "cota_superficie" and args.get("hasta") is not None and args["hasta"] > self.largo + 1e-6:
+            self.llamadas.append((tool, args))
+            return {"error": f"Error de Civil 3D: El rango 0-{args['hasta']} queda fuera del eje"}
+        return await super().__call__(tool, args, timeout)
+
+
+def test_c3_el_redondeo_de_la_progresiva_final_no_rompe_la_rasante(memoria):
+    p = PluginRedondeo(lambda x, y: loma(x), largo_eje=831.32746)
+    r = correr(p, modo="rasante", alineamiento="Eje 1", **PROYECTO)
+    assert r["ok"] is True, r
+    assert "hasta" not in p.llamadas[1][1] and "desde" not in p.llamadas[1][1]
+
+
+def test_i1_si_cumplir_es_imposible_sale_la_que_menos_incumple(base):
+    """Controles que obligan a un 8 % con la máxima del 6 %: ya no es error; 'cumple' es la que menos incumple."""
+    ctx = contexto(base)
+    s, zt = estaciones(llano, 800)
+    lim = o.limites(base, ctx)
+    ctr = ora.leer_controles([{"pk": 300, "cota": 100, "tolerancia": 0.05}, {"pk": 400, "cota": 108, "tolerancia": 0.05}],
+                             s[0], s[-1], zt[0], zt[-1])
+    op = opciones(altura_max_m=40)
+    r = ora.optimizar(base, ctx, s, zt, lim, op, ctr, 60)
+    assert r["dura"]["inevitables"] is True and r["dura"]["incumplimientos"]
+    assert any("MENOS incumple" in a for a in r["avisos"])
+
+
+def test_i2_sin_tiempo_para_la_blanda_se_dice(base):
+    ctx = contexto(base)
+    s, zt = estaciones(loma)
+    lim = o.limites(base, ctx)
+    ctr = ora.leer_controles(None, s[0], s[-1], zt[0], zt[-1])
+    r = ora.optimizar(base, ctx, s, zt, lim, opciones(), ctr, 0.4)
+    if r["blanda"] is None:
+        assert r["motivo_blanda"] and "tiempo" in r["motivo_blanda"].lower() or "no encontró" in r["motivo_blanda"]
+        comp = o.comparar(r["dura"], None, opciones(), r["motivo_blanda"])
+        assert comp["motivo"] == r["motivo_blanda"]
+
+
+def test_i3_el_desvio_se_mide_al_eje_con_curvas():
+    # un PI a 90° con R 255: la poligonal pasa por el PI, el eje no (la flecha es R (√2 − 1) ≈ 105,6 m... a la bisectriz)
+    v = [(0, 0), (500, 0), (500, 500)]
+    el = opl.elementos(v, [255.0])
+    eje = [(x, y) for _, x, y in opl.muestrear(el["partes"], 2.0)]
+    medio, maximo = opl.desvios([(500.0, 0.0)], eje)
+    assert maximo == pytest.approx(255 * (math.sqrt(2) - 1), abs=0.5)
+    assert opl.distancia_a_polilinea((500.0, 0.0), v) == 0.0     # lo que se medía antes
+
+
+def test_i3_la_ruta_del_usuario_avisa_si_el_eje_se_aleja(memoria):
+    ruta = [[100, 500], [700, 520], [1000, 760], [1300, 520], [1900, 500]]
+    r = correr(PluginFalso(monte), modo="planta", ruta=ruta, desvio_max_m=5, tiempo_max_s=40, **PROYECTO)
+    assert r["ok"] is True, r
+    a = r["alternativas"]["cumple"]
+    assert a["desvio_max_real_m"] is not None
+    if a["desvio_max_real_m"] > 5:
+        assert any(i["comprobacion"] == "Desvío máximo de la ruta del usuario" for i in a["incumplimientos"])
+        assert r["cumple_todo"] is False
+
+
+def test_i4_el_punto_de_paso_se_comprueba_en_el_resultado(memoria):
+    pts = [[100, 300], [700, 700], [1300, 300], [1900, 700]]
+    r = correr(PluginFalso(monte), modo="planta", puntos_paso=pts, tiempo_max_s=40, **PROYECTO)
+    assert r["ok"] is True, r
+    a = r["alternativas"]["cumple"]
+    v = a["crear_alineamiento_desde_polilinea"]["vertices"]
+    el = opl.elementos([tuple(x) for x in v], a["radios_por_pi"])
+    eje = [(x, y) for _, x, y in opl.muestrear(el["partes"], 2.0)]
+    for k, p in enumerate(pts[1:-1], 1):
+        d = opl.distancia_al_eje(tuple(p), eje)
+        avisado = any(i["elemento"] == f"Punto de paso {k}" for i in a["incumplimientos"])
+        assert d <= 5.0 + 0.05 or avisado
+
+
+def test_i5_rasante_no_dice_que_no_comprueba_el_adelantamiento(memoria):
+    r = correr(PluginFalso(lambda x, y: loma(x)), modo="rasante", alineamiento="Eje 1", despeje_lateral_m=6, **PROYECTO)
+    assert r["ok"] is True
+    assert not any(str(x.get("que")).startswith("Visibilidad de paso") for x in r["no_comprobado"])
+    assert any("despeje_lateral_m" in a for a in r["avisos"])
+
+
+def test_i5_con_despeje_la_parada_en_planta_sigue_sin_comprobar(memoria):
+    r = correr(PluginFalso(monte), modo="planta", puntos_paso=[[100, 500], [1900, 500]], despeje_lateral_m=1000,
+               tiempo_max_s=30, **PROYECTO)
+    que = [x["que"] for x in r["no_comprobado"]]
+    assert any(q.startswith("Visibilidad de parada en curvas horizontales") for q in que)
+    assert not any(q.startswith("Visibilidad de adelantamiento en planta") for q in que)
+
+
+def test_i6_un_tramo_corto_no_sale_cumple_con_todo_tapado(base):
+    lim = o.limites(base, contexto(base))
+    info = lim["adelantamiento"]
+    s = [i * 10.0 for i in range(41)]                              # 400 m < Da 410
+    z = [100 + 8 * math.exp(-((x - 200) / 60) ** 2) for x in s]
+    r = o.porcentaje_adelantamiento(s, z, info)
+    f = o.fila_adelantamiento(r, info, False)
+    assert r["pct"] is None and f["resultado"] == n.AVISO
+    s = [i * 10.0 for i in range(81)]                              # 800 m: se mide, pero es «Aviso» (< 3 km)
+    z = [100 + 8 * math.exp(-((x - 400) / 60) ** 2) for x in s]
+    r = o.porcentaje_adelantamiento(s, z, info)
+    assert r["pct"] is not None and r["pct"] < 33 and o.fila_adelantamiento(r, info, False)["resultado"] == n.AVISO
+
+
+def test_i7_nuevos_mira_el_sitio_y_el_valor():
+    def inc(c, v, e, pk):
+        return {"comprobacion": c, "valor": v, "exigido": e, "progresiva": pk}
+    a = [inc("Pendiente máxima", 6.2, 6, "1+200.000 a 1+400.000")]
+    b = [inc("Pendiente máxima", 7.0, 6, "0+400.000 a 0+600.000"), inc("Pendiente máxima", 6.2, 6, "1+200.000 a 1+400.000")]
+    assert [x["progresiva"] for x in o.nuevos(a, b)] == ["0+400.000 a 0+600.000"]
+    peor = [inc("Pendiente máxima", 9.0, 6, "1+200.000 a 1+400.000")]
+    assert o.nuevos(a, peor) == peor
+    cumple, blanda = {"costo": 100, "incumplimientos": a}, {"costo": 80, "incumplimientos": peor}
+    assert o.reconciliar(cumple, blanda) == (cumple, blanda)
+
+
+def test_i8_tercera_clase_las_reglas_extra_guian_la_busqueda(base):
+    ctx = {**contexto(base), "tercera_clase": True}
+    assert ora.reglas_extra(base, contexto(base)) is None
+    assert callable(ora.reglas_extra(base, ctx))
+    s, zt = estaciones(llano, 400)
+    lim = o.limites(base, contexto(base))
+    pv = [{"pk": 0, "cota": 100}, {"pk": 400, "cota": 100}]
+    ctr = ora.leer_controles(None, 0, 400, 100, 100)
+    falsa = lambda pvis: [{"resultado": n.NO_CUMPLE, "valor_diseno": 8, "valor_exigido": 6}]
+    sin = ora.evaluar(pv, s, zt, lim, opciones(), ctr, "dura", 0)["costo"]
+    con = ora.evaluar(pv, s, zt, {**lim, "_reglas_extra": falsa}, opciones(), ctr, "dura", 0)["costo"]
+    assert con - sin >= o.PENALIZACION_DURA
+
+
+def test_m3_cada_incumplimiento_tiene_que_compensar():
+    op = opciones()
+    cumple = {"costo": 100.0, "incumplimientos": []}
+    blanda = {"costo": 80.0, "incumplimientos": [{"comprobacion": c, "valor": 1, "exigido": 1, "progresiva": None}
+                                                 for c in ("A", "B", "C", "D", "E")]}
+    comp = o.comparar(cumple, blanda, op)       # 20 % entre 5 = 4 % cada uno < 5 %
+    assert comp["ofrecer"] is False and "cada uno" in comp["motivo"]
