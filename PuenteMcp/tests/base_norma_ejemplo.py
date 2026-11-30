@@ -268,7 +268,12 @@ def crear_base(carpeta_memoria: str, sin_tablas: tuple = ()) -> str:
          None, 1, None, None, None, 9.95),
         ("T202.01", 28, 4, "Ómnibus de cuatro ejes (ejemplo de nombre)", "B4-1", None, None, None, None, None, None, None,
          None, 1, None, None, None, 10.95),
-        ("T202.01", 28, 5, "Semitrayler (ejemplo de nombre)", "T3S3", None, None, None, None, None, None, None, None, 3,
+        ("T202.01", 28, 5, "Semitrayler (ejemplo de nombre)", "T3S3", None, None, None, None, 20.5, 1.2, "5.40 / 11.90",
+         "[5.4, 11.9]", 2, 2.0, None, None, None),
+        # 1.25.0 (P6, opción c): un articulado de la T202.01 con sus separaciones, y otro sin ellas (la base no las trae)
+        ("T202.01", 28, 6, "Semirremolque simple (T2S1)", "T2S1", None, None, None, None, 20.5, 1.2, "6.00 /12.50",
+         "[6.0, 12.5]", 2, 0.8, None, None, None),
+        ("T202.01", 28, 7, "Articulado sin separaciones (ejemplo)", "X3S9", None, None, None, None, None, None, None, None, 3,
          None, None, None, None),
     ])
     # T302.20: las filas de 400 y 450 m son de la DG-2018 (la 6.4 las marcó como posible errata); las de 25, 80 y 150 m

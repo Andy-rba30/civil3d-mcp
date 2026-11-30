@@ -27,7 +27,7 @@ PARAMETROS = [
 ]
 PROYECTO = {"velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2, "vehiculo_diseno": "B2"}
 L_B2, L_VL = 10.55, 4.30   # T202.01 (DG-2018), l_frontal_eje_trasero_m
-CON_L = ["VL", "B2", "B3-1", "B4-1"]   # los de la base de ejemplo con L (el articulado T3S3 no la tiene)
+CON_L = ["VL", "B2", "B3-1", "B4-1"]   # los de la base de ejemplo con L de la tabla (los articulados la calculan, P6 c)
 
 
 def curva(numero, giro, radio, pc, pt):
@@ -518,14 +518,25 @@ def test_vehiculo_articulado_sin_l_no_se_inventa(servidor, puente, plugin):
     assert ens[0]["sobreancho"] == round(sa(2, 80, l, 60), 4)
     p = r["propuesta_norma"]
     assert p["proyecto"]["l_m"] == round(l, 3) or abs(p["proyecto"]["l_m"] - l) < 1e-3
-    assert "13.07 m" in p["proyecto"]["l_origen"] and "suma de cuadrados" in p["proyecto"]["l_origen"]
+    assert "13.07 m" in p["proyecto"]["l_origen"] and "AASHTO" in p["proyecto"]["l_origen"]
 
 
-def test_articulado_sin_tramos_conocidos_no_se_inventa():
-    """P6: la L de un articulado es la raíz de la suma de cuadrados de sus tramos; solo el T3S3 tiene tramos del dueño
-    (los demás articulados siguen sin L: 'faltan', como antes)."""
+def test_articulado_con_separaciones_de_la_base(servidor, puente, plugin):
+    """P6, opción c (30/11/2026): cualquier articulado con separaciones en la T202.01 usa √(Σ separación²): T2S1 →
+    √(6,00² + 12,50²) = 13,87 m, leído de la base (ya no hay tramos escritos en el código)."""
+    r = crear(puente, eje="Eje 1", simular=True, **{**PROYECTO, "vehiculo_diseno": "T2S1"})
+    _, ens = enviados(servidor)
+    l = math.sqrt(6.0 ** 2 + 12.5 ** 2)
+    assert ens[0]["sobreancho"] == round(sa(2, 80, l, 60), 4)
+    assert "AASHTO" in r["propuesta_norma"]["proyecto"]["l_origen"] and "13.87 m" in r["propuesta_norma"]["proyecto"]["l_origen"]
     assert ns.longitud_articulado((3, 4)) == 5
-    assert "T3S3" in ns.TRAMOS_ARTICULADOS_M
+    assert not hasattr(ns, "TRAMOS_ARTICULADOS_M")
+
+
+def test_articulado_sin_separaciones_en_la_base_no_se_inventa(servidor, puente, plugin):
+    """P6: si la base no trae las separaciones de un articulado, 'faltan', sin llamar a Civil 3D."""
+    r = crear(puente, eje="Eje 1", **{**PROYECTO, "vehiculo_diseno": "X3S9"})
+    assert servidor.llamadas == [] and r["faltan"][0]["dato"] == "vehiculo_diseno"
 
 
 def test_vehiculo_que_no_esta_en_la_base(servidor, puente, plugin):

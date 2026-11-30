@@ -5,7 +5,7 @@ Qué cambia (plan: `herramientas-dev/PLAN_1.25.md`; detalle: `PENDIENTES_PROXIMA
 - **Correcciones (A):** `pegar_superficie` (ahora `superficie` `pegar`) ya no da error cuando pega; varios objetivos en
   un parámetro (`objetivo` como lista o `agregar`); `crear_ensamblaje` con `copiar_de`, aviso de `UseSuperelevation` por
   defecto y error claro para `LinkVertical`; `crear_bordes_calzada` con `reemplazar`, datos guardados en el borde,
-  `actualizar` (puente), margen de 1 m en los extremos del eje, L del T3S3 = 13,07 m y sin sobreancho bajo 0,40 m con la
+  `actualizar` (puente), margen de 1 m en los extremos del eje, L de los articulados = √(Σ separación²) de la T202.01 (P6, opción c; T3S3 13,07 m) y sin sobreancho bajo 0,40 m con la
   reducción; `aplicar_peralte` con `pis`, `reemplazar` y `solo_bombeo`; `crear_corredor` avisa de un eje sin peralte.
 - **Herramientas nuevas:** `regiones` (B), `superficie` (C), `editar_alineamiento` y `editar_rasante` (D), `landxml`
   (E) y, en el puente, `comparar_con_ortofoto` (E).
@@ -94,7 +94,7 @@ Select-Object -Last 1`). Entre una escritura y su `_.UNDO 1` no hagas zoom ni en
    con `{"eje": "Eje 1", "actualizar": true}`: los rehace con los mismos datos y el sobreancho desarrollado en la
    transición del peralte; `desactualizado: false`. Reasigna los objetivos del corredor y reconstruye. Con un eje cuya
    primera curva empiece a menos de 40 m del inicio: la transición empieza a 1 m del inicio (aviso de margen), sin escalón
-   en el PT. Con `vehiculo_diseno` T3S3 sin `longitud_vehiculo`: `l_m` 13.07.
+   en el PT. Con `vehiculo_diseno` T3S3 sin `longitud_vehiculo`: `l_m` 13.07 y `l_origen` con «criterio AASHTO»; con T2S1, 13.87 (las separaciones salen de la base).
 
 7. **(DECISIVO) Peralte parcial y solo bombeo.** En una copia de `Eje 1` con peralte solo en el PI 1:
    `aplicar_peralte` con `velocidad_diseno` y `"pis": [2]` (simular y real). Esperado: escribe solo el PI 2, no toca el 1

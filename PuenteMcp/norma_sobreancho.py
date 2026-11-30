@@ -30,7 +30,8 @@ a_confirmar; P5 la decidió el dueño el 20/11/2026 (opción F), con dos puntos 
   mientras Sa ≥ 0,40 m. La fila de 450 m se usa como está (posible errata, con aviso). Si se pide con V > 80 km/h o con
   otra calzada, no se reduce y se avisa. La respuesta da Sa sin y con factor y cuál se aplicó. A confirmar por Jose:
   (a) que la reducción sea opcional y no automática en 7,20 m; (b) que con reducción el piso sea 0,40 m.
-- P6 (T202.01): los articulados no tienen L; si el usuario elige uno, 'faltan' con los vehículos que sí la tienen.
+- P6 (T202.01), decidida (opción c, 30/11/2026): en los articulados, L = √(Σ separación²) con las separaciones de ejes
+  de la tabla (criterio AASHTO, no DG-2018); si la base no las trae, 'faltan' con los vehículos que sí tienen L.
 - P7 (R302.09.03-2): «un valor mínimo de 0.40 m de sobreancho para justificar su adopción»: si Sa < 0,40 m no se
   aplica y se avisa; no se sube a 0,40.
 - P8 (R302.09.02, F47/F48): desarrollo en 40 m («Normalmente ... será de 40 m»), no en la transición del peralte.
@@ -68,8 +69,9 @@ CAMPOS_PROYECTO = {
     "sobreancho_maximo": (float, "Opcional. Tope del sobreancho en m (por ejemplo 1.80). La DG-2018 no da tope: es un "
                                  "criterio del proyectista y la respuesta lo avisa en cada curva que lo alcanza"),
     "longitud_vehiculo": (float, "Opcional. L del vehículo de diseño en m (del frente al eje trasero), para usar otro "
-                                 "valor. Desde 1.25.0, para el T3S3 sin ella: L = √(5,40² + 11,90²) = 13,07 m (la suma "
-                                 "de cuadrados de cada tramo, decisión del dueño). Se avisa (P6)"),
+                                 "valor. Sin ella, en un articulado (T2S1, T3S3, BA-1...): L = √(suma de los cuadrados de sus "
+                                 "separaciones de ejes de la T202.01), el criterio de AASHTO (P6, opción c); en el T3S3, 13,07 m. "
+                                 "Se avisa"),
     # 1.25.0 (A4)
     "actualizar": (bool, "Desde 1.25.0: con true rehace los bordes del eje que se crearon con la norma, con los datos "
                          "guardados en ellos (V, carriles, calzada, vehículo, L, reducción, tope, transición) y el eje y el "
@@ -129,9 +131,10 @@ V_MIN_FIGURA_KMH = 30.0            # rango de la figura 302.18B
 V_MAX_FIGURA_KMH = 80.0
 V_MAX_FACTOR_KMH = 80.0            # «V ≤ 80» (R302.09.03-3); por encima, «calculado para cada caso» (R302.09.03-4)
 SOBREANCHO_MINIMO_M = 0.40         # «un valor mínimo de 0.40 m ... para justificar su adopción» (R302.09.03-2)
-# 1.25.0 (A4): tramos de los vehículos articulados para su L = √(Σ tramo²) (decisión del dueño, 29/11/2026; separación de
-# ejes de la T202.01 del T3S3: 5,40 y 11,90 m). No es un valor de la norma sino la regla del dueño para los articulados.
-TRAMOS_ARTICULADOS_M = {"T3S3": (5.40, 11.90)}
+# 1.25.0 (P6 = opción c, decidida por el dueño el 30/11/2026): la L de un vehículo ARTICULADO (más de una separación de
+# ejes en la T202.01) es la raíz de la suma de los cuadrados de sus separaciones, leídas de la base: el criterio de AASHTO
+# (Green Book) para el barrido de los articulados, no el de la DG-2018 (que define L para un vehículo rígido).
+CRITERIO_ARTICULADOS = "criterio AASHTO para articulados (P6, opción c): L = √(suma de los cuadrados de las separaciones de ejes de la T202.01); no es de la DG-2018"
 # 1.25.0 (A4): margen entre el extremo del eje y la transición. Con la transición empezando justo en el inicio del eje,
 # Civil 3D funde el ensanchamiento con la primera región y deja un escalón en el PT (obra, 29/11/2026). No es de la norma.
 MARGEN_EXTREMO_M = 1.0
@@ -176,9 +179,11 @@ PENDIENTES = [
                                  "el dueño el 29/11/2026: con R 700 la reducción daba 0,02 m y se subía a 0,40 m).",
           "a_confirmar": False}]},
     {"id": "P6", "tema": "L de los vehículos articulados (NULL en la T202.01)",
-     "referencia": REF_VEHICULOS, "opcion_usada": "Desde 1.25.0 (decisión del dueño, 29/11/2026): para el T3S3, L = "
-     "√(5,40² + 11,90²) = 13,07 m, la suma de cuadrados de cada tramo; los demás articulados, 'faltan' con los "
-     "vehículos que sí tienen L, o 'longitud_vehiculo'.", "a_confirmar": False},
+     "referencia": REF_VEHICULOS, "opcion": "c", "decidida": "por el dueño el 30/11/2026",
+     "opcion_usada": "Opción c: en los articulados, L = √(suma de los cuadrados de sus separaciones de ejes de la "
+     "T202.01), el criterio de AASHTO para el barrido de un articulado (no es de la DG-2018, que define L para un rígido: "
+     "del parachoques delantero al eje trasero). T3S3: √(5,40² + 11,90²) = 13,07 m; T2S1: √(6,00² + 12,50²) = 13,87 m. "
+     "Con 'longitud_vehiculo' manda la del usuario.", "a_confirmar": False},
     {"id": "P7", "tema": "Sobreancho menor de 0,40 m", "referencia": REGLA_MINIMO,
      "opcion_usada": "No se aplica y se avisa; no se sube a 0,40 m, tampoco con la reducción de la T302.20 (confirmado "
      "por el dueño el 29/11/2026).", "a_confirmar": False},
@@ -242,8 +247,8 @@ def comprobar_tablas(base: n.BaseNorma):
 
 def vehiculos(base: n.BaseNorma) -> list[dict]:
     """Vehículos de diseño de la T202.01 con su L (l_frontal_eje_trasero_m; NULL en los articulados), en orden."""
-    return base.filas("SELECT codigo, tipo_vehiculo, l_frontal_eje_trasero_m AS l_m, n_separaciones, ref "
-                      "FROM vehiculos_diseno ORDER BY orden")
+    return base.filas("SELECT codigo, tipo_vehiculo, l_frontal_eje_trasero_m AS l_m, n_separaciones, ref, "
+                      "separacion_ejes_json, largo_total_m FROM vehiculos_diseno ORDER BY orden")
 
 
 def factores_reduccion(base: n.BaseNorma) -> list[dict]:
@@ -322,8 +327,9 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         faltan.append(n._falta("longitud_vehiculo", "L del vehículo en m (> 0), del frente al eje trasero."))
         l_usuario = None
     l_tramos = None
-    if elegido is not None and elegido.get("l_m") is None and l_usuario is None and elegido["codigo"] in TRAMOS_ARTICULADOS_M:
-        l_tramos = longitud_articulado(TRAMOS_ARTICULADOS_M[elegido["codigo"]])
+    tramos = separaciones(elegido) if elegido is not None else None
+    if elegido is not None and elegido.get("l_m") is None and l_usuario is None and tramos and len(tramos) > 1:
+        l_tramos = longitud_articulado(tramos)
     if (elegido is not None and elegido.get("l_m") is None and l_usuario is None and l_tramos is None
             and proyecto.get("longitud_vehiculo") is None):
         faltan.append(n._falta("vehiculo_diseno", f"'{elegido['codigo']}' es un vehículo articulado: la {REF_VEHICULOS} no da "
@@ -350,8 +356,8 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         "vehiculo_nombre": elegido.get("tipo_vehiculo"),
         "l_m": float(l_usuario) if l_usuario is not None else (l_tramos if l_tramos is not None else float(elegido["l_m"])),
         "l_origen": "usuario (longitud_vehiculo, P6)" if l_usuario is not None else (
-            f"√({' + '.join(str(n._limpio(t)) + '²' for t in TRAMOS_ARTICULADOS_M[elegido['codigo']])}) = {round(l_tramos, 2)} m, "
-            "suma de cuadrados de cada tramo del articulado (decisión del dueño, P6)" if l_tramos is not None else REF_VEHICULOS),
+            f"√({' + '.join(str(n._limpio(t)) + '²' for t in tramos)}) = {round(l_tramos, 2)} m, {CRITERIO_ARTICULADOS}"
+            if l_tramos is not None else REF_VEHICULOS),
         "sobreancho_maximo": tope,
         "referencia_vehiculo": _cita(base, elegido.get("ref") or REF_VEHICULOS),
         "longitud_transicion": lt if lt is not None else LONGITUD_TRANSICION_M,
@@ -361,8 +367,20 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
     }, []
 
 
+def separaciones(vehiculo: dict) -> list[float] | None:
+    """Las separaciones de ejes de la T202.01 (separacion_ejes_json), o None si la base no las trae."""
+    texto = (vehiculo or {}).get("separacion_ejes_json")
+    if not texto:
+        return None
+    try:
+        valores = json.loads(texto)
+    except ValueError:
+        return None
+    return [float(v) for v in valores] if isinstance(valores, list) and valores else None
+
+
 def longitud_articulado(tramos) -> float:
-    """1.25.0 (A4): L de un articulado como la raíz de la suma de cuadrados de sus tramos (T3S3: 5,40 y 11,90 → 13,07)."""
+    """P6, opción c: L de un articulado como la raíz de la suma de cuadrados de sus separaciones (T3S3: 5,40 y 11,90 → 13,07)."""
     return math.sqrt(sum(float(t) ** 2 for t in tramos))
 
 
