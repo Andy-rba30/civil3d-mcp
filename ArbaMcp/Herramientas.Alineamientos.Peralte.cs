@@ -269,7 +269,7 @@ namespace ArbaMcp
                 {
                     tr.Commit();
                     ctx.Avisos.AddRange(avisosLectura);
-                    return Escritura.Simulacion(ctx, antes, prevision, Peralte.Accion(nombreReal, curvas));
+                    return Escritura.Simulacion(ctx, antes, prevision, TextoAccionPeralte(nombreReal, curvas, pis, reemplazar, soloBombeo != null));
                 }
 
                 ctx.EsperarCopia();   // nunca se escribe sin copia terminada
@@ -373,10 +373,16 @@ namespace ArbaMcp
             }).ToList();
             var esperado = Peralte.Esperado(curvas, curvasAntes);
             if (soloBombeo != null) esperado["tiene_peralte"] = false;   // solo los extremos: no son peralte
-            string accion = soloBombeo != null ? "Poner el bombeo normal en BeginAlignment y EndAlignment del eje '" + nombreReal + "' (solo_bombeo)"
-                : (reemplazar ? "Vaciar y reescribir el peralte. " : pis != null ? "Solo en los PI " + string.Join(", ", pis) + ". " : "") + Peralte.Accion(nombreReal, curvas);
-            return Escritura.Resultado(ctx, antes, despues, esperado, accion, datos);
+            return Escritura.Resultado(ctx, antes, despues, esperado, TextoAccionPeralte(nombreReal, curvas, pis, reemplazar, soloBombeo != null), datos);
         }
+
+        /// <summary>
+        /// Texto de 'accion'. Validación final de la 1.25.0: la simulación de solo_bombeo decía «0 curvas de peralte (PI )
+        /// con 0 progresivas críticas»; ahora la simulación y la escritura dicen lo mismo.
+        /// </summary>
+        private static string TextoAccionPeralte(string eje, List<CurvaPeralte> curvas, List<int> pis, bool reemplazar, bool soloBombeo)
+            => soloBombeo ? "Poner el bombeo normal en BeginAlignment y EndAlignment del eje '" + eje + "' (solo_bombeo)"
+                : (reemplazar ? "Vaciar y reescribir el peralte. " : pis != null ? "Solo en los PI " + string.Join(", ", pis) + ". " : "") + Peralte.Accion(eje, curvas);
 
         // ------------------------------------------------------------------ registro
         private static void RegistrarPeralte()

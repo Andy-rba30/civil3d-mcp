@@ -725,6 +725,7 @@ namespace ArbaMcp
             foreach (var o in ParamsVivos(origen))
             {
                 if (p.Parametros.Keys.Any(k => string.Equals(k, o.Clave, StringComparison.OrdinalIgnoreCase))) continue;
+                if (!EnsamblajeCopia.SeCopia(o.Clave)) continue;   // validación final de la 1.25.0: el lado lo manda 'lado', no la pieza de origen
                 var v = vivos.FirstOrDefault(x => string.Equals(x.Clave, o.Clave, StringComparison.OrdinalIgnoreCase) && x.Tipo == o.Tipo);
                 if (v == null || o.Valor == null) continue;
                 object valor = o.Valor;

@@ -93,6 +93,18 @@ namespace ArbaMcp.Pruebas
         private static JsonElement J(string json) { using (var d = JsonDocument.Parse(json)) return d.RootElement.Clone(); }
 
         [Fact]
+        public void CopiarDeNoCopiaElLadoNiLaVersion()
+        {
+            // Validación final de la 1.25.0: copiar la pieza izquierda en un carril derecho lo dejaba a la izquierda
+            Assert.False(EnsamblajeCopia.SeCopia("Side"));
+            Assert.False(EnsamblajeCopia.SeCopia("side"));
+            Assert.False(EnsamblajeCopia.SeCopia("Version"));
+            Assert.False(EnsamblajeCopia.SeCopia(null));
+            Assert.True(EnsamblajeCopia.SeCopia("Width"));
+            Assert.True(EnsamblajeCopia.SeCopia("UseSuperelevation"));
+        }
+
+        [Fact]
         public void EspejarPasaLasOpcionesDePeralteAlOtroLado()
         {
             Assert.Equal("RightLO", EnsamblajeCopia.EspejarOpcion("UseSuperelevation", "LeftLO", "izquierda", "derecha"));

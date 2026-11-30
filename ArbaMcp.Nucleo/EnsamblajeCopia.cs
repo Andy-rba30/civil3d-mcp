@@ -94,6 +94,14 @@ namespace ArbaMcp.Nucleo
         }
 
         /// <summary>
+        /// Validación final de la 1.25.0 (30/11/2026): copiar_de copiaba también los parámetros internos de la pieza de
+        /// origen (PaletaSubensamblajes.ParametrosInternos: Side y Version). Con la pieza izquierda como origen y 'lado' derecha, la
+        /// pieza nueva quedaba a la izquierda («carril_d: lado izquierda (se pidió derecha)»). El lado lo manda 'lado'.
+        /// </summary>
+        public static bool SeCopia(string clave)
+            => !string.IsNullOrEmpty(clave) && !PaletaSubensamblajes.ParametrosInternos.Contains(clave, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
         /// Validación de la 1.25.0 (F7): error de la construcción del ensamblaje fuera de una pieza (crearlo, releerlo) o de
         /// un paso sin nombre. Si alguna pieza es LinkVertical o el error es «current state of the object», propone el PKT.
         /// Auditoría (H5): la causa de F7 no está confirmada, así que el mensaje dice «puede que», no lo afirma.
