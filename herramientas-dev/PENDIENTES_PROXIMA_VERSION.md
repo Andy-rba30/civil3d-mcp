@@ -174,6 +174,14 @@ listado que ya exista, no una nueva.
   anterior (y la verificación falla). El asistente pone dos objetivos al carril de los retornos (eje del ramal y
   borde de la vía principal). Se resolvió con una polilínea 3D en «L» con cotas como objetivo único. Propuesta:
   aceptar `objetivo` como lista (o `agregar: true`) para dejar varios objetivos, como hace Civil 3D.
+- **Fallo: `pegar_superficie` informa error aunque pega.** Dice «origen_pegado: se pidió True y tiene False», pero la
+  superficie destino sí toma los datos (comprobado con `cota_superficie`). Revisar cómo se detecta el pegado.
+- **Superficies:** faltan crear una TIN vacía (`crear_superficie_tin` exige puntos; se usó un archivo «semilla»),
+  añadir líneas de rotura desde polilíneas 3D o líneas características (no solo códigos de corredor) y añadir
+  contornos a una TIN cualquiera (`agregar_contorno_superficie_corredor` solo sirve para corredores). Agrupar en
+  una herramienta `superficie` con acciones crear / pegar / rotura / contorno.
+- **Estilo de códigos del corredor:** no hay herramienta para cambiarlo (se hizo con la paleta de propiedades); con
+  «Basic» el corredor no se ve en el estilo visual realista.
 - Herramienta propuesta: `glorieta` con acciones `crear` (desde un JSON de parámetros, si alguna vez hay API, o
   generando un guion para el puntero) y `verificar_cotas` (comparar los perfiles «Niveles ajustados» de cada
   brazo con la rasante de diseño de la vía, como el script `chkz`).
