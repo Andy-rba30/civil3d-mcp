@@ -72,7 +72,8 @@ def ruta_token() -> str:
 TIMEOUT_LECTURA = 30
 TIMEOUT_ESCRITURA = 120
 TIMEOUT_LARGO = 300
-HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx"}
+HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx",
+                       "cota_superficie"}  # 1.26.0: con malla o alineamiento lee hasta 250000 puntos
 HERRAMIENTAS_ESCRITURA_SIN_SIMULAR = {"ejecutar_comando", "abrir_dibujo"}
 
 
