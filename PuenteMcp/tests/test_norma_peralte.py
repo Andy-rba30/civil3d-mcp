@@ -19,6 +19,7 @@ import norma as n
 import norma_peralte as npe
 from base_norma_ejemplo import TERCERA, crear_base
 from conftest import ejecutar
+from parametros_plugin import parametros_publicados
 
 HERRAMIENTA = "aplicar_peralte"
 PARAMETROS = [
@@ -463,13 +464,13 @@ def test_tercera_clase_usa_la_t30213(base_figura):
 
 # ---------------------------------------------------------------------------------------------- envoltorio de main.py
 class PluginFalso:
-    def __init__(self, servidor):
+    def __init__(self, servidor, parametros=None):
         self.servidor = servidor
         self.insunits = "6"
         self.tabla = tabla_pis(CURVA_DERECHA, {"pi": 2, "radio": 200.0, "giro": "izquierda", "progresiva_pc": 400.0,
                                                "progresiva_pt": 480.0})
         self.aplicado = None
-        servidor.herramienta(HERRAMIENTA, PARAMETROS, "Pone el peralte en un eje.")
+        servidor.herramienta(HERRAMIENTA, parametros or PARAMETROS, "Pone el peralte en un eje.")
         servidor.respuestas[HERRAMIENTA] = self.aplicar
         servidor.respuestas["leer_variable"] = lambda c: {
             "ok": True, "id_log": "id-insunits", "result": {"variable": "INSUNITS", "valor": self.insunits, "tipo": "Int16"}}
@@ -479,6 +480,9 @@ class PluginFalso:
 
     def aplicar(self, cuerpo):
         a = cuerpo["args"]
+        if a.get("solo_bombeo"):   # 1.25.0: el bombeo normal en los extremos de un eje sin curvas
+            return {"ok": True, "tool": HERRAMIENTA, "id_log": "id-solo-bombeo",
+                    "result": {"simulado": bool(a.get("simular")), "herramienta": HERRAMIENTA, "cambios": ["bombeo_extremos"]}}
         curvas = json.loads(a["curvas"]) if isinstance(a["curvas"], str) else a["curvas"]
         simulado = bool(a.get("simular"))
         if not simulado:
@@ -517,6 +521,14 @@ def norma_vacia(monkeypatch):
 @pytest.fixture
 def plugin(servidor, puente, memoria):
     p = PluginFalso(servidor)
+    ejecutar(puente.sincronizar_herramientas())
+    return p
+
+
+@pytest.fixture
+def plugin_125(servidor, puente, memoria):
+    """El plugin con los parámetros que publica de verdad la 1.25 (leídos del código C#), con 'bombeo' para solo_bombeo."""
+    p = PluginFalso(servidor, parametros_publicados(HERRAMIENTA))
     ejecutar(puente.sincronizar_herramientas())
     return p
 
@@ -887,3 +899,63 @@ def test_curva_al_inicio_del_eje_usa_la_minima():
             "_minima": {"estaciones": [{"progresiva": 12}, {"progresiva": 98}], "longitud_peralte_m": 18, "longitud_bombeo_m": 6}}
     npe.ajustar_a_la_minima([fila], 0.0, 500.0, [])
     assert fila["transicion_minima"] is True and fila["estaciones"][0]["progresiva"] == 12
+
+
+# ---------------------------------------------------------------------------------------------- 1.25.0 (A5): pis
+def test_pis_filtra_las_curvas_para_el_plugin():
+    curvas = [{"pi": 1, "estaciones": []}, {"pi": 3, "estaciones": []}, {"pi": 4, "estaciones": []}]
+    assert npe.leer_pis("[3, 4]") == [3, 4]
+    assert npe.leer_pis([5]) == [5]
+    assert npe.leer_pis(None) is None
+    assert [c["pi"] for c in npe.filtrar_pis(curvas, [3, 4])] == [3, 4]
+    assert npe.filtrar_pis(curvas, None) == curvas
+    for malo in ("[0]", "x", [], ["a"], [1.5], [True]):
+        with pytest.raises(n.ErrorNorma):
+            npe.leer_pis(malo)
+
+
+# ---------------------------------------------------------------------------------------------- 1.25.0: 'bombeo' compartido
+# Validación de la 1.25.0 (30/11/2026, F2): con 'bombeo' publicado por el plugin (solo_bombeo), el puente dejó de
+# ampliar aplicar_peralte y la llamada con velocidad_diseno llegaba al plugin sin los datos de la norma ni 'curvas'.
+def test_con_los_parametros_de_la_1_25_el_esquema_sigue_ampliado(servidor, puente, plugin_125):
+    herramienta = puente.mcp._tool_manager.get_tool(HERRAMIENTA)
+    modelo = herramienta.parameters["$defs"][f"{HERRAMIENTA}_Model"]
+    assert {"velocidad_diseno", "clasificacion", "tipo_superficie", "solo_bombeo", "bombeo"} <= set(modelo["properties"])
+    assert modelo["required"] == ["alineamiento"]
+    assert "DG-2018" in herramienta.description
+
+
+def test_con_los_parametros_de_la_1_25_la_norma_llega_al_calculo(servidor, puente, plugin_125, norma_ejemplo):
+    r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **PERALTE_PROYECTO)
+    assert herramientas_llamadas(servidor) == ["leer_variable", "listar_pis", HERRAMIENTA]
+    final = servidor.llamadas[2]["args"]
+    assert "curvas" in final and "bombeo" not in final and "velocidad_diseno" not in final
+    assert r["propuesta_norma"]["velocidad_diseno"] == 60
+
+
+def test_solo_bombeo_con_bombeo_va_directo_al_plugin(servidor, puente, plugin_125):
+    r = aplicar(puente, alineamiento="Eje 2", solo_bombeo=True, bombeo=-2.0, simular=True)
+    assert herramientas_llamadas(servidor) == [HERRAMIENTA]
+    assert servidor.llamadas[0]["args"]["bombeo"] == -2.0 and servidor.llamadas[0]["args"]["solo_bombeo"] is True
+    assert "propuesta_norma" not in r
+
+
+# Auditoría de la 1.25.0 (H4): solo_bombeo con datos de la norma seguía por la norma y el plugin respondía «Con
+# solo_bombeo=true no se pasan 'curvas'», aunque el agente no las había pasado.
+def test_solo_bombeo_con_datos_de_la_norma_se_rechaza_sin_llamar_a_civil3d(servidor, puente, plugin_125, norma_ejemplo):
+    r = aplicar(puente, alineamiento="Eje 2", solo_bombeo=True, bombeo=-2.0, simular=True, **TERCERA_60)
+    assert servidor.llamadas == []
+    assert r["ok"] is False and "solo_bombeo no usa la norma" in r["error"] and "-2" in r["error"]
+
+
+# Auditoría de la 1.25.0 (H1): el texto que ve el agente dice que, sin la norma, el bombeo de solo_bombeo es negativo
+def test_el_texto_de_bombeo_dice_el_signo_de_solo_bombeo(servidor, puente, plugin_125):
+    modelo = puente.mcp._tool_manager.get_tool(HERRAMIENTA).parameters["$defs"][f"{HERRAMIENTA}_Model"]
+    texto = modelo["properties"]["bombeo"]["description"]
+    assert "signo negativo" in texto and "-2 = 2" not in texto
+
+
+def test_con_la_norma_el_bombeo_con_signo_vale_su_valor_absoluto(servidor, puente, plugin_125, norma_ejemplo):
+    r = aplicar(puente, alineamiento="Eje 1", simular=True, **TERCERA_60, **{**PERALTE_PROYECTO, "bombeo": -3.0})
+    assert herramientas_llamadas(servidor) == ["leer_variable", "listar_pis", HERRAMIENTA]
+    assert any("valor absoluto" in a for a in r["propuesta_norma"]["avisos"])

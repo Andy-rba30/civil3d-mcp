@@ -27,7 +27,7 @@ PARAMETROS = [
 ]
 PROYECTO = {"velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2, "vehiculo_diseno": "B2"}
 L_B2, L_VL = 10.55, 4.30   # T202.01 (DG-2018), l_frontal_eje_trasero_m
-CON_L = ["VL", "B2", "B3-1", "B4-1"]   # los de la base de ejemplo con L (el articulado T3S3 no la tiene)
+CON_L = ["VL", "B2", "B3-1", "B4-1"]   # los de la base de ejemplo con L de la tabla (los articulados la calculan, P6 c)
 
 
 def curva(numero, giro, radio, pc, pt):
@@ -237,10 +237,12 @@ def test_dos_curvas_en_el_borde_interior_sin_factor_por_defecto(servidor, puente
     pendientes = p["pendiente_de_decision"]
     assert [x["id"] for x in pendientes] == ["P4", "P5", "P6", "P7", "P8"]
     assert all(x["opcion_usada"] for x in pendientes)
-    assert all(x["a_confirmar"] is True for x in pendientes if x["id"] != "P5")
+    # 1.25.0: P6 (L del T3S3) y P7 (sin sobreancho bajo 0,40 m) los decidió el dueño el 29/11/2026
+    assert [(x["id"], x["a_confirmar"]) for x in pendientes] == [("P4", True), ("P5", False), ("P6", False),
+                                                                  ("P7", False), ("P8", True)]
     p5 = pendientes[1]
     assert p5["a_confirmar"] is False and p5["opcion"] == "F" and p5["decidida"] == "por el dueño el 20/11/2026"
-    assert [(x["punto"], x["a_confirmar"]) for x in p5["puntos_a_confirmar"]] == [("a", True), ("b", True)]
+    assert [(x["punto"], x["a_confirmar"]) for x in p5["puntos_a_confirmar"]] == [("a", True), ("b", False)]
     assert "opcional" in p5["puntos_a_confirmar"][0]["texto"] and "0,40 m" in p5["puntos_a_confirmar"][1]["texto"]
     assert p5["referencia"].startswith("T302.20") and pendientes[3]["referencia"].startswith("R302.09.03-2")
     assert "Sin redondear" in p["nota_redondeo"]
@@ -295,8 +297,8 @@ def test_baja_velocidad_con_curvas_cerradas(servidor, puente, plugin, velocidad,
 
 def test_control_a_60_kmh_con_r_400_y_700(servidor, puente, plugin):
     """Por defecto (P5, opción F): R = 400 da Sa = 0,58 entero y se aplica; el factor 0,07 de la T302.20 (fila real,
-    posible errata) se informa: Sa × 0,07 = 0,04, que con el piso queda en 0,40. R = 700: Sa = 0,39 < 0,40, no se
-    aplica y se avisa (P7). Antes (opción A) R = 400 se reducía por defecto y no se aplicaba: cambio pedido."""
+    posible errata) se informa: Sa × 0,07 = 0,04 (desde 1.25.0 ya no se sube a 0,40: decisión del dueño). R = 700:
+    Sa = 0,39 < 0,40, no se aplica y se avisa (P7). Antes (opción A) R = 400 se reducía por defecto y no se aplicaba."""
     r = crear(puente, eje="Eje control", simular=True, **PROYECTO)
     _, ens = enviados(servidor)
     assert [(e["borde"], round(e["sobreancho"], 2)) for e in ens] == [("izquierdo", 0.58)]
@@ -304,25 +306,27 @@ def test_control_a_60_kmh_con_r_400_y_700(servidor, puente, plugin):
     assert round(c400["sobreancho_sin_factor"], 2) == 0.58 and c400["sobreancho"] == round(sa(2, 400, L_B2, 60), 4)
     assert c400["factor_reduccion"]["valor"] == 0.07 and "Posible errata" in c400["factor_reduccion"]["nota"]
     assert c400["factor_reduccion"]["producto"] == round(sa(2, 400, L_B2, 60) * 0.07, 4)
-    assert c400["sobreancho_con_factor"] == 0.4 and c400["se_aplica"] is True and c400["reduccion_aplicada"] is False
+    assert c400["sobreancho_con_factor"] == round(sa(2, 400, L_B2, 60) * 0.07, 4)
+    assert c400["se_aplica"] is True and c400["reduccion_aplicada"] is False
     assert round(c700["sobreancho"], 2) == 0.39 and c700["se_aplica"] is False
     # 700 m pasa de la última fila de la tabla de ejemplo (450 m, real): su factor, 0,08, con el aviso de posible errata
     assert c700["factor_reduccion"]["valor"] == 0.08 and "por encima de la última fila" in c700["factor_reduccion"]["como"]
     assert "Posible errata" in c700["factor_reduccion"]["nota"] and "nota_factor" not in c700
-    assert "menor de 0,40 m" in c700["motivo"] and "a confirmar, P7" in c700["motivo"]
+    assert "menor de 0,40 m" in c700["motivo"] and "(P7)" in c700["motivo"]
     assert any("PI 2: Sa = " in a and "menor de 0,40 m" in a for a in r["propuesta_norma"]["avisos"])
 
 
 def test_control_a_60_kmh_con_la_reduccion_y_el_piso(servidor, puente, plugin):
-    """Con reduccion_t30220: R = 400 da Sa × 0,07 = 0,04 y sube al piso de 0,40 m (Sa ≥ 0,40; punto b a confirmar).
-    R = 700 sigue sin aplicarse: Sa = 0,39 < 0,40, el piso no lo sube (P7)."""
+    """Con reduccion_t30220: R = 400 da Sa × 0,07 = 0,04. Hasta la 1.24.1 subía al piso de 0,40 m; desde la 1.25.0
+    (decisión del dueño del 29/11/2026, P5 punto b y P7) por debajo de 0,40 m no se pone sobreancho: ningún
+    ensanchamiento. R = 700 sigue sin aplicarse: Sa = 0,39 < 0,40 (P7)."""
     r = crear(puente, eje="Eje control", simular=True, reduccion_t30220=True, **PROYECTO)
     _, ens = enviados(servidor)
-    assert [(e["borde"], e["sobreancho"]) for e in ens] == [("izquierdo", 0.4)]
+    assert ens == []
     c400, c700 = r["propuesta_norma"]["curvas"]
-    assert c400["sobreancho"] == c400["sobreancho_con_factor"] == 0.4
-    assert c400["reduccion_aplicada"] is True and c400["piso_0_40"] is True
-    assert "con el piso de 0,40 m" in c400["manda"]
+    assert c400["sobreancho_con_factor"] == round(sa(2, 400, L_B2, 60) * 0.07, 4) < 0.4
+    assert c400["se_aplica"] is False and c400["reduccion_aplicada"] is True and c400["piso_0_40"] is False
+    assert "reducido (× 0.07)" in c400["motivo"] and "menor de 0,40 m" in c400["motivo"]
     assert c700["se_aplica"] is False and c700["reduccion_aplicada"] is False and c700["piso_0_40"] is False
     assert c700["sobreancho"] == round(sa(2, 700, L_B2, 60), 4) < 0.4
 
@@ -358,11 +362,12 @@ def aplicado(velocidad, radio, reduccion, filas=FILAS_CONTROL):
 
 
 @pytest.mark.parametrize("velocidad, radio, sin_reduccion, con_reduccion", [
-    (30, 25, 5.27, 4.53), (30, 30, 4.38, 3.64), (60, 125, 1.43, 0.77), (60, 150, 1.23, 0.58), (60, 200, 0.98, 0.40),
-    (60, 400, 0.58, 0.40), (60, 500, 0.49, 0.40), (60, 600, 0.43, 0.40), (80, 600, 0.51, 0.40), (80, 700, 0.46, 0.40),
+    (30, 25, 5.27, 4.53), (30, 30, 4.38, 3.64), (60, 125, 1.43, 0.77), (60, 150, 1.23, 0.58), (60, 200, 0.98, 0),
+    (60, 400, 0.58, 0), (60, 500, 0.49, 0), (60, 600, 0.43, 0), (80, 600, 0.51, 0), (80, 700, 0.46, 0),
     (30, 500, 0, 0)])
 def test_valores_de_control_de_la_opcion_f(velocidad, radio, sin_reduccion, con_reduccion):
-    """Valores de control del dueño (P5, opción F; B2, n = 2, calzada de 7,20 m), en m."""
+    """Valores de control del dueño (P5, opción F; B2, n = 2, calzada de 7,20 m), en m. Desde la 1.25.0 (decisión del
+    dueño del 29/11/2026), con la reducción un reducido por debajo de 0,40 m da 0: antes se subía a 0,40."""
     assert round(aplicado(velocidad, radio, False), 2) == sin_reduccion
     assert round(aplicado(velocidad, radio, True), 2) == con_reduccion
 
@@ -381,11 +386,15 @@ def test_factor_de_la_tabla_sin_interpolar():
 
 
 def test_piso_de_0_40_solo_si_sa_llega():
-    assert ns.reducir(0.58, 0.07) == {"producto": pytest.approx(0.0406), "con_factor": 0.4, "piso": True}
-    assert ns.reducir(2.0, 0.5) == {"producto": 1.0, "con_factor": 1.0, "piso": False}
-    assert ns.reducir(0.39, 0.5)["con_factor"] == pytest.approx(0.195)   # Sa < 0,40: sin piso (y no se aplica, P7)
+    """1.25.0: sin piso; un reducido por debajo de 0,40 m no se aplica (decisión del dueño del 29/11/2026)."""
+    assert ns.reducir(0.58, 0.07) == {"producto": pytest.approx(0.0406), "con_factor": pytest.approx(0.0406),
+                                      "piso": False, "bajo_minimo": True}
+    assert ns.reducir(2.0, 0.5) == {"producto": 1.0, "con_factor": 1.0, "piso": False, "bajo_minimo": False}
+    assert ns.reducir(0.39, 0.5)["con_factor"] == pytest.approx(0.195)   # Sa < 0,40: no se aplica, P7
     assert ns.decidir(0.39, 0.5, True) == {"se_aplica": False, "reducido": ns.reducir(0.39, 0.5),
-                                           "reduccion_aplicada": False, "sobreancho": 0.0}
+                                           "reduccion_aplicada": False, "sobreancho": 0.0, "bajo_minimo_reducido": False}
+    d = ns.decidir(0.58, 0.07, True)
+    assert d["se_aplica"] is False and d["sobreancho"] == 0.0 and d["bajo_minimo_reducido"] is True
     assert ns.decidir(0.58, None, True)["sobreancho"] == 0.58 and ns.decidir(0.58, 0.07, False)["sobreancho"] == 0.58
 
 
@@ -466,12 +475,14 @@ def test_zonas_del_mismo_borde_que_se_tocan_se_unen(servidor, puente, plugin):
 
 
 def test_transicion_recortada_al_inicio_del_eje_y_longitud_del_usuario(servidor, puente, plugin):
+    """1.25.0 (A4): el recorte deja 1 m de margen al inicio del eje (con la transición justo en el inicio, Civil 3D
+    funde el ensanchamiento con la primera región y deja un escalón en el PT): 20 m de sitio → 19 m."""
     r = crear(puente, eje="Eje inicio", simular=True, longitud_transicion=30, **PROYECTO)
     _, ens = enviados(servidor)
-    assert ens[0]["longitud_transicion"] == 20
+    assert ens[0]["longitud_transicion"] == 19
     p = r["propuesta_norma"]
     assert p["longitud_transicion"] == 30 and p["longitud_transicion_origen"] == "usuario"
-    assert any("se recorta a 20 m" in a for a in p["avisos"])
+    assert any("se recorta a 19 m" in a and "margen de 1 m" in a for a in p["avisos"])
 
 
 def test_espiral_no_soportada_avisa(servidor, puente, plugin):
@@ -498,12 +509,34 @@ def test_faltan_datos_no_llama_al_plugin(servidor, puente, plugin):
 
 
 def test_vehiculo_articulado_sin_l_no_se_inventa(servidor, puente, plugin):
-    """P6: los articulados no tienen L en la T202.01; 'faltan' con los que sí la tienen, sin llamar a Civil 3D."""
-    r = crear(puente, eje="Eje 1", **{**PROYECTO, "vehiculo_diseno": "t3s3"})
-    assert servidor.llamadas == []
-    f = r["faltan"][0]
-    assert f["dato"] == "vehiculo_diseno" and "articulado" in f["motivo"] and "P6" in f["motivo"]
-    assert f["valores_validos"] == CON_L
+    """P6 desde la 1.25.0 (decisión del dueño del 29/11/2026): el T3S3, sin L en la T202.01, usa por defecto
+    L = √(5,40² + 11,90²) = 13,07 m, la suma de cuadrados de cada tramo."""
+    r = crear(puente, eje="Eje 1", simular=True, **{**PROYECTO, "vehiculo_diseno": "t3s3"})
+    _, ens = enviados(servidor)
+    l = math.sqrt(5.40 ** 2 + 11.90 ** 2)
+    assert round(l, 2) == 13.07
+    assert ens[0]["sobreancho"] == round(sa(2, 80, l, 60), 4)
+    p = r["propuesta_norma"]
+    assert p["proyecto"]["l_m"] == round(l, 3) or abs(p["proyecto"]["l_m"] - l) < 1e-3
+    assert "13.07 m" in p["proyecto"]["l_origen"] and "AASHTO" in p["proyecto"]["l_origen"]
+
+
+def test_articulado_con_separaciones_de_la_base(servidor, puente, plugin):
+    """P6, opción c (30/11/2026): cualquier articulado con separaciones en la T202.01 usa √(Σ separación²): T2S1 →
+    √(6,00² + 12,50²) = 13,87 m, leído de la base (ya no hay tramos escritos en el código)."""
+    r = crear(puente, eje="Eje 1", simular=True, **{**PROYECTO, "vehiculo_diseno": "T2S1"})
+    _, ens = enviados(servidor)
+    l = math.sqrt(6.0 ** 2 + 12.5 ** 2)
+    assert ens[0]["sobreancho"] == round(sa(2, 80, l, 60), 4)
+    assert "AASHTO" in r["propuesta_norma"]["proyecto"]["l_origen"] and "13.87 m" in r["propuesta_norma"]["proyecto"]["l_origen"]
+    assert ns.longitud_articulado((3, 4)) == 5
+    assert not hasattr(ns, "TRAMOS_ARTICULADOS_M")
+
+
+def test_articulado_sin_separaciones_en_la_base_no_se_inventa(servidor, puente, plugin):
+    """P6: si la base no trae las separaciones de un articulado, 'faltan', sin llamar a Civil 3D."""
+    r = crear(puente, eje="Eje 1", **{**PROYECTO, "vehiculo_diseno": "X3S9"})
+    assert servidor.llamadas == [] and r["faltan"][0]["dato"] == "vehiculo_diseno"
 
 
 def test_vehiculo_que_no_esta_en_la_base(servidor, puente, plugin):
@@ -676,3 +709,71 @@ def test_transiciones_del_peralte_de_listar_peralte():
     t = ns.transiciones_del_peralte(PERALTE_EJE_1)
     assert t == [{"nombre": "Curva.1", "bfs": 236.0, "efs": 330.0, "lc_entrada": 200.0, "lc_salida": 366.0}]
     assert ns.transiciones_del_peralte(None) == [] and ns.transiciones_del_peralte({"curvas": [{"estaciones": []}]}) == []
+
+
+# ---------------------------------------------------------------------------------------------- 1.25.0 (A4)
+PARAMETROS_125 = PARAMETROS + [
+    {"name": "reemplazar", "type": "boolean", "description": "Reemplazar"},
+    {"name": "parametros_norma", "type": "json", "description": "Datos de la norma que se guardan en el borde"},
+]
+
+
+@pytest.fixture
+def plugin125(servidor, puente, memoria):
+    servidor.tools.clear()
+    p = PluginFalso.__new__(PluginFalso)
+    p.servidor, p.unidades = servidor, "Meters"
+    servidor.herramienta(HERRAMIENTA, PARAMETROS_125, "Crea los bordes de calzada de un eje.")
+    servidor.respuestas[HERRAMIENTA] = p.crear
+    servidor.respuestas["listar_pis"] = p.listar_pis
+    ejecutar(puente.sincronizar_herramientas())
+    return p
+
+
+def test_los_datos_de_la_norma_van_al_borde(servidor, puente, plugin125):
+    crear(puente, eje="Eje 1", simular=True, **PROYECTO)
+    args, _ = enviados(servidor)
+    guardados = json.loads(args["parametros_norma"])
+    assert guardados["velocidad_diseno"] == 60 and guardados["vehiculo_diseno"] == "B2" and guardados["l_m"] == L_B2
+    assert guardados["reduccion_t30220"] is False and guardados["longitud_transicion"] is None
+
+
+def test_sin_parametros_norma_en_el_plugin_no_se_mandan(servidor, puente, plugin):
+    crear(puente, eje="Eje 1", simular=True, **PROYECTO)
+    args, _ = enviados(servidor)
+    assert "parametros_norma" not in args
+
+
+def test_actualizar_rehace_con_los_datos_guardados(servidor, puente, plugin125):
+    guardado = {"eje": "Eje 1", "desplazamiento": 3.6, "nombre_izquierdo": "Eje 1 - Borde izq",
+                "nombre_derecho": "Eje 1 - Borde der", "norma": {"velocidad_diseno": 60, "numero_carriles": 2,
+                                                                 "ancho_calzada": 7.2, "vehiculo_diseno": "B2"}}
+    servidor.respuestas["listar_bordes_calzada"] = {"ok": True, "id_log": "id-lb", "result": {
+        "eje": "Eje 1", "bordes": [{"nombre": "Eje 1 - Borde izq", "parametros_creacion": guardado, "desactualizado": True}]}}
+    r = crear(puente, eje="Eje 1", actualizar=True, simular=True)
+    assert llamadas(servidor)[0] == "listar_bordes_calzada"
+    args, ens = enviados(servidor)
+    assert args["reemplazar"] is True and args["desplazamiento"] == 3.6 and args["nombre_izquierdo"] == "Eje 1 - Borde izq"
+    assert [e["sobreancho"] for e in ens] == [round(sa(2, 80, L_B2, 60), 4)] * 2
+    assert r["propuesta_norma"]["lecturas"]["listar_bordes_calzada"] == "id-lb"
+
+
+def test_actualizar_manda_lo_que_pasa_el_usuario(servidor, puente, plugin125):
+    guardado = {"desplazamiento": 3.6, "norma": {"velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2,
+                                                 "vehiculo_diseno": "B2"}}
+    servidor.respuestas["listar_bordes_calzada"] = {"ok": True, "result": {"bordes": [{"parametros_creacion": guardado}]}}
+    crear(puente, eje="Eje 1", actualizar=True, simular=True, vehiculo_diseno="VL")
+    _, ens = enviados(servidor)
+    assert [e["sobreancho"] for e in ens] == [round(sa(2, 80, L_VL, 60), 4)] * 2
+
+
+def test_actualizar_sin_bordes_de_la_norma_no_escribe(servidor, puente, plugin125):
+    servidor.respuestas["listar_bordes_calzada"] = {"ok": True, "result": {"bordes": [{"parametros_creacion": None}]}}
+    r = crear(puente, eje="Eje 1", actualizar=True)
+    assert r["ok"] is False and "no tiene bordes creados con la norma" in r["error"]
+    assert llamadas(servidor) == ["listar_bordes_calzada"]
+
+
+def test_nota_del_xml_de_criterios(servidor, puente, plugin):
+    r = crear(puente, eje="Eje 1", simular=True, **PROYECTO)
+    assert "formula estandar" in r["propuesta_norma"]["nota_xml_criterios"]

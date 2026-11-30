@@ -562,6 +562,23 @@ namespace ArbaMcp
                 + "también vale el nombre de una línea característica o el handle (hexadecimal) de una polilínea. Usa 'ninguno' para quitarlo.");
         }
 
+        /// <summary>
+        /// 1.25.0 (A2): varios objetivos en un parámetro. Resuelve cada nombre con ResolverObjetivo y, con 'agregar', los
+        /// suma a los que ya tiene el parámetro ('actuales'), sin repetir (ArbaMcp.Nucleo.ObjetivosMultiples.Combinar).
+        /// «ninguno» solo vale solo: con otros nombres es error.
+        /// </summary>
+        private static ObjectIdCollection ResolverObjetivos(Transaction tr, Database db, string tipo, IList<string> nombres, string alineamientoDelPerfil, bool agregar, IEnumerable<ObjectId> actuales)
+        {
+            if (nombres.Count > 1 && nombres.Any(ObjetivosMultiples.EsNinguno))
+                throw new ArgumentException("'ninguno' quita el objetivo y no se puede mezclar con otros nombres en la misma lista.");
+            var nuevos = new List<ObjectId>();
+            foreach (var n in nombres) foreach (ObjectId id in ResolverObjetivo(tr, db, tipo, n, alineamientoDelPerfil)) nuevos.Add(id);
+            var final = ObjetivosMultiples.Combinar(actuales ?? Enumerable.Empty<ObjectId>(), new List<(bool, IEnumerable<ObjectId>)> { (agregar, nuevos) });
+            var ids = new ObjectIdCollection();
+            foreach (var id in final) ids.Add(id);
+            return ids;
+        }
+
         private static List<string> Ordenada(IEnumerable<string> l) => l.Where(x => x != null).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
 
         /// <summary>Códigos de enlace, de punto o de línea característica de una superficie de corredor.</summary>
@@ -857,6 +874,61 @@ namespace ArbaMcp
                 if (inicio < otra.EndStation - 1e-6 && fin > otra.StartStation + 1e-6)
                     throw new ArgumentException("El rango " + inicio + "-" + fin + " solapa con la región '" + otra.Name + "' (" + N(otra.StartStation) + "-" + N(otra.EndStation) + ").");
             }
+        }
+
+        /// <summary>
+        /// Contorno de una superficie de corredor: talud_automatico (extensión del corredor), talud_por_linea_base o
+        /// exterior_poligono (polilínea cerrada, por handle o nombre). Era agregar_contorno_superficie_corredor; desde 1.25.0
+        /// lo usa la acción 'contorno' de superficie cuando la superficie es de un corredor.
+        /// </summary>
+        private static object ContornoSuperficieCorredor(Escritura.Contexto ctx, string corredor, string superficie, string tipo, bool exterior, string poligono, string nombre)
+        {
+            if (tipo != "talud_automatico" && tipo != "talud_por_linea_base" && tipo != "exterior_poligono")
+                throw new ArgumentException("El tipo de contorno de una superficie de corredor debe ser 'talud_automatico', 'talud_por_linea_base' o 'exterior_poligono'.");
+            nombre = nombre ?? (tipo == "exterior_poligono" ? "Contorno exterior" : tipo == "talud_por_linea_base" ? "Talud por línea base" : "Talud automático");
+            var db = ctx.Db;
+
+            ObjectId ResolverPoligono(Transaction tr)
+            {
+                if (string.IsNullOrWhiteSpace(poligono)) throw new ArgumentException("Para 'exterior_poligono' indica 'poligono' (handle o nombre de una polilínea cerrada).");
+                if (IntentarHandle(db, poligono, out ObjectId id)) return id;
+                var idFl = BuscarLineaCaracteristica(tr, db, poligono);
+                if (!idFl.IsNull) return idFl;
+                throw new ArgumentException("No se encontró la polilínea '" + poligono + "' (usa el handle hexadecimal o el nombre de una línea característica).");
+            }
+            List<string> NombresContornos(Civ.CorridorSurface cs) => Ordenada(cs.Boundaries.BoundaryNames());
+
+            return CambiarCorredor(ctx, corredor,
+                (tr, cor) => { var cs = BuscarSuperficieCorredor(cor, superficie); var c = NombresContornos(cs); return new Dictionary<string, object> { ["superficie"] = cs.Name, ["n_contornos"] = c.Count, ["contornos"] = c }; },
+                (tr, cor) =>
+                {
+                    var cs = BuscarSuperficieCorredor(cor, superficie);
+                    if (tipo == "exterior_poligono") ResolverPoligono(tr);
+                    var c = NombresContornos(cs); c.Add(nombre);
+                    return new Dictionary<string, object> { ["n_contornos"] = c.Count, ["contornos"] = Ordenada(c) };
+                },
+                (tr, cor) =>
+                {
+                    var cs = BuscarSuperficieCorredor(cor, superficie);
+                    Civ.CorridorSurfaceBoundary contorno;
+                    try
+                    {
+                        if (tipo == "exterior_poligono")
+                            contorno = cs.Boundaries.Add(nombre, ResolverPoligono(tr));
+                        else
+                            contorno = cs.Boundaries.AddCorridorExtentsBoundary(nombre);
+                    }
+                    catch (Exception ex) when (EsErrorContornoAbierto(ex))
+                    {
+                        throw new InvalidOperationException("El talud no cierra; usa 'exterior_poligono' con una polilínea cerrada. Detalle: " + ex.Message);
+                    }
+                    if (contorno != null)
+                    {
+                        try { contorno.BoundaryType = exterior ? Civ.CorridorSurfaceBoundaryType.OutsideBoundary : Civ.CorridorSurfaceBoundaryType.InsideBoundary; }
+                        catch { }
+                    }
+                },
+                "Añadir el contorno '" + nombre + "' (" + tipo + ") a la superficie '" + superficie + "'");
         }
 
         // ------------------------------------------------------------------ registro
@@ -1227,7 +1299,8 @@ namespace ArbaMcp
                     P("region", "string", "Nombre o índice de la región", true),
                     P("subensamblaje", "string", "Nombre del subensamblaje (ver listar_objetivos)", true),
                     P("tipo", "string", "superficie, elevacion o desplazamiento", true),
-                    P("objetivo", "string", "Nombre del objeto (superficie, eje, perfil, línea característica) o handle de polilínea; 'ninguno' para quitarlo", true),
+                    P("objetivo", "string", "Nombre del objeto (superficie, eje, perfil, línea característica) o handle de polilínea; 'ninguno' para quitarlo. Desde 1.25.0 también una lista JSON de nombres, por ejemplo [\"Eje ramal\",\"Borde via\"], para dejar varios objetivos en el mismo parámetro", true),
+                    P("agregar", "boolean", "Desde 1.25.0: con true suma los objetivos a los que ya tiene el parámetro, sin repetir (por defecto false: los reemplaza)"),
                     P("alineamiento_del_perfil", "string", "Alineamiento al que pertenece el perfil, cuando el objetivo es un perfil"),
                     P("opcion", "string", "mas_cercano, exterior o interior (objetivos de desplazamiento y elevación)"),
                     P("mismo_lado", "boolean", "Restringir el objetivo al mismo lado del subensamblaje, si la API lo permite"),
@@ -1239,7 +1312,10 @@ namespace ArbaMcp
                 {
                     string lineaBase = Requerido(a, "linea_base"), region = Requerido(a, "region"), sub = Requerido(a, "subensamblaje");
                     string tipo = NormalizarTipoObjetivo(Requerido(a, "tipo"));
-                    string objetivo = Requerido(a, "objetivo"), alPerfil = Str(a, "alineamiento_del_perfil");
+                    Requerido(a, "objetivo");
+                    var nombresObj = ObjetivosMultiples.LeerNombres(a, "objetivo");   // 1.25.0: uno o varios
+                    string objetivo = string.Join(", ", nombresObj), alPerfil = Str(a, "alineamiento_del_perfil");
+                    bool agregar = Bool(a, "agregar", false);
                     string opcion = Str(a, "opcion"), grupo = Str(a, "grupo"), parametro = Str(a, "parametro");
                     bool? mismoLado = Tiene(a, "mismo_lado") ? Bool(a, "mismo_lado", false) : (bool?)null;
                     string corredor = Requerido(a, "corredor");
@@ -1251,7 +1327,8 @@ namespace ArbaMcp
                         (tr, cor) => EstadoObjetivo(tr, BuscarObjetivoInfo(tr, BuscarRegion(BuscarLineaBase(cor, lineaBase), region), sub, tipo, grupo, parametro).info),
                         (tr, cor) =>
                         {
-                            var ids = ResolverObjetivo(tr, db, tipo, objetivo, alPerfil);
+                            var actual = BuscarObjetivoInfo(tr, BuscarRegion(BuscarLineaBase(cor, lineaBase), region), sub, tipo, grupo, parametro).info;
+                            var ids = ResolverObjetivos(tr, db, tipo, nombresObj, alPerfil, agregar, IdsObjetivo(actual));
                             ComprobarNoSuperficieDelCorredor(tr, cor, tipo, ids);   // 1.3.3
                             var e = new Dictionary<string, object> { ["objetivos"] = ids.Cast<ObjectId>().Select(id => TextoObjeto(tr, id)).ToList() };
                             // 1.21.5: la opción solo con 2 o más objetivos (Civil 3D 2027 la rechaza con uno)
@@ -1267,7 +1344,7 @@ namespace ArbaMcp
                             var bl = BuscarLineaBase(cor, lineaBase);
                             var reg = BuscarRegion(bl, region);
                             var (coleccion, info) = BuscarObjetivoInfo(tr, reg, sub, tipo, grupo, parametro);
-                            var ids = ResolverObjetivo(tr, db, tipo, objetivo, alPerfil);
+                            var ids = ResolverObjetivos(tr, db, tipo, nombresObj, alPerfil, agregar, IdsObjetivo(info));
                             ComprobarNoSuperficieDelCorredor(tr, cor, tipo, ids);
                             var g = GuardarObjetivo(tr, bl, reg, info);
                             info.TargetIds = ids;
@@ -1276,7 +1353,7 @@ namespace ArbaMcp
                             reg.SetTargets(coleccion);
                             guardados.Add(CerrarObjetivoGuardado(tr, g, info));
                         },
-                        "Asignar '" + objetivo + "' como objetivo de " + tipo + " del subensamblaje '" + sub + "' en la región '" + region + "'",
+                        (agregar ? "Añadir '" : "Asignar '") + objetivo + "' como objetivo de " + tipo + " del subensamblaje '" + sub + "' en la región '" + region + "'",
                         alConfirmar: () => entrada = Restauraciones.Guardar(ClaveDibujo(ctx.Doc), "asignar_objetivo", corredor, guardados));
                     return entrada == null ? respuesta : ConExtras(respuesta, new Dictionary<string, object> { ["restaurar"] = BloqueRestaurar(entrada) });
                 })
@@ -1285,12 +1362,12 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = "asignar_objetivos",
-                Descripcion = "Lote de asignar_objetivo: varias asignaciones de objetivos en un solo contexto de comando, con una copia de seguridad, una línea de log y una entrada de Deshacer. Valida todas antes de tocar nada; si un objeto no existe, esa asignación va a 'fallidos' y el resto se aplica. Antes de encadenar varias llamadas a asignar_objetivo, usa esta.",
+                Descripcion = "Lote de asignar_objetivo: varias asignaciones de objetivos en un solo contexto de comando, con una copia de seguridad, una línea de log y una entrada de Deshacer. Valida todas antes de tocar nada; si un objeto no existe, esa asignación va a 'fallidos' y el resto se aplica. Antes de encadenar varias llamadas a asignar_objetivo, usa esta. Desde 1.25.0, 'objetivo' puede ser una lista de nombres y 'agregar': true suma a lo que ya hay; los elementos del lote sobre el mismo parámetro se combinan en orden y se escribe una sola vez el resultado (ya no se pisan).",
                 Parametros =
                 {
                     P("corredor", "string", "Nombre del corredor (común a todo el lote)", true),
                     P("linea_base", "string", "Línea base por defecto para las asignaciones que no la indiquen"),
-                    P("asignaciones", "json", "Arreglo JSON (como texto) con los argumentos de asignar_objetivo por elemento: linea_base, region, subensamblaje, tipo, objetivo y los opcionales alineamiento_del_perfil, opcion, mismo_lado, grupo, parametro. Ejemplo: [{\"region\":\"0\",\"subensamblaje\":\"DaylightGeneral - (Right)\",\"tipo\":\"superficie\",\"objetivo\":\"Terreno\"},{\"region\":\"0\",\"subensamblaje\":\"LaneSuperelevationAOR - (Left)\",\"tipo\":\"desplazamiento\",\"objetivo\":\"Borde izq\",\"opcion\":\"mas_cercano\"}]", true),
+                    P("asignaciones", "json", "Arreglo JSON (como texto) con los argumentos de asignar_objetivo por elemento: linea_base, region, subensamblaje, tipo, objetivo (nombre o lista de nombres) y los opcionales agregar, alineamiento_del_perfil, opcion, mismo_lado, grupo, parametro. Ejemplo: [{\"region\":\"0\",\"subensamblaje\":\"DaylightGeneral - (Right)\",\"tipo\":\"superficie\",\"objetivo\":\"Terreno\"},{\"region\":\"0\",\"subensamblaje\":\"LaneSuperelevationAOR - (Left)\",\"tipo\":\"desplazamiento\",\"objetivo\":[\"Eje ramal\",\"Borde via\"],\"opcion\":\"mas_cercano\"}]", true),
                     P("forzar", "boolean", "Permitir más de " + Lotes.Limite + " elementos en el lote"),
                     P("simular", "boolean", "Con true devuelve el plan por índice sin tocar nada")
                 },
@@ -1298,7 +1375,7 @@ namespace ArbaMcp
                 {
                     string corredor = Requerido(a, "corredor");
                     var elementos = Lotes.LeerLista(a, "asignaciones", Bool(a, "forzar", false));
-                    var items = new List<(string lineaBase, string region, string sub, string tipo, string objetivo, string alPerfil, string opcion, string grupo, string parametro, bool? mismoLado)>();
+                    var items = new List<(string lineaBase, string region, string sub, string tipo, List<string> nombres, bool agregar, string alPerfil, string opcion, string grupo, string parametro, bool? mismoLado)>();
                     for (int i = 0; i < elementos.Count; i++)
                     {
                         var e = Lotes.ConDefectos(elementos[i], a, "linea_base");
@@ -1306,8 +1383,9 @@ namespace ArbaMcp
                         {
                             string opcion = Str(e, "opcion");
                             if (!string.IsNullOrWhiteSpace(opcion)) OpcionApi(opcion);   // valida el valor antes de tocar nada
+                            Requerido(e, "objetivo");
                             items.Add((Requerido(e, "linea_base"), Requerido(e, "region"), Requerido(e, "subensamblaje"), NormalizarTipoObjetivo(Requerido(e, "tipo")),
-                                Requerido(e, "objetivo"), Str(e, "alineamiento_del_perfil"), opcion, Str(e, "grupo"), Str(e, "parametro"),
+                                ObjetivosMultiples.LeerNombres(e, "objetivo"), Bool(e, "agregar", false), Str(e, "alineamiento_del_perfil"), opcion, Str(e, "grupo"), Str(e, "parametro"),
                                 Tiene(e, "mismo_lado") ? Bool(e, "mismo_lado", false) : (bool?)null));
                         }
                         catch (ArgumentException ex) { throw new ArgumentException("asignaciones[" + i + "]: " + ex.Message); }
@@ -1315,6 +1393,15 @@ namespace ArbaMcp
                     var db = ctx.Db;
                     var guardados = new List<ObjetivoGuardado>();
                     EntradaRestauracion entrada = null;
+                    // 1.25.0 (A2): los elementos del mismo parámetro se combinan en orden; todos esperan el mismo final y solo
+                    // el último de cada grupo escribe (ArbaMcp.Nucleo.ObjetivosMultiples)
+                    var claves = new string[items.Count];
+                    var grupos = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+                    var originales = new Dictionary<string, List<ObjectId>>(StringComparer.OrdinalIgnoreCase);
+                    var nuevos = new Dictionary<int, List<ObjectId>>();
+                    var esperados = new Dictionary<int, Dictionary<string, object>>();
+                    List<ObjectId> Final(string k) => ObjetivosMultiples.Combinar(originales[k], grupos[k].Select(j => (items[j].agregar, (IEnumerable<ObjectId>)nuevos[j])).ToList());
+                    string OpcionGrupo(string k) => grupos[k].Select(j => items[j].opcion).LastOrDefault(o => !string.IsNullOrWhiteSpace(o));
                     var respuesta = LoteCorredor(ctx, corredor, items.Count,
                         (tr, cor, i) =>
                         {
@@ -1324,33 +1411,58 @@ namespace ArbaMcp
                         (tr, cor, i) =>
                         {
                             var it = items[i];
-                            var ids = ResolverObjetivo(tr, db, it.tipo, it.objetivo, it.alPerfil);
-                            ComprobarNoSuperficieDelCorredor(tr, cor, it.tipo, ids);   // 1.3.3: va a 'fallidos' sin abortar el lote
-                            var e = new Dictionary<string, object> { ["objetivos"] = ids.Cast<ObjectId>().Select(id => TextoObjeto(tr, id)).ToList() };
-                            // 1.21.5: la opción solo con 2 o más objetivos (Civil 3D 2027 la rechaza con uno)
-                            if (!string.IsNullOrWhiteSpace(it.opcion))
+                            var blK = BuscarLineaBase(cor, it.lineaBase);
+                            var reg = BuscarRegion(blK, it.region);
+                            var info = BuscarObjetivoInfo(tr, reg, it.sub, it.tipo, it.grupo, it.parametro).info;
+                            var propios = ResolverObjetivos(tr, db, it.tipo, it.nombres, it.alPerfil, false, null).Cast<ObjectId>().ToList();
+                            if (it.nombres.Count > 0 && ObjetivosMultiples.EsNinguno(it.nombres[0])) propios.Clear();
+                            // revisión: la clave con los nombres resueltos (línea base, región y grupo reales), no con lo que escribió el agente
+                            string k = ObjetivosMultiples.Clave(blK.Name, reg.Name, info.SubassemblyName, it.tipo, info.AssemblyGroupName ?? GrupoDeSubensamblaje(tr, reg.AssemblyId, info.SubassemblyName), info.LogicalName);
+                            var prueba = ObjetivosMultiples.Combinar(originales.TryGetValue(k, out var o0) ? o0 : IdsObjetivo(info),
+                                (grupos.TryGetValue(k, out var g0) ? g0 : new List<int>()).Select(j => (items[j].agregar, (IEnumerable<ObjectId>)nuevos[j])).Append((it.agregar, propios)).ToList());
+                            var col = new ObjectIdCollection(); foreach (var id in prueba) col.Add(id);
+                            ComprobarNoSuperficieDelCorredor(tr, cor, it.tipo, col);   // 1.3.3: va a 'fallidos' sin abortar el lote
+                            // Validado: se apunta al grupo
+                            if (!grupos.ContainsKey(k)) { grupos[k] = new List<int>(); originales[k] = IdsObjetivo(info); }
+                            grupos[k].Add(i); claves[i] = k; nuevos[i] = propios;
+                            var final = Final(k);
+                            string opc = OpcionGrupo(k);
+                            if (!string.IsNullOrWhiteSpace(it.opcion) && !OpcionDeObjetivo.Aplicable(final.Count))
+                                ctx.Avisos.Add("asignaciones[" + i + "]: " + OpcionDeObjetivo.AvisoNoAplicada(it.opcion.Trim(), final.Count, "en '" + it.sub + "' (región '" + it.region + "')"));
+                            var e = new Dictionary<string, object>();
+                            esperados[i] = e;
+                            // Todos los elementos del grupo esperan el mismo final (se reescriben al llegar uno nuevo)
+                            foreach (int j in grupos[k])
                             {
-                                if (OpcionDeObjetivo.Aplicable(ids.Count)) e["opcion"] = OpcionApi(it.opcion) == "Nearest" ? "mas_cercano" : OpcionApi(it.opcion) == "Farthest" ? "exterior" : "interior";
-                                else ctx.Avisos.Add("asignaciones[" + i + "]: " + OpcionDeObjetivo.AvisoNoAplicada(it.opcion.Trim(), ids.Count, "en '" + it.sub + "' (región '" + it.region + "')"));
+                                var ej = esperados[j];
+                                ej["objetivos"] = final.Select(id => TextoObjeto(tr, id)).ToList();
+                                // 1.21.5: la opción solo con 2 o más objetivos (Civil 3D 2027 la rechaza con uno)
+                                if (opc != null && OpcionDeObjetivo.Aplicable(final.Count)) ej["opcion"] = OpcionApi(opc) == "Nearest" ? "mas_cercano" : OpcionApi(opc) == "Farthest" ? "exterior" : "interior";
+                                else ej.Remove("opcion");
                             }
+                            if (grupos[k].Count > 1 && grupos[k][0] != i)
+                                ctx.Avisos.Add("asignaciones[" + i + "] es del mismo parámetro que asignaciones[" + grupos[k][0] + "] (" + it.sub + ", región '" + reg.Name + "'): " + (it.agregar ? "se suma" : "reemplaza lo anterior (usa 'agregar': true para sumarlo)") + "; se escribe una vez con el resultado final.");
                             return e;
                         },
                         (tr, cor, i) =>
                         {
                             var it = items[i];
+                            string k = claves[i];
+                            if (k == null || grupos[k].Last() != i) return;   // solo el último del grupo escribe el final
                             var bl = BuscarLineaBase(cor, it.lineaBase);
                             var reg = BuscarRegion(bl, it.region);
                             var (coleccion, info) = BuscarObjetivoInfo(tr, reg, it.sub, it.tipo, it.grupo, it.parametro);
-                            var ids = ResolverObjetivo(tr, db, it.tipo, it.objetivo, it.alPerfil);
-                            ComprobarNoSuperficieDelCorredor(tr, cor, it.tipo, ids);
+                            var ids = new ObjectIdCollection(); foreach (var id in Final(k)) ids.Add(id);
                             var g = GuardarObjetivo(tr, bl, reg, info);
                             info.TargetIds = ids;
-                            if (!string.IsNullOrWhiteSpace(it.opcion) && OpcionDeObjetivo.Aplicable(ids.Count) && Enum.TryParse<Civ.SubassemblyTargetToOption>(OpcionApi(it.opcion), true, out var opt)) info.TargetToOption = opt;
-                            if (it.mismoLado.HasValue) info.UseSameSideTarget = it.mismoLado.Value;
+                            string opc = OpcionGrupo(k);
+                            if (!string.IsNullOrWhiteSpace(opc) && OpcionDeObjetivo.Aplicable(ids.Count) && Enum.TryParse<Civ.SubassemblyTargetToOption>(OpcionApi(opc), true, out var opt)) info.TargetToOption = opt;
+                            var ml = grupos[k].Select(j => items[j].mismoLado).LastOrDefault(x => x.HasValue);
+                            if (ml.HasValue) info.UseSameSideTarget = ml.Value;
                             reg.SetTargets(coleccion);
                             guardados.Add(CerrarObjetivoGuardado(tr, g, info));
                         },
-                        i => "Asignar '" + items[i].objetivo + "' como objetivo de " + items[i].tipo + " del subensamblaje '" + items[i].sub + "' en la región '" + items[i].region + "' de '" + items[i].lineaBase + "'",
+                        i => (items[i].agregar ? "Añadir '" : "Asignar '") + string.Join(", ", items[i].nombres) + "' como objetivo de " + items[i].tipo + " del subensamblaje '" + items[i].sub + "' en la región '" + items[i].region + "' de '" + items[i].lineaBase + "'",
                         "asignaciones",
                         alConfirmar: _ => entrada = Restauraciones.Guardar(ClaveDibujo(ctx.Doc), "asignar_objetivos", corredor, guardados));
                     return entrada == null ? respuesta : ConExtras(respuesta, new Dictionary<string, object> { ["restaurar"] = BloqueRestaurar(entrada) });
@@ -1487,16 +1599,20 @@ namespace ArbaMcp
                             var ahora = IdsObjetivo(info);
                             if (!forzar && !ahora.Select(x => x.Handle.ToString()).SequenceEqual(o.DespuesHandles))
                                 throw new ArgumentException("El objetivo de " + o.Donde + " ya no está como lo dejó la escritura (ahora " + string.Join(", ", ahora.Select(x => TextoObjeto(tr, x)).DefaultIfEmpty("ninguno")) + "; la escritura dejó " + o.TextoDespues + "). Pásalo con forzar=true para devolverlo igualmente a " + o.TextoAntes + ".");
-                            IdsAntes(o);   // comprueba que los objetos anteriores siguen existiendo
-                            return new Dictionary<string, object>
+                            IdsAntes(o);   // comprueba que los objetivos anteriores siguen existiendo
+                            var previsto = new Dictionary<string, object>
                             {
                                 ["subensamblaje"] = o.Subensamblaje,
                                 ["tipo"] = o.Tipo,
                                 ["parametro"] = o.Parametro,
-                                ["objetivos"] = new List<string>(o.AntesTexto),
-                                // 1.21.5: con menos de 2 objetivos la opción no se repone (Civil 3D la rechaza): queda la actual
-                                ["opcion"] = OpcionDeObjetivo.Aplicable(o.AntesHandles.Count) ? o.AntesOpcion : OpcionObjetivo(info)
+                                ["objetivos"] = new List<string>(o.AntesTexto)
                             };
+                            // 1.21.5: con menos de 2 objetivos la opción no se repone (Civil 3D la rechaza). Validación de la
+                            // 1.25.0 (F4): entonces tampoco se prevé: al dejar un solo objetivo Civil 3D la lee como null, y
+                            // prever la actual ('mas_cercano') daba un falso «El dibujo no refleja el cambio» (como en
+                            // asignar_objetivos, que quita la clave en ese caso)
+                            if (OpcionDeObjetivo.Aplicable(o.AntesHandles.Count)) previsto["opcion"] = o.AntesOpcion;
+                            return previsto;
                         },
                         (tr, cor, i) =>
                         {
@@ -1521,114 +1637,8 @@ namespace ArbaMcp
                 })
             });
 
-            Registrar(new Herramienta
-            {
-                Nombre = "dividir_region",
-                Descripcion = "Divide una región en una progresiva: recorta la región hasta 'pk' y añade otra con el mismo ensamblaje, frecuencias y objetivos desde 'pk' hasta el fin anterior. No borra nada.",
-                Parametros =
-                {
-                    P("corredor", "string", "Nombre del corredor", true),
-                    P("linea_base", "string", "Nombre de la línea base", true),
-                    P("region", "string", "Nombre o índice de la región", true),
-                    P("pk", "number", "Progresiva de corte (dentro de la región)", true),
-                    P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
-                },
-                Ejecutar = a => Escritura.Ejecutar("dividir_region", a, ctx =>
-                {
-                    string lineaBase = Requerido(a, "linea_base"), region = Requerido(a, "region");
-                    double pk = Num(a, "pk", double.NaN);
-                    if (double.IsNaN(pk)) throw new ArgumentException("Falta el parámetro obligatorio 'pk'.");
-                    string nombreNueva = null;
-
-                    Dictionary<string, object> Leer(Transaction tr, Civ.Corridor cor)
-                    {
-                        var bl = BuscarLineaBase(cor, lineaBase);
-                        var reg = BuscarRegion(bl, region);
-                        var regiones = new List<string>();
-                        foreach (Civ.BaselineRegion r in bl.BaselineRegions) regiones.Add(r.Name + " [" + N(r.StartStation) + "-" + N(r.EndStation) + "]");
-                        return new Dictionary<string, object> { ["region"] = reg.Name, ["inicio"] = N(reg.StartStation), ["fin"] = N(reg.EndStation), ["n_regiones"] = bl.BaselineRegions.Count, ["regiones"] = regiones };
-                    }
-                    return CambiarCorredor(ctx, Requerido(a, "corredor"), Leer,
-                        (tr, cor) =>
-                        {
-                            var bl = BuscarLineaBase(cor, lineaBase);
-                            var reg = BuscarRegion(bl, region);
-                            if (pk <= reg.StartStation + 1e-6 || pk >= reg.EndStation - 1e-6)
-                                throw new ArgumentException("La progresiva " + pk + " debe estar estrictamente dentro de la región '" + reg.Name + "' (" + N(reg.StartStation) + "-" + N(reg.EndStation) + ").");
-                            var nombres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                            foreach (Civ.BaselineRegion r in bl.BaselineRegions) nombres.Add(r.Name);
-                            nombreNueva = reg.Name + " (2)";
-                            for (int k = 3; nombres.Contains(nombreNueva); k++) nombreNueva = reg.Name + " (" + k + ")";
-                            return new Dictionary<string, object> { ["fin"] = N(pk), ["n_regiones"] = bl.BaselineRegions.Count + 1 };
-                        },
-                        (tr, cor) =>
-                        {
-                            var bl = BuscarLineaBase(cor, lineaBase);
-                            var reg = BuscarRegion(bl, region);
-                            double finAntiguo = reg.EndStation;
-                            try
-                            {
-                                reg.Split(pk);
-                                return;
-                            }
-                            catch { }
-                            reg.EndStation = pk;
-                            var nueva = bl.BaselineRegions.Add(nombreNueva, reg.AssemblyId, pk, finAntiguo);
-                            var sReg = reg.AppliedAssemblySetting;
-                            var sNueva = nueva.AppliedAssemblySetting;
-                            if (sReg != null && sNueva != null)
-                            {
-                                sNueva.FrequencyAlongTangents = sReg.FrequencyAlongTangents;
-                                sNueva.FrequencyAlongCurves = sReg.FrequencyAlongCurves;
-                                sNueva.FrequencyAlongSpirals = sReg.FrequencyAlongSpirals;
-                                sNueva.FrequencyAlongProfileCurves = sReg.FrequencyAlongProfileCurves;
-                            }
-                            try { nueva.SetTargets(reg.GetTargets()); }
-                            catch (Exception ex) { ctx.Avisos.Add("No se copiaron los objetivos a la región nueva: " + ex.Message + ". Asígnalos con asignar_objetivo."); }
-                        },
-                        "Dividir la región '" + region + "' en la progresiva " + pk);
-                })
-            });
-
-            Registrar(new Herramienta
-            {
-                Nombre = "establecer_rango_region",
-                Descripcion = "Cambia el inicio y/o el fin de una región. Falla si el rango solapa con otra región o sale de la línea base.",
-                Parametros =
-                {
-                    P("corredor", "string", "Nombre del corredor", true),
-                    P("linea_base", "string", "Nombre de la línea base", true),
-                    P("region", "string", "Nombre o índice de la región", true),
-                    P("inicio", "number", "Nueva progresiva inicial (si se omite, no cambia)"),
-                    P("fin", "number", "Nueva progresiva final (si se omite, no cambia)"),
-                    P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
-                },
-                Ejecutar = a => Escritura.Ejecutar("establecer_rango_region", a, ctx =>
-                {
-                    string lineaBase = Requerido(a, "linea_base"), region = Requerido(a, "region");
-                    if (!Tiene(a, "inicio") && !Tiene(a, "fin")) throw new ArgumentException("Indica 'inicio', 'fin' o ambos.");
-                    double? inicio = Tiene(a, "inicio") ? Num(a, "inicio", 0) : (double?)null;
-                    double? fin = Tiene(a, "fin") ? Num(a, "fin", 0) : (double?)null;
-                    return CambiarCorredor(ctx, Requerido(a, "corredor"),
-                        (tr, cor) => { var reg = BuscarRegion(BuscarLineaBase(cor, lineaBase), region); return new Dictionary<string, object> { ["region"] = reg.Name, ["inicio"] = N(reg.StartStation), ["fin"] = N(reg.EndStation) }; },
-                        (tr, cor) =>
-                        {
-                            var bl = BuscarLineaBase(cor, lineaBase);
-                            var reg = BuscarRegion(bl, region);
-                            double i = inicio ?? reg.StartStation, f = fin ?? reg.EndStation;
-                            ComprobarSolape(bl, reg, i, f);
-                            return new Dictionary<string, object> { ["inicio"] = N(i), ["fin"] = N(f) };
-                        },
-                        (tr, cor) =>
-                        {
-                            var reg = BuscarRegion(BuscarLineaBase(cor, lineaBase), region);
-                            // Orden que evita rangos invertidos temporales
-                            if (inicio.HasValue && inicio.Value >= reg.EndStation && fin.HasValue) { reg.EndStation = fin.Value; reg.StartStation = inicio.Value; }
-                            else { if (inicio.HasValue) reg.StartStation = inicio.Value; if (fin.HasValue) reg.EndStation = fin.Value; }
-                        },
-                        "Cambiar el rango de la región '" + region + "' a " + (inicio?.ToString(CultureInfo.InvariantCulture) ?? "(igual)") + "-" + (fin?.ToString(CultureInfo.InvariantCulture) ?? "(igual)"));
-                })
-            });
+            // 1.25.0: dividir_region y establecer_rango_region pasan a ser las acciones 'dividir' y 'rango' de la herramienta
+            // regiones (Herramientas.Corredores.Regiones.cs); el puente responde con la sustituta (HERRAMIENTAS_RETIRADAS).
 
             Registrar(new Herramienta
             {
@@ -1851,74 +1861,7 @@ namespace ArbaMcp
                 })
             });
 
-            Registrar(new Herramienta
-            {
-                Nombre = "agregar_contorno_superficie_corredor",
-                Descripcion = "Añade un contorno a una superficie de corredor: talud_automatico (extensión del corredor), talud_por_linea_base o exterior_poligono (polilínea cerrada, por handle o nombre). Si el talud no cierra, indica usar exterior_poligono.",
-                Parametros =
-                {
-                    P("corredor", "string", "Nombre del corredor", true),
-                    P("superficie", "string", "Nombre de la superficie del corredor", true),
-                    P("tipo", "string", "talud_automatico (por defecto), talud_por_linea_base o exterior_poligono"),
-                    P("usar_como_exterior", "boolean", "Usar como contorno exterior (por defecto true)"),
-                    P("poligono", "string", "Handle o nombre de la polilínea cerrada (para exterior_poligono)"),
-                    P("nombre", "string", "Nombre del contorno (por defecto según el tipo)"),
-                    P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
-                },
-                Ejecutar = a => Escritura.Ejecutar("agregar_contorno_superficie_corredor", a, ctx =>
-                {
-                    string superficie = Requerido(a, "superficie");
-                    string tipo = (Str(a, "tipo", "talud_automatico") ?? "talud_automatico").Trim().ToLowerInvariant();
-                    if (tipo != "talud_automatico" && tipo != "talud_por_linea_base" && tipo != "exterior_poligono")
-                        throw new ArgumentException("El parámetro 'tipo' debe ser 'talud_automatico', 'talud_por_linea_base' o 'exterior_poligono'.");
-                    bool exterior = Bool(a, "usar_como_exterior", true);
-                    string poligono = Str(a, "poligono");
-                    string nombre = Str(a, "nombre", tipo == "exterior_poligono" ? "Contorno exterior" : tipo == "talud_por_linea_base" ? "Talud por línea base" : "Talud automático");
-                    var db = ctx.Db;
-
-                    ObjectId ResolverPoligono(Transaction tr)
-                    {
-                        if (string.IsNullOrWhiteSpace(poligono)) throw new ArgumentException("Para 'exterior_poligono' indica 'poligono' (handle o nombre de una polilínea cerrada).");
-                        if (IntentarHandle(db, poligono, out ObjectId id)) return id;
-                        var idFl = BuscarLineaCaracteristica(tr, db, poligono);
-                        if (!idFl.IsNull) return idFl;
-                        throw new ArgumentException("No se encontró la polilínea '" + poligono + "' (usa el handle hexadecimal o el nombre de una línea característica).");
-                    }
-                    List<string> NombresContornos(Civ.CorridorSurface cs) => Ordenada(cs.Boundaries.BoundaryNames());
-
-                    return CambiarCorredor(ctx, Requerido(a, "corredor"),
-                        (tr, cor) => { var cs = BuscarSuperficieCorredor(cor, superficie); var c = NombresContornos(cs); return new Dictionary<string, object> { ["superficie"] = cs.Name, ["n_contornos"] = c.Count, ["contornos"] = c }; },
-                        (tr, cor) =>
-                        {
-                            var cs = BuscarSuperficieCorredor(cor, superficie);
-                            if (tipo == "exterior_poligono") ResolverPoligono(tr);
-                            var c = NombresContornos(cs); c.Add(nombre);
-                            return new Dictionary<string, object> { ["n_contornos"] = c.Count, ["contornos"] = Ordenada(c) };
-                        },
-                        (tr, cor) =>
-                        {
-                            var cs = BuscarSuperficieCorredor(cor, superficie);
-                            Civ.CorridorSurfaceBoundary contorno;
-                            try
-                            {
-                                if (tipo == "exterior_poligono")
-                                    contorno = cs.Boundaries.Add(nombre, ResolverPoligono(tr));
-                                else
-                                    contorno = cs.Boundaries.AddCorridorExtentsBoundary(nombre);
-                            }
-                            catch (Exception ex) when (EsErrorContornoAbierto(ex))
-                            {
-                                throw new InvalidOperationException("El talud no cierra; usa 'exterior_poligono' con una polilínea cerrada. Detalle: " + ex.Message);
-                            }
-                            if (contorno != null)
-                            {
-                                try { contorno.BoundaryType = exterior ? Civ.CorridorSurfaceBoundaryType.OutsideBoundary : Civ.CorridorSurfaceBoundaryType.InsideBoundary; }
-                                catch { }
-                            }
-                        },
-                        "Añadir el contorno '" + nombre + "' (" + tipo + ") a la superficie '" + superficie + "'");
-                })
-            });
+            // 1.25.0: agregar_contorno_superficie_corredor pasa a ser la acción 'contorno' de la herramienta superficie.
         }
 
         /// <summary>True si el error de la API indica que el contorno automático (talud) no cierra: eBoundaryNotClosed, máscara no añadida...</summary>

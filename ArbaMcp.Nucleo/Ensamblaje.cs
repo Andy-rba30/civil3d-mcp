@@ -73,14 +73,25 @@ namespace ArbaMcp.Nucleo
         /// <summary>True para «C3D Metric &lt;categoría&gt; Subassembly Catalog.atc» sin VBA (los VBA son de versiones antiguas).</summary>
         public static bool EsCatalogoDeSubensamblajes(string archivo)
         {
-            string n = Path.GetFileName(archivo ?? "");
+            string n = NombreArchivo(archivo);
             return n.StartsWith(Prefijo, StringComparison.OrdinalIgnoreCase) && n.EndsWith(Sufijo, StringComparison.OrdinalIgnoreCase)
                 && n.IndexOf(" VBA ", StringComparison.OrdinalIgnoreCase) < 0;
         }
 
+        /// <summary>
+        /// Nombre del archivo con separadores de Windows y de Linux (1.25.0): Path.GetFileName en Linux no parte en '\',
+        /// y la prueba con «C:\x\...» fallaba en la integración continua, que corre en Ubuntu.
+        /// </summary>
+        private static string NombreArchivo(string ruta)
+        {
+            string r = ruta ?? "";
+            int k = Math.Max(r.LastIndexOf('\\'), r.LastIndexOf('/'));
+            return k >= 0 ? r.Substring(k + 1) : r;
+        }
+
         public static string Categoria(string archivo)
         {
-            string n = Path.GetFileName(archivo ?? "");
+            string n = NombreArchivo(archivo);
             if (!EsCatalogoDeSubensamblajes(n)) return null;
             return n.Substring(Prefijo.Length, n.Length - Prefijo.Length - Sufijo.Length).Trim();
         }
@@ -228,6 +239,8 @@ namespace ArbaMcp.Nucleo
         /// <summary>Nombre del grupo que empieza esta pieza (solo si engancha en el eje); null = el que ponga Civil 3D.</summary>
         public string Grupo;
         public Dictionary<string, JsonElement> Parametros = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>1.25.0 (A3): pieza existente del dibujo de la que se copian todos los parámetros (los pedidos mandan); null = ninguna.</summary>
+        public CopiaDePieza CopiarDe;
 
         public Dictionary<string, object> ComoDiccionario() => new Dictionary<string, object>
         {
@@ -324,6 +337,8 @@ namespace ArbaMcp.Nucleo
                 }
                 if (e.TryGetProperty("punto", out var pt) && pt.ValueKind != JsonValueKind.Null)
                     pieza.Punto = pt.ValueKind == JsonValueKind.String ? pt.GetString() : pt.GetRawText();
+                if (e.TryGetProperty("copiar_de", out var cd) && cd.ValueKind != JsonValueKind.Null)
+                    pieza.CopiarDe = CopiaDePieza.Leer(cd, donde);
                 if (e.TryGetProperty("parametros", out var ps) && ps.ValueKind != JsonValueKind.Null)
                 {
                     if (ps.ValueKind != JsonValueKind.Object) throw new ArgumentException(donde + ": 'parametros' debe ser un objeto ({\"Width\": 3.6, ...}).");

@@ -34,6 +34,7 @@ Progresivas críticas de una curva circular sin espirales, con giro alrededor de
 - salida: simétrica respecto al PT: fin del peralte total (FPT), bombeo invertido, bombeo nivelado e inicio del
   bombeo normal (IBN).
 """
+import json
 import math
 import re
 from decimal import ROUND_HALF_UP, Decimal
@@ -48,8 +49,9 @@ CAMPOS_PERALTE = {
     "tipo_superficie": (str, "Superficie de rodadura para el bombeo (T304.03): 'Pavimento asfáltico y/o concreto Portland', "
                              "'Tratamiento superficial' o 'Afirmado'"),
     "precipitacion": (str, "Precipitación para el bombeo (T304.03): '<500 mm/año' o '>500 mm/año' (o los mm/año)"),
-    "bombeo": (float, "Bombeo en % (dos aguas). Obligatorio si la T304.03 da un rango para la superficie y la "
-                      "precipitación (R304.05-2); si se da, manda sobre la tabla"),
+    "bombeo": (float, "Bombeo en % (dos aguas; con la norma da igual el signo: se usa el valor absoluto, pero con "
+                      "solo_bombeo, sin la norma, va con signo negativo, -2). Obligatorio si la T304.03 da un rango "
+                      "para la superficie y la precipitación (R304.05-2); si se da, manda sobre la tabla"),
     "ancho_carril": (float, "Distancia en m del borde de la calzada al eje de giro: el ancho de un carril, porque el "
                             "peralte gira sobre el eje (R304.06.02-5). Es la B de la F20"),
     # 1.24.1
@@ -69,6 +71,12 @@ PENDIENTE_RELATIVA_GB = {20: 0.80, 30: 0.75, 40: 0.70, 50: 0.65, 60: 0.60, 70: 0
                          110: 0.41, 120: 0.38, 130: 0.35}
 REF_GB = "AASHTO, A Policy on Geometric Design of Highways and Streets (2011), Tabla 3-15 (criterio complementario)"
 CAMPOS = {**ne.CAMPOS_PROYECTO, **CAMPOS_PERALTE}
+# Validación de la 1.25.0 (30/11/2026): el plugin 1.25 publica 'bombeo' para solo_bombeo (en %, con signo, −2) y el
+# puente lo tenía como dato de la norma (en %, positivo). Contarlo como choque dejaba aplicar_peralte sin ampliar: sin
+# velocidad_diseno ni los demás datos, que pydantic descartaba sin aviso. Un campo compartido es el mismo dato para los
+# dos caminos: en el esquema queda el del plugin (con este texto añadido), no cuenta como choque y, solo, no activa la
+# norma (así solo_bombeo con 'bombeo' va directo al plugin). Con la norma se toma su valor absoluto.
+CAMPOS_COMPARTIDOS = frozenset({"bombeo"})
 # Lo que el plugin tiene que publicar para que el puente amplíe la herramienta.
 PARAMETROS_NECESARIOS = {"alineamiento", "curvas", "simular"}
 DESCRIPCION_CURVAS = " Con 'velocidad_diseno' no se pasa (el puente calcula las progresivas críticas con la DG-2018)."
@@ -118,8 +126,9 @@ CORRESPONDENCIA = {
 
 # ---------------------------------------------------------------------------------------------- llamada
 def campos_que_chocan(parametros: list) -> list:
-    """Parámetros del plugin con el mismo nombre que uno de los del puente (entonces no se amplía la herramienta)."""
-    return sorted({p.get("name") for p in parametros} & set(CAMPOS))
+    """Parámetros del plugin con el mismo nombre que uno de los del puente (entonces no se amplía la herramienta), sin los
+    CAMPOS_COMPARTIDOS, que son el mismo dato."""
+    return sorted(({p.get("name") for p in parametros} & set(CAMPOS)) - CAMPOS_COMPARTIDOS)
 
 
 def se_puede_ampliar(parametros: list) -> bool:
@@ -128,8 +137,9 @@ def se_puede_ampliar(parametros: list) -> bool:
 
 
 def es_con_norma(datos: dict) -> bool:
-    """La llamada usa la norma si trae cualquiera de los datos del proyecto (no solo velocidad_diseno)."""
-    return any(datos.get(c) is not None for c in CAMPOS)
+    """La llamada usa la norma si trae cualquiera de los datos del proyecto (no solo velocidad_diseno). Un campo
+    compartido con el plugin ('bombeo', de solo_bombeo) no cuenta: solo, la llamada va directa al plugin."""
+    return any(datos.get(c) is not None for c in CAMPOS if c not in CAMPOS_COMPARTIDOS)
 
 
 def separar(datos: dict) -> tuple[dict, dict]:
@@ -145,6 +155,15 @@ def error_curvas_y_norma(args: dict) -> str | None:
         return None
     return ("Pasa 'curvas' (valores explícitos) o 'velocidad_diseno' con los datos del proyecto (el puente calcula el "
             "peralte con la DG-2018), no los dos. No se llamó a Civil 3D.")
+
+
+def error_solo_bombeo_y_norma(args: dict) -> str | None:
+    """Auditoría de la 1.25.0 (H4): solo_bombeo no usa la norma. Antes seguía por ella y el plugin respondía «Con
+    solo_bombeo=true no se pasan 'curvas'», aunque el agente no las había pasado."""
+    if not args.get("solo_bombeo"):
+        return None
+    return ("solo_bombeo no usa la norma: pasa solo 'bombeo' con signo negativo (por ejemplo -2) y quita velocidad_diseno "
+            "y los demás datos del proyecto. No se llamó a Civil 3D.")
 
 
 def respuesta_faltan(faltan: list) -> dict:
@@ -402,8 +421,13 @@ def bombeo_del_proyecto(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None,
     referencia = n.texto_referencia(base.referencia("T304.03"))
     faltan, avisos = [], []
     if explicito is not None:
-        if explicito <= 0:
-            faltan.append(n._falta("bombeo", "El bombeo es un porcentaje positivo (dos aguas).", None))
+        if explicito < 0:
+            # 1.25.0: 'bombeo' es el mismo parámetro que el de solo_bombeo del plugin, que va con signo (-2)
+            avisos.append(f"El bombeo se dio con signo ({n._limpio(explicito)} %): con la norma se usa su valor absoluto "
+                          f"({n._limpio(-explicito)} %, a dos aguas).")
+            explicito = -explicito
+        if explicito == 0:
+            faltan.append(n._falta("bombeo", "El bombeo es un porcentaje distinto de 0 (dos aguas).", None))
             return None, faltan, avisos
         if fila and not (fila["bombeo_min_pct"] - n.TOLERANCIA <= explicito <= fila["bombeo_max_pct"] + n.TOLERANCIA):
             avisos.append(f"El bombeo dado ({n._limpio(explicito)} %) está fuera del de la T304.03 para '{tipo}' con "
@@ -1059,6 +1083,28 @@ def curvas_para_el_plugin(curvas: list, correspondencia: dict | None = None) -> 
         {"progresiva": e["progresiva"], "tipo": c["tipo"][e["concepto"]], "region": c["region"][e["region"]],
          "pendientes": {c["segmento"][s]: v for s, v in e["pendientes"].items()}} for e in cu["estaciones"]]}
         for cu in curvas if cu.get("estaciones")]
+
+
+def leer_pis(valor) -> list | None:
+    """1.25.0 (A5): 'pis' de aplicar_peralte como lista de enteros (llega como lista o como texto JSON); None si falta.
+    Lanza ErrorNorma si no es una lista de números de PI."""
+    if valor is None:
+        return None
+    if isinstance(valor, str):
+        try:
+            valor = json.loads(valor)
+        except ValueError:
+            raise n.ErrorNorma("'pis' debe ser una lista de números de PI de listar_pis, por ejemplo [3, 4, 5]. No se llamó a Civil 3D.")
+    if not isinstance(valor, list) or not valor or any(isinstance(x, bool) or not isinstance(x, (int, float)) or int(x) != x or x < 1 for x in valor):
+        raise n.ErrorNorma("'pis' debe ser una lista de números de PI de listar_pis, por ejemplo [3, 4, 5]. No se llamó a Civil 3D.")
+    return [int(x) for x in valor]
+
+
+def filtrar_pis(curvas_plugin: list, pis: list | None) -> list:
+    """1.25.0 (A5): con 'pis', solo las curvas de esos PI (las demás ya tienen peralte en el eje)."""
+    if not pis:
+        return curvas_plugin
+    return [c for c in curvas_plugin if c.get("pi") in pis]
 
 
 # ---------------------------------------------------------------------------------------------- verificación

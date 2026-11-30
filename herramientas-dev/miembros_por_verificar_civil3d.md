@@ -1146,3 +1146,108 @@ Confirmados en el catálogo de `memoria-firma` (`buscar_api`); **por verificar**
 - `SuperelevationCurveCollection.AddUserDefinedCurve(sub, sub)` con el `AlignmentSubEntityArc` de una SCS (antes, solo
   con el de un `AlignmentArc`).
 
+
+## 1.25.0, bloque A: correcciones de obra (escrita sin probar en Civil 3D)
+
+`memoria-firma` no estaba en la sesión de la nube: ningún miembro se pudo confirmar con `buscar_api`. Todos **por
+verificar** con `VALIDACION_125.md`:
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| propiedad | `TinSurface.Operations` y cada operación leída entera por reflexión (propiedades `ObjectId` y de texto) | 2027 | `pegar_superficie`, `superficie` (pegar) | por verificar: qué propiedad nombra el origen pegado (`datos.operaciones` lo dice). **Corregido el 30/11/2026**: la colección no es enumerable; ver «1.25.0, correcciones del uso real» |
+| propiedad | `SubassemblyTargetInfo.TargetIds` con **dos o más** ids de tipos distintos (eje y alineamiento desplazado) | 2027 | `asignar_objetivo(s)` con lista | por verificar |
+| método | `Autodesk.AutoCAD.DatabaseServices.DBObject.Erase()` sobre un alineamiento desplazado | 2027 | `crear_bordes_calzada` (reemplazar) | por verificar (API estable de AutoCAD) |
+| propiedad | `Autodesk.Civil.DatabaseServices.Entity.Description` (escritura, en un alineamiento desplazado; texto largo con JSON) | 2027 | `crear_bordes_calzada`, `listar_bordes_calzada` | por verificar: longitud máxima del texto |
+| método | `SuperelevationCriticalStationCollection.RemoveAt(int)`, `Count` y el índice `[i]` (en la colección de cada curva y en la del eje) | 2027 | `aplicar_peralte` (reemplazar) | usado en obra con `ejecutar_codigo` (28/11/2026); por verificar desde la herramienta |
+| método | `SuperelevationCriticalStation.SetSlope` en BeginAlignment y EndAlignment de un eje **sin curvas** | 2027 | `aplicar_peralte` (solo_bombeo) | por verificar |
+| propiedad | `Subassembly.Side` leído en la pieza de origen de `copiar_de` | 2027 | `crear_ensamblaje` | ya usado en `listar_ensamblajes`; por verificar en la copia |
+
+## 1.25.0, bloque B: herramienta `regiones` y `crear_corredor` con plan (escrita sin probar en Civil 3D)
+
+Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.md`.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `BaselineRegionCollection.Remove(BaselineRegion)` o `RemoveAt(int)` (por reflexión) | 2027 | `regiones` (borrar) | por verificar: la API COM no los tiene (obra, 29/11/2026); si la .NET tampoco, el error lista los miembros y propone `rehacer` |
+| propiedad | `BaselineRegion.Name` (escritura) | 2027 | `regiones` (dividir, renombrar) | por verificar |
+| método | `BaselineRegion.Split(double)` y el nombre que pone a la nueva («R01 [Copiar]») | 2027 | `regiones` (dividir) | ya usado en `dividir_region`; la nueva se busca por su progresiva inicial |
+| propiedad | `Corridor.CodeSetStyleId` (o `CodeSetStyleName`), por reflexión | 2027 | `regiones` (estilo_codigos), `crear_corredor` | por verificar |
+| método | `DBObject.Erase()` sobre un corredor y `Corridor.Name` (escritura) en la misma transacción que `CorridorCollection.Add` | 2027 | `regiones` (rehacer) | por verificar |
+| método | `BaselineRegionCollection.Add(nombre, ensamblaje, inicio, fin)` varias veces tras `CorridorCollection.Add` | 2027 | `crear_corredor` (regiones), `regiones` (rehacer) | ya usado en `dividir_region`; por verificar con varias |
+| método | `FeatureLine.GetPoints(FeatureLinePointType.AllPoints)` | 2027 | `regiones` (verificar) | por verificar el nombre del valor |
+| método | `Curve.GetPointAtDist`, `GetDistanceAtParameter(EndParam)` en polilíneas 2D y 3D | 2027 | `regiones` (verificar) | API estable de AutoCAD |
+
+## 1.25.0, bloque C: herramienta `superficie` (escrita sin probar en Civil 3D)
+
+Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.md`.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `TinSurface.Create(Database, string)` y `Create(string, ObjectId)` **sin** añadir datos (TIN vacía) | 2027 | `superficie` (crear) | ya usado en `crear_superficie_tin` con datos; por verificar vacía |
+| método | `SurfaceDefinitionBreaklines.AddStandardBreaklines(ids, 1, 0, 0, 0)` con polilíneas 3D y líneas características del dibujo | 2027 | `superficie` (rotura) | ya usado con polilíneas 3D creadas por el plugin; por verificar con las del usuario y con líneas características |
+| método | `SurfaceDefinitionBoundaries.AddBoundaries(ObjectIdCollection, double, SurfaceBoundaryType, bool)` (por reflexión) | 2027 | `superficie` (contorno) | por verificar: por COM, `Boundaries.Add` con un safearray dio un error de tipo (obra, 29/11/2026) |
+| enumerado | `SurfaceBoundaryType` = `Outer`, `Hide`, `Show` | 2027 | `superficie` (contorno) | por verificar los nombres |
+| propiedad | `Name` de la operación que devuelve `AddBoundaries` (por reflexión) | 2027 | `superficie` (contorno con nombre) | por verificar |
+| método | `SurfaceDefinitionBoundaries.RemoveAt(int)` o `Remove(op)` (por reflexión) | 2027 | `superficie` (quitar_contorno) | **sustituido el 30/11/2026** por `RemoveAt(int)` con enlace directo; ver «1.25.0, correcciones del uso real» |
+
+## 1.25.0, correcciones del uso real (30/11/2026, compilado contra las DLL reales)
+
+En obra, `superficie pegar` y `superficie contorno` respondían errores falsos y `quitar_contorno` no veía los contornos
+(`informes/informe_uso_real_125_20261130.md`, punto 2). Causa, comprobada con `buscar_api` y con `InspectC3D`:
+`SurfaceOperationCollection` y `SurfaceDefinitionBase<T>` **no implementan `IEnumerable`**, así que recorrerlas con
+`foreach` (`Api.Lista`) daba una lista vacía. Los sustitutos de `CompilarSinCivil` sí eran enumerables y lo escondían; ya
+no lo son. Miembros confirmados en el catálogo y en las DLL, **por verificar en Civil 3D** con `VALIDACION_125.md`:
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| propiedad | `Surface.Operations` → `SurfaceOperationCollection`: `Count` y el indexador `[int]` (también hay `[Guid]`); no enumerable | 2027 | `pegar_superficie`, `superficie` (pegar) | confirmado en el catálogo y en las DLL; por verificar que `origen_pegado` sale `true` |
+| propiedad | `SurfaceOperationPasteSurface.SurfaceId` (`ObjectId`) | 2027 | `superficie` (pegar), leída por reflexión | confirmado en el catálogo; por verificar que la operación llega con su tipo derivado |
+| propiedad | `SurfaceDefinitionBase<T>.Count`, indexador `[int]` → `T` y `RemoveAt(int)`; `SurfaceDefinitionBoundaries` es `SurfaceDefinitionBase<SurfaceOperationAddBoundary>`; no enumerable | 2027 | `superficie` (contorno, quitar_contorno) | confirmado en el catálogo y en las DLL; por verificar |
+| propiedad | `SurfaceOperationAddBoundary.Name` (lectura y escritura), `BoundaryType`, `Count` e indexador `[int]` → `SurfaceBoundary` | 2027 | `superficie` (contorno, quitar_contorno) | confirmado en el catálogo y en las DLL; por verificar |
+| propiedad | `SurfaceBoundary.Vertices` (`Point3dCollection`) | 2027 | `superficie` (contorno: un contorno sin vértices o ilegible se marca como posiblemente roto) | confirmado en el catálogo; por verificar qué da un contorno cuya polilínea se borró |
+
+## 1.25.0, bloque D: `editar_alineamiento`, `editar_rasante` y `vertices` (escrita sin probar en Civil 3D)
+
+Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.md`.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `AlignmentEntityCollection.AddFixedLine(int previousEntityId, double distance)` | 2027 | `editar_alineamiento` (prolongar) | usado en obra con `ejecutar_codigo` (28/11/2026): colineal, deja un PI de deflexión 0 |
+| método | `AlignmentEntityCollection.AddFixedLine(int previousEntityId, Point3d, Point3d)` | 2027 | `editar_alineamiento` (unir) | usado en obra (29/11/2026); por verificar desde la herramienta |
+| propiedad | `AlignmentLine.Length` (escritura, por reflexión) | 2027 | `editar_alineamiento` (recortar) | por verificar: si es de solo lectura, error claro |
+| propiedad | `Alignment.LabelSetId` y `Alignment.SiteId` (por reflexión) | 2027 | `editar_alineamiento` (reemplazar) | por verificar; sin ellos, el conjunto de etiquetas por defecto y sin sitio |
+| método | `Polyline()` + `AddVertexAt(i, Point2d, 0, 0, 0)` temporal y `Erase()` en la misma transacción que `Alignment.Create` | 2027 | `crear_alineamiento_desde_polilinea` (vertices), `editar_alineamiento` (reemplazar) | API estable de AutoCAD; por verificar que `Alignment.Create` acepta una polilínea aún sin confirmar |
+| método | `Baseline.SetAlignmentAndProfile(ObjectId, ObjectId)` | 2027 | `editar_rasante` | usado en obra con `ejecutar_codigo` (28/11/2026) |
+| propiedad | `Profile.Name` (escritura) y `DBObject.Erase()` de un perfil en la misma transacción | 2027 | `editar_rasante` | usado en obra; por verificar desde la herramienta |
+| propiedad | `Profile.LayerId` y `Entity.StyleId` de un perfil leídos para copiarlos | 2027 | `editar_rasante` | por verificar |
+
+## 1.25.0, bloque E: LISP, vistas de perfil, `landxml`, cotas (escrita sin probar en Civil 3D)
+
+Sin `memoria-firma` en la sesión: todos **por verificar** con `VALIDACION_125.md`.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| evento | `Document.LispEnded` y `Document.LispCancelled` (EventHandler) | AutoCAD 2027 | `ejecutar_comando` (lisp) | por verificar |
+| método | `Document.GetLispSymbol(string)` y `Document.SetLispSymbol(string, object)` (para vaciar MCP:TXT antes) | AutoCAD 2027 | `ejecutar_comando` (lisp) | por verificar; si falla, se lee `USERS5` |
+| método | `Alignment.Create(CivilDocument, string, ObjectId sitio, ObjectId capa, ObjectId estilo, ObjectId etiquetas)` y, por reflexión, la sobrecarga con `AlignmentType` | 2027 | `landxml` (importar) | por verificar |
+| método | `AlignmentEntityCollection.AddFixedLine(Point3d, Point3d)` y `AddFixedCurve(Point3d inicio, Point3d medio, Point3d fin)` | 2027 | `landxml` (importar) | por verificar |
+| propiedad | `Alignment.ReferencePointStation` (escritura, por reflexión) | 2027 | `landxml` (importar) | por verificar; si falla, el eje empieza en 0 con aviso |
+| propiedad | `Civil.Entity.Description` (escritura) en un alineamiento | 2027 | `landxml` (importar) | por verificar |
+| propiedad | `ProfileView.Name` y `Entity.GeometricExtents` de cada vista de perfil del dibujo | 2027 | `listar_alineamientos` (vistas_perfil), `crear_perfil_terreno_y_vista` (ubicacion) | `GeometricExtents` ya usado desde 1.14.1 en las vistas de un eje |
+| método | `Profile.ElevationAt` en otro perfil tras `StationOffset` de otro eje | 2027 | `listar_pvis` (comparar_con) | ya usados por separado |
+
+## 1.25.0, correcciones de la validación (30/11/2026, compilado contra las DLL reales)
+
+Correcciones de `informes/informe_validacion_125_20261130.md` (F1 a F14). Los valores de los enumerados se leyeron en
+`AeccDbMgd.dll` de Civil 3D 2027 con `InspectC3D` (metadatos, sin ejecutar Civil 3D). Ningún miembro nuevo de la API:
+los sustitutos de `CompilarSinCivil` no cambian.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| enumerado | `AlignmentType`: `Centerline` = 1, `Offset` = 2, `CurbReturn` = 3, `Utility` = 4, `Rail` = 5 (**no hay `Miscellaneous`**) | 2027 | `landxml` (importar, `tipo_alineamiento`) | valores leídos en la DLL (InspectC3D, 30/11/2026). `Enum.Parse("Miscellaneous")` falló en Civil 3D («Requested value 'Miscellaneous' was not found», validación 1.25.0, paso 9); «miscelaneo» pasa a `Utility`. **Por verificar** que `Utility` es el «Misceláneo» de la interfaz (Propiedades de alineación) |
+| enumerado | `SuperelevationTransitionRegionType`: `In` = 0, `Out` = 1 (lo que lee `SuperelevationCriticalStation.TransitionRegionType`) y `SuperelevationAttainmentRegionType`: `AutoAttainmentRegionType` = 0, `BeginingAttainmentRegion` = 1, `EndingAttainmentRegion` = 2 (lo que escribe `CriticalStations.Add`) | 2027 | `aplicar_peralte` (`region`) | valores leídos en la DLL; son enumerados distintos. **Por verificar** que `In` corresponde a `BeginingAttainmentRegion` y `Out` a `EndingAttainmentRegion` (repetir `listar_peralte` tras escribir con `In`/`Out`) |
+| enumerado | `ProfileEntityType`: `Tangent` = 257, `Circular` = 258, `ParabolaSymmetric` = 259, `ParabolaAsymmetric` = 260, `None` = 262 | 2027 | `editar_rasante` (aviso de curvas que se rehacen) | valores leídos en la DLL; se compara el nombre exacto (`ParabolaSymmetric` contiene «aSymmetric») |
+| propiedad | `AssemblyGroup.Name` (lectura) del ensamblaje de origen | 2027 | `crear_ensamblaje` (`copiar_de` con `grupo`) | ya se escribía desde 1.23.0; la lectura, por verificar |
+| comportamiento | Cada recorrido de `Baseline.BaselineRegions` devuelve objetos `BaselineRegion` nuevos (`ReferenceEquals` nunca coincide) | 2027 | `regiones` (renombrar, borrar) | observado en Civil 3D (validación 1.25.0, pasos 4 y preparación): por eso la región se reconoce por nombre y rango. `BaselineRegionCollection.Remove(BaselineRegion)` **existe y funciona** (borrar pasó de 3 a 2 regiones) |
+| comportamiento | Línea de comandos con una expresión LISP larga (`Document.SendStringToExecute`) | AutoCAD 2027 | `ejecutar_comando` (lisp) | 2066 caracteres (unos 2370 envuelta) no terminaron en 60 s; por partes de menos de ~800, bien. El límite de 2048 de `Comando.LimiteLineaLisp` está **por verificar** |
+

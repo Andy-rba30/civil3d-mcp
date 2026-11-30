@@ -43,7 +43,10 @@ namespace Autodesk.Civil
     public enum SuperelevationCriticalStationType { }
     public enum SuperelevationAttainmentRegionType { }
     public enum SuperelevationCrossSegmentType { }
+    // 1.25.0 (regiones verificar): puntos de una línea característica (por verificar el nombre del valor)
+    public enum FeatureLinePointType { AllPoints, PIPoints, ElevationPoints }
     public enum SuperelevationTransitionRegionType { }
+    public enum SurfaceBoundaryType { Outer, Hide, Show, DataClip }
 }
 
 namespace Autodesk.Civil.Settings
@@ -257,6 +260,8 @@ namespace Autodesk.Civil.DatabaseServices
         public void PointLocation(double pk, double desplazamiento, double tol, ref double x, ref double y, ref double rumbo) { }
         // 1.8.0 (crear_alineamiento_desde_polilinea)
         public static ObjectId Create(Autodesk.Civil.ApplicationServices.CivilDocument doc, PolylineOptions opciones, string nombre, ObjectId sitio, ObjectId capa, ObjectId estilo, ObjectId etiquetas) => ObjectId.Null;
+        // 1.25.0 (landxml importar): eje vacío (por verificar; con AlignmentType se busca por reflexión)
+        public static ObjectId Create(Autodesk.Civil.ApplicationServices.CivilDocument doc, string nombre, ObjectId sitio, ObjectId capa, ObjectId estilo, ObjectId etiquetas) => ObjectId.Null;
         public AlignmentEntityCollection Entities => new AlignmentEntityCollection();
         public string SiteName => "";
         // 1.20.0 (listar_peralte, aplicar_peralte): confirmados en el catálogo (consulta de la orquestadora, 17/11/2026); por verificar
@@ -369,6 +374,12 @@ namespace Autodesk.Civil.DatabaseServices
         public int Count => 0;
         public AlignmentEntity GetEntityByOrder(int i) => new AlignmentEntity();
         public AlignmentArc AddFreeCurve(int anterior, int siguiente, double valor, CurveParamType tipoParametro, bool mayorDe180, CurveType tipoCurva) => new AlignmentArc();
+        // 1.25.0 (editar_alineamiento): usados en obra con ejecutar_codigo (28 y 29/11/2026); por verificar desde la herramienta
+        public AlignmentLine AddFixedLine(int previousEntityId, double distance) => new AlignmentLine();
+        // 1.25.0 (landxml importar): entidades fijas por puntos (por verificar)
+        public AlignmentLine AddFixedLine(Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
+        public AlignmentArc AddFixedCurve(Autodesk.AutoCAD.Geometry.Point3d passThroughPoint1, Autodesk.AutoCAD.Geometry.Point3d passThroughPoint2, double radius, bool isClockwise) => new AlignmentArc();
+        public AlignmentLine AddFixedLine(int previousEntityId, Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
     }
     public class Site : Entity { }
 
@@ -386,21 +397,42 @@ namespace Autodesk.Civil.DatabaseServices
         public void Rebuild() { }
         public double FindElevationAtXY(double x, double y) => 0;
         public GeneralSurfaceProperties GetGeneralProperties() => new GeneralSurfaceProperties();
+        public SurfaceOperationCollection Operations => new SurfaceOperationCollection();   // en la API real está en Surface
     }
     public class DefinicionConCuenta : IEnumerable { public int Count => 0; public IEnumerator GetEnumerator() => new List<object>().GetEnumerator(); }
     public class SurfaceOperationAddBreakline { }
-    public class SurfaceOperationPasteSurface { }
+    public class SurfaceOperationPasteSurface : SurfaceOperation { public ObjectId SurfaceId => ObjectId.Null; }
     public class SurfaceDefinitionBreaklines : DefinicionConCuenta
     {
         public SurfaceOperationAddBreakline AddStandardBreaklines(ObjectIdCollection ids, double midOrdinate, double maxDist, double weeding, double weedingAngle) => new SurfaceOperationAddBreakline();
     }
-    public class SurfaceDefinitionBoundaries : DefinicionConCuenta { }
-    public class SurfaceOperationCollection : DefinicionConCuenta { }
+    // 1.25.0 (corrección del uso real, 30/11/2026): como en la API real (catálogo e InspectC3D), SurfaceDefinitionBase<T>
+    // y SurfaceOperationCollection NO son enumerables: solo Count, el indexador y RemoveAt. Antes los sustitutos lo eran
+    // y foreach compilaba aquí, pero en Civil 3D daba una lista vacía. AddBoundaries se sigue llamando por reflexión.
+    public class SurfaceOperation : IDisposable { public bool Enabled { get; set; } public Guid Guid => Guid.Empty; public void Dispose() { } }
+    public class SurfaceBoundary { public SurfaceBoundaryType BoundaryType => SurfaceBoundaryType.Outer; public Point3dCollection Vertices => new Point3dCollection(); }
+    public class SurfaceOperationAddBoundary : SurfaceOperation, IEnumerable<SurfaceBoundary>
+    {
+        public string Name { get; set; }
+        public SurfaceBoundaryType BoundaryType => SurfaceBoundaryType.Outer;
+        public int Count => 0;
+        public SurfaceBoundary this[int i] => new SurfaceBoundary();
+        public IEnumerator<SurfaceBoundary> GetEnumerator() => new List<SurfaceBoundary>().GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+    public class SurfaceDefinitionBase<T> { public int Count => 0; public T this[int i] => default; public void RemoveAt(int i) { } }
+    public class SurfaceDefinitionBoundaries : SurfaceDefinitionBase<SurfaceOperationAddBoundary> { }
+    public class SurfaceOperationCollection
+    {
+        public int Count => 0;
+        public SurfaceOperation this[int i] => new SurfaceOperation();
+        public SurfaceOperation this[Guid g] => new SurfaceOperation();
+        public void RemoveAt(int i) { }
+    }
     public class TinSurface : Surface
     {
         public SurfaceDefinitionBreaklines BreaklinesDefinition => new SurfaceDefinitionBreaklines();
         public SurfaceDefinitionBoundaries BoundariesDefinition => new SurfaceDefinitionBoundaries();
-        public SurfaceOperationCollection Operations => new SurfaceOperationCollection();
         public SurfaceOperationPasteSurface PasteSurface(ObjectId id) => new SurfaceOperationPasteSurface();
         // 1.7.0 (crear_superficie_tin)
         public static ObjectId Create(Database db, string nombre) => ObjectId.Null;
@@ -472,7 +504,7 @@ namespace Autodesk.Civil.DatabaseServices
         public SubassemblyTargetToOption TargetToOption { get; set; }
         public bool UseSameSideTarget { get; set; }
     }
-    public class SubassemblyTargetInfoCollection : IEnumerable { public int Count => 0; public SubassemblyTargetInfo this[int i] => new SubassemblyTargetInfo(); public IEnumerator GetEnumerator() => new List<SubassemblyTargetInfo>().GetEnumerator(); }
+    public class SubassemblyTargetInfoCollection : IEnumerable { private SubassemblyTargetInfoCollection() { } internal static SubassemblyTargetInfoCollection Vacia() => new SubassemblyTargetInfoCollection(); public int Count => 0; public SubassemblyTargetInfo this[int i] => new SubassemblyTargetInfo(); public IEnumerator GetEnumerator() => new List<SubassemblyTargetInfo>().GetEnumerator(); }
     public class AppliedAssemblySetting
     {
         public double FrequencyAlongTangents { get; set; } public double FrequencyAlongCurves { get; set; }
@@ -483,7 +515,7 @@ namespace Autodesk.Civil.DatabaseServices
         public string Name { get; set; } public double StartStation { get; set; } public double EndStation { get; set; }
         public ObjectId AssemblyId { get; set; }
         public AppliedAssemblySetting AppliedAssemblySetting => new AppliedAssemblySetting();
-        public SubassemblyTargetInfoCollection GetTargets() => new SubassemblyTargetInfoCollection();
+        public SubassemblyTargetInfoCollection GetTargets() => SubassemblyTargetInfoCollection.Vacia();
         public void SetTargets(SubassemblyTargetInfoCollection c) { }
         public double[] AdditionalStations() => new double[0];
         public void AddStation(double pk, string descripcion) { }
@@ -508,6 +540,8 @@ namespace Autodesk.Civil.DatabaseServices
         public IEnumerable OffsetBaselineFeatureLinesCol => new List<BaselineFeatureLines>();
         // ronda E (tarea 7.3, seccion_corredor): confirmados en el catálogo (Baseline / BaseBaseline); por verificar
         public AppliedAssembly GetAppliedAssemblyAtStation(double station) => null;
+        // 1.25.0 (editar_rasante): cambiar la rasante de una línea base (usado en obra con ejecutar_codigo, 28/11/2026)
+        public void SetAlignmentAndProfile(ObjectId alignmentId, ObjectId profileId) { }
         public double[] SortedStations() => new double[0];
     }
     // ronda E (tarea 7.3, seccion_corredor): sección aplicada de un corredor; confirmados en el catálogo, por verificar

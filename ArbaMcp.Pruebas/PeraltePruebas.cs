@@ -703,5 +703,47 @@ namespace ArbaMcp.Pruebas
             Assert.StartsWith("No se pudo comprobar si los carriles del corredor 'Corredor 1' siguen el peralte del eje (ensamblaje: eWasErased). Míralo con listar_ensamblajes → parametros_detalle",
                 CarrilesPeralte.AvisoNoComprobado("Corredor 1", "ensamblaje", "eWasErased"));
         }
+
+        [Fact]
+        public void LaRegionDeListarPeralteValeParaEscribir()
+        {
+            // Validación de la 1.25.0 (F9): listar_peralte da In/Out (SuperelevationTransitionRegionType) y aplicar_peralte
+            // escribe SuperelevationAttainmentRegionType (BeginingAttainmentRegion/EndingAttainmentRegion, con la errata)
+            Assert.Equal("BeginingAttainmentRegion", Peralte.RegionDeTransicion("In"));
+            Assert.Equal("EndingAttainmentRegion", Peralte.RegionDeTransicion(" out "));
+            Assert.Equal("BeginingAttainmentRegion", Peralte.RegionDeTransicion("BeginningAttainmentRegion"));
+            Assert.Equal("BeginingAttainmentRegion", Peralte.RegionDeTransicion("BeginingAttainmentRegion"));
+            Assert.Equal("RegionA", Peralte.RegionDeTransicion("RegionA"));
+            Assert.Null(Peralte.RegionDeTransicion(null));
+            var curvas = Peralte.LeerCurvas(J("[{\"pi\": 1, \"estaciones\": [{\"progresiva\": 80, \"tipo\": \"TipoA\", \"region\": \"Out\", \"pendientes\": {\"S\": -2}}]}]"));
+            Assert.Equal("EndingAttainmentRegion", curvas[0].Estaciones[0].Region);
+        }
+
+        [Fact]
+        public void SoloBombeoTieneCambiosEnLosExtremos()
+        {
+            // Validación de la 1.25.0 (F10): antes/despues no traían las pendientes de BeginAlignment y EndAlignment
+            var antes = new PeralteLeido { Alineamiento = "Eje 2" };
+            foreach (var tipo in new[] { "BeginAlignment", "EndAlignment" })
+                antes.EstacionesDelEje.Add(new EstacionLeida { Tipo = tipo, Pendientes = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase) { ["LeftOutLaneCrossSlope"] = 0, ["RightOutLaneCrossSlope"] = 0 } });
+            var previstos = new[] { "BeginAlignment", "EndAlignment" }.Select(t => new BombeoExtremo
+            {
+                TipoContorno = t,
+                Pendientes = new List<KeyValuePair<string, double>> { new KeyValuePair<string, double>("LeftOutLaneCrossSlope", -2), new KeyValuePair<string, double>("RightOutLaneCrossSlope", -2) }
+            }).ToList();
+            var a = Peralte.PendientesDeContorno(antes);
+            var prev = Peralte.PendientesDeContorno(antes, previstos);
+            Assert.Equal(0.0, a["BeginAlignment.LeftOutLaneCrossSlope"]);
+            Assert.Equal(-2.0, prev["EndAlignment.RightOutLaneCrossSlope"]);
+            Assert.False(Verificacion.Igual(a, prev));
+
+            var despues = new PeralteLeido { Alineamiento = "Eje 2" };
+            foreach (var tipo in new[] { "EndAlignment", "BeginAlignment" })   // otro orden: da igual
+                despues.EstacionesDelEje.Add(new EstacionLeida { Tipo = tipo, Pendientes = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase) { ["RightOutLaneCrossSlope"] = -2, ["LeftOutLaneCrossSlope"] = -2 } });
+            Assert.True(Verificacion.Igual(prev, Peralte.PendientesDeContorno(despues)));
+            // Un extremo que no se escribe (con Motivo) no cambia la previsión
+            previstos[1].Motivo = "sin progresiva de contorno";
+            Assert.Equal(0.0, Peralte.PendientesDeContorno(antes, previstos)["EndAlignment.LeftOutLaneCrossSlope"]);
+        }
     }
 }

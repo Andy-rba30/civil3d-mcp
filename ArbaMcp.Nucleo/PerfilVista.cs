@@ -40,6 +40,19 @@ namespace ArbaMcp.Nucleo
     /// </summary>
     public static class PerfilVista
     {
+        /// <summary>
+        /// Validación de la 1.25.0 (F14): dónde va la vista, para el texto de 'accion' de crear_perfil_terreno_y_vista
+        /// (con ubicacion=vistas decía «a la derecha del eje» aunque el punto y el aviso eran los de las vistas).
+        /// </summary>
+        public static string TextoUbicacion(bool puntoAutomatico, string ubicacion, string vistaReferencia)
+        {
+            if (!puntoAutomatico) return " en el punto pedido";
+            if (!string.IsNullOrWhiteSpace(vistaReferencia)) return " a la derecha de la vista '" + vistaReferencia.Trim() + "'";
+            if (string.Equals((ubicacion ?? "").Trim(), "vistas", StringComparison.OrdinalIgnoreCase))
+                return " junto a las vistas de perfil del dibujo (a la derecha del eje si no hay ninguna)";
+            return " a la derecha del eje";
+        }
+
         /// <summary>Margen a la derecha de la extensión de referencia: el 10 % de su ancho, nunca menos de MargenMinimo.</summary>
         public const double FraccionMargen = 0.10;
         /// <summary>Margen mínimo (unidades del dibujo) cuando lo dibujado es muy estrecho o no tiene ancho.</summary>
@@ -110,6 +123,27 @@ namespace ArbaMcp.Nucleo
             if (!total.HasValue)
                 throw new InvalidOperationException("No se pudo calcular el punto de inserción automático: ni el alineamiento, ni sus vistas, ni el dibujo tienen una extensión legible. Pasa 'punto_insercion' con {\"x\": .., \"y\": ..}.");
             return new Punto2(total.Value.MaxX + Margen(total.Value.Ancho), total.Value.MinY);
+        }
+
+        /// <summary>
+        /// 1.25.0 (E, P§6): punto junto a otras vistas de perfil, no a la derecha del eje (en obra la vista caía encima de la
+        /// planta y la ortofoto). Con 'referencia' (una vista nombrada), a su derecha alineada por abajo; con 'vistas' (todas
+        /// las vistas de perfil del dibujo), a la derecha de la fila de abajo: x = el extremo derecho de las vistas cuyo borde
+        /// inferior está en la fila más baja (±la mitad del alto de la más baja) + margen; y = ese borde inferior. Así se sigue
+        /// la fila de vistas que ya hay sin pisar ninguna. Null si no hay ninguna vista legible.
+        /// </summary>
+        public static Punto2? PuntoJuntoAVistas(IEnumerable<Extension2?> vistas, Extension2? referencia)
+        {
+            if (referencia.HasValue && referencia.Value.EsValida)
+                return new Punto2(referencia.Value.MaxX + Margen(referencia.Value.Ancho), referencia.Value.MinY);
+            var l = new List<Extension2>();
+            foreach (var v in vistas ?? new Extension2?[0]) if (v.HasValue && v.Value.EsValida) l.Add(v.Value);
+            if (l.Count == 0) return null;
+            double minY = double.MaxValue, altoFila = 0;
+            foreach (var v in l) if (v.MinY < minY) { minY = v.MinY; altoFila = v.Alto; }
+            double tol = Math.Max(1, altoFila / 2), maxX = double.MinValue, ancho = 0;
+            foreach (var v in l) if (Math.Abs(v.MinY - minY) <= tol && v.MaxX > maxX) { maxX = v.MaxX; ancho = v.Ancho; }
+            return new Punto2(maxX + Margen(ancho), minY);
         }
 
         /// <summary>El 10 % del ancho, nunca menos de MargenMinimo.</summary>

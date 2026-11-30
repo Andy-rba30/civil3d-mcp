@@ -86,8 +86,16 @@ def test_esperar_plugin_hasta_que_arranca_y_releer_el_token(puente, tmp_path, mo
 
 
 # ---------------------------------------------------------------------------------------------- nombres retirados
-def test_tabla_de_retiradas_vacia_y_mecanismo_instalado(puente):
-    assert puente.HERRAMIENTAS_RETIRADAS == {}
+RETIRADAS_125 = {"dividir_region": "regiones", "establecer_rango_region": "regiones", "pegar_superficie": "superficie",
+                 "agregar_linea_rotura_superficie": "superficie", "agregar_contorno_superficie_corredor": "superficie",
+                 "exportar_landxml": "landxml"}
+
+
+def test_tabla_de_retiradas_y_mecanismo_instalado(puente):
+    """1.25.0: las herramientas absorbidas por otras con acciones, cada una con su sustituta (antes la tabla estaba vacía)."""
+    assert set(puente.HERRAMIENTAS_RETIRADAS) == set(RETIRADAS_125)
+    for viejo, nueva in RETIRADAS_125.items():
+        assert puente.HERRAMIENTAS_RETIRADAS[viejo].startswith(nueva + "(")
     assert puente.RETIRADAS_INSTALADAS_EN == "_tool_manager.call_tool"
     assert getattr(puente.mcp._tool_manager.call_tool, "_retiradas_instaladas", False) is True
     assert puente.instalar_retiradas(puente.mcp) == "_tool_manager.call_tool", "instalar dos veces no envuelve dos veces"

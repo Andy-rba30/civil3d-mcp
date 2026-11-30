@@ -93,6 +93,7 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public bool IsWriteEnabled => false;
         public void UpgradeOpen() { }
         public void DowngradeOpen() { }
+        public void Erase() { }   // 1.25.0 (crear_bordes_calzada reemplazar, regiones, editar_alineamiento borrar): API estable de AutoCAD
         public void Dispose() { }
     }
     // 1.10.0 (crear_rasante): diccionario de AutoCAD; la clave de un estilo es su nombre (DBDictionary.NameAt)
@@ -126,6 +127,8 @@ namespace Autodesk.AutoCAD.DatabaseServices
     }
     public class Polyline : Curve
     {
+        public Polyline() { }   // 1.25.0 (vertices sin polilínea previa): polilínea temporal
+        public void AddVertexAt(int index, Point2d pt, double bulge, double startWidth, double endWidth) { }
         public int NumberOfVertices => 0;
         public Point2d GetPoint2dAt(int i) => new Point2d();
         public Point3d GetPoint3dAt(int i) => new Point3d();
@@ -229,6 +232,11 @@ namespace Autodesk.AutoCAD.ApplicationServices
         public event CommandEventHandler CommandEnded;
         public event CommandEventHandler CommandCancelled;
         public event CommandEventHandler CommandFailed;
+        // 1.25.0 (ejecutar_comando con lisp=true): por verificar
+        public event EventHandler LispEnded;
+        public event EventHandler LispCancelled;
+        public object GetLispSymbol(string nombre) => null;
+        public void SetLispSymbol(string nombre, object valor) { }
     }
     public class DocumentCollectionEventArgs : EventArgs { public Document Document => new Document(); }
     public delegate void DocumentCollectionEventHandler(object sender, DocumentCollectionEventArgs e);

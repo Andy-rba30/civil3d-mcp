@@ -183,7 +183,32 @@ namespace ArbaMcp
         /// Deshacer), escritura con la copia terminada en una transacción, relectura en otra transacción y verificación
         /// (Peralte.Diferencias: si el dibujo no refleja lo pedido, error sin reintentar).
         /// </summary>
-        private static object AplicarPeralte(Escritura.Contexto ctx, string nombreAl, List<CurvaPeralte> curvas)
+        /// <summary>
+        /// 1.25.0 (A5): vacía el peralte del eje (reemplazar): quita las progresivas críticas de cada curva de peralte y las
+        /// que queden en la colección del eje salvo las de contorno (BeginAlignment, EndAlignment), de la última a la
+        /// primera, con SuperelevationCriticalStationCollection.RemoveAt (lo que se hizo en obra con ejecutar_codigo).
+        /// Devuelve cuántas quitó.
+        /// </summary>
+        private static int VaciarPeralte(CivAlignment al)
+        {
+            int n = 0;
+            foreach (var curva in al.SuperelevationCurves)
+            {
+                var col = curva.CriticalStations;
+                for (int i = col.Count - 1; i >= 0; i--) { col.RemoveAt(i); n++; }
+            }
+            var eje = al.SuperelevationCriticalStations;
+            for (int i = eje.Count - 1; i >= 0; i--)
+            {
+                string tipo = Seguro(() => eje[i].StationType.ToString(), null);
+                if (Peralte.TiposDeContorno.Any(t => string.Equals(t, tipo, StringComparison.OrdinalIgnoreCase))) continue;
+                eje.RemoveAt(i); n++;
+            }
+            return n;
+        }
+
+        private static object AplicarPeralte(Escritura.Contexto ctx, string nombreAl, List<CurvaPeralte> curvas,
+            List<int> pis = null, bool reemplazar = false, List<KeyValuePair<string, double>> soloBombeo = null)
         {
             var doc = ctx.Doc;
             Dictionary<string, object> antes, prevision;
@@ -200,10 +225,16 @@ namespace ArbaMcp
                 var al = (CivAlignment)tr.GetObject(idAl, ctx.Simular ? OpenMode.ForRead : OpenMode.ForWrite);
                 nombreReal = al.Name;
                 var actual = LeerPeralte(al, avisosLectura);
-                if (actual.TienePeralte) throw new ArgumentException(Peralte.MensajeYaTienePeralte(actual));
-                ctx.Avisos.AddRange(Peralte.ComprobarContraEje(curvas, TablaPiDelEje(al)));
+                var actualLeido = actual;
+                // 1.25.0 (A5): con 'pis' se escribe en un eje que ya tiene peralte en otras curvas; con 'reemplazar' se
+                // vacía antes; sin ninguno de los dos, como siempre, solo en un eje sin peralte
+                if (reemplazar) actual = PeralteParcial.TrasVaciar(actual);
+                else if (actual.TienePeralte && pis == null) throw new ArgumentException(Peralte.MensajeYaTienePeralte(actual) + " Para escribir solo en las curvas sin peralte pasa 'pis'; para vaciarlo y escribirlo de nuevo, reemplazar=true con confirmar_reemplazo.");
+                if (soloBombeo == null) ctx.Avisos.AddRange(Peralte.ComprobarContraEje(curvas, TablaPiDelEje(al)));
+                if (pis != null) ctx.Avisos.AddRange(PeralteParcial.ComprobarPis(curvas, pis, actual));
                 // Civil 3D crea con el eje una curva de peralte vacía por curva horizontal: se le añaden las progresivas (1.21.2)
-                Peralte.AsignarCurvasExistentes(curvas, actual);
+                if (reemplazar) PeralteParcial.AsignarCurvasPorSolape(curvas, actual);
+                else Peralte.AsignarCurvasExistentes(curvas, actual);
                 curvasAntes = actual.Curvas.Count;
                 // Los nombres de los enumerados se resuelven ya (también al simular): uno que no exista falla sin tocar nada
                 foreach (var c in curvas)
@@ -218,19 +249,35 @@ namespace ArbaMcp
                         + "): aplicar_peralte no lo usa; los valores son los pedidos.");
                 // Tarea 7.6: Civil 3D deja BeginAlignment y EndAlignment en 0 % y el corredor interpolaría de 0 al bombeo
                 // en las rectas de los extremos (−1.0417 % en el pk 100, 20/11/2026): se les pone el bombeo normal pedido
-                extremos = Peralte.BombeoEnExtremos(curvas, actual);
+                extremos = soloBombeo != null ? PeralteParcial.BombeoSolo(actual, soloBombeo) : Peralte.BombeoEnExtremos(curvas, actual);
+                if (pis != null && !reemplazar) extremos = PeralteParcial.FiltrarExtremos(extremos, curvas, actual);
                 foreach (var b in extremos) if (b.Motivo != null) ctx.Avisos.Add(b.Motivo);
-                antes = Peralte.Estado(actual);
+                antes = Peralte.Estado(actualLeido);
+                // validación de la 1.25.0 (F10): las pendientes de BeginAlignment y EndAlignment, en antes y despues
+                antes["bombeo_extremos"] = Peralte.PendientesDeContorno(actualLeido);
                 prevision = Peralte.Prevision(al.Name, curvas, curvasAntes);
+                prevision["bombeo_extremos"] = Peralte.PendientesDeContorno(actualLeido, extremos);
+                if (soloBombeo != null) prevision["tiene_peralte"] = false;
                 prevision["bombeo_en_extremos"] = extremos.Select(b => (object)b.ComoDiccionario()).ToList();
+                if (reemplazar)
+                {
+                    int quitar = actualLeido.NumeroEstacionesCurvas + actualLeido.NumeroEstacionesDelEjeSinContorno;
+                    prevision["vaciado"] = new Dictionary<string, object> { ["progresivas_que_se_quitan"] = quitar, ["curvas_vaciadas"] = actualLeido.NumeroCurvasConEstaciones };
+                    ctx.Avisos.Add("reemplazar=true: se quitan " + quitar + " progresivas críticas del eje '" + al.Name + "' antes de escribir las pedidas (confirmado con confirmar_reemplazo).");
+                }
                 if (ctx.Simular)
                 {
                     tr.Commit();
                     ctx.Avisos.AddRange(avisosLectura);
-                    return Escritura.Simulacion(ctx, antes, prevision, Peralte.Accion(nombreReal, curvas));
+                    return Escritura.Simulacion(ctx, antes, prevision, TextoAccionPeralte(nombreReal, curvas, pis, reemplazar, soloBombeo != null));
                 }
 
                 ctx.EsperarCopia();   // nunca se escribe sin copia terminada
+                if (reemplazar)
+                {
+                    int quitadas = VaciarPeralte(al);
+                    Historial.Registrar(HerramientaAplicarPeralte + ": reemplazar en '" + al.Name + "': " + quitadas + " progresivas críticas quitadas antes de escribir.");
+                }
                 foreach (var c in curvas)
                 {
                     Civ.SuperelevationCurve curvaPeralte;
@@ -295,6 +342,7 @@ namespace ArbaMcp
                 tr.Commit();
             }
             var despues = Peralte.Estado(leido);
+            despues["bombeo_extremos"] = Peralte.PendientesDeContorno(leido);   // validación de la 1.25.0 (F10)
             string rutaCopia = Verificacion.RutaDeCopia(ctx.Copia);
             var diferencias = Peralte.Diferencias(curvas, leido, out var extra);
             diferencias.AddRange(Peralte.DiferenciasExtremos(extremos, leido));
@@ -323,8 +371,18 @@ namespace ArbaMcp
                 ["curva"] = c.CurvaExistente,
                 ["origen"] = c.CurvaExistente != null ? "existente (la curva vacía que creó Civil 3D con el eje)" : "nueva (AddUserDefinedCurve)"
             }).ToList();
-            return Escritura.Resultado(ctx, antes, despues, Peralte.Esperado(curvas, curvasAntes), Peralte.Accion(nombreReal, curvas), datos);
+            var esperado = Peralte.Esperado(curvas, curvasAntes);
+            if (soloBombeo != null) esperado["tiene_peralte"] = false;   // solo los extremos: no son peralte
+            return Escritura.Resultado(ctx, antes, despues, esperado, TextoAccionPeralte(nombreReal, curvas, pis, reemplazar, soloBombeo != null), datos);
         }
+
+        /// <summary>
+        /// Texto de 'accion'. Validación final de la 1.25.0: la simulación de solo_bombeo decía «0 curvas de peralte (PI )
+        /// con 0 progresivas críticas»; ahora la simulación y la escritura dicen lo mismo.
+        /// </summary>
+        private static string TextoAccionPeralte(string eje, List<CurvaPeralte> curvas, List<int> pis, bool reemplazar, bool soloBombeo)
+            => soloBombeo ? "Poner el bombeo normal en BeginAlignment y EndAlignment del eje '" + eje + "' (solo_bombeo)"
+                : (reemplazar ? "Vaciar y reescribir el peralte. " : pis != null ? "Solo en los PI " + string.Join(", ", pis) + ". " : "") + Peralte.Accion(eje, curvas);
 
         // ------------------------------------------------------------------ registro
         private static void RegistrarPeralte()
@@ -384,14 +442,34 @@ namespace ArbaMcp
                 Parametros =
                 {
                     P("alineamiento", "string", "Nombre del alineamiento (eje) sin peralte; ver listar_alineamientos", true),
-                    P("curvas", "json", "Lista de curvas: [{\"pi\": 2, \"estaciones\": [{\"progresiva\": 105.2, \"tipo\": \"<tipo de progresiva crítica>\", \"region\": \"<región de transición>\", \"pendientes\": {\"<segmento>\": -2.0, \"<segmento>\": -2.0}}]}]. 'pi': número de PI de listar_pis (debe tener curva circular). 'tipo', 'region' (opcional) y los segmentos: nombres exactos de listar_peralte → enumerados. Pendientes en % con signo", true),
+                    P("curvas", "json", "Lista de curvas: [{\"pi\": 2, \"estaciones\": [{\"progresiva\": 105.2, \"tipo\": \"<tipo de progresiva crítica>\", \"region\": \"<región de transición>\", \"pendientes\": {\"<segmento>\": -2.0, \"<segmento>\": -2.0}}]}]. 'pi': número de PI de listar_pis (debe tener curva circular). 'tipo', 'region' (opcional) y los segmentos: nombres exactos de listar_peralte → enumerados; en 'region' vale también la que da listar_peralte en cada progresiva (In = BeginingAttainmentRegion, Out = EndingAttainmentRegion). Pendientes en % con signo. Obligatorio salvo con solo_bombeo"),
+                    P("pis", "json", "Desde 1.25.0: lista de PI, por ejemplo [3, 4, 5], para escribir solo en esas curvas en un eje que ya tiene peralte en otras. Cada PI debe estar sin peralte; avisa si su transición pisa la de una curva que ya lo tiene"),
+                    P("reemplazar", "boolean", "Desde 1.25.0: con true vacía TODO el peralte del eje (las progresivas críticas, salvo BeginAlignment y EndAlignment) y escribe el pedido. Exige confirmar_reemplazo"),
+                    P("confirmar_reemplazo", "string", "Con reemplazar=true: el nombre del eje, como confirmación explícita del usuario"),
+                    P("solo_bombeo", "boolean", "Desde 1.25.0: con true no escribe curvas: pone el bombeo normal en BeginAlignment y EndAlignment de un eje sin peralte (sin curvas, los carriles del corredor quedarían a 0 %). Necesita 'bombeo'"),
+                    P("bombeo", "number", "Con solo_bombeo: pendiente de los carriles en %, con signo negativo porque baja del eje al borde (por ejemplo -2); un valor positivo se rechaza"),
+                    P("bombeo_bermas", "number", "Con solo_bombeo, opcional: pendiente de las bermas en %, con signo negativo (por ejemplo -4; un valor positivo se rechaza); sin ella las bermas no se tocan"),
                     P("simular", "boolean", "Con true comprueba el pedido contra el eje y devuelve el peralte previsto sin tocar el dibujo (ni copia)")
                 },
                 Ejecutar = a => Escritura.Ejecutar(HerramientaAplicarPeralte, a, ctx =>
                 {
                     string nombreAl = Requerido(a, "alineamiento").Trim();
+                    bool soloBombeo = Bool(a, "solo_bombeo", false), reemplazar = Bool(a, "reemplazar", false);
+                    var pis = PeralteParcial.LeerPis(JsonArg(a, "pis"));
+                    if (reemplazar) PeralteParcial.ComprobarConfirmacion(nombreAl, Str(a, "confirmar_reemplazo"));
+                    if (soloBombeo)
+                    {
+                        if (Tiene(a, "curvas")) throw new ArgumentException("Con solo_bombeo=true no se pasan 'curvas': solo se pone el bombeo normal en los extremos del eje.");
+                        if (pis != null) throw new ArgumentException("'pis' y solo_bombeo no se combinan.");
+                        if (!Tiene(a, "bombeo")) throw new ArgumentException("Con solo_bombeo=true falta 'bombeo': la pendiente de los carriles en %, con signo (por ejemplo -2).");
+                        double? berma = Tiene(a, "bombeo_bermas") ? Num(a, "bombeo_bermas", 0) : (double?)null;
+                        PeralteParcial.ComprobarSignoBombeo(Num(a, "bombeo", 0), berma);   // auditoría de la 1.25.0 (H1)
+                        var pendientes = PeralteParcial.PendientesBombeo(Enum.GetNames(typeof(SuperelevationCrossSegmentType)), Num(a, "bombeo", 0), berma);
+                        return AplicarPeralte(ctx, nombreAl, new List<CurvaPeralte>(), null, reemplazar, pendientes);
+                    }
+                    if (!Tiene(a, "curvas")) throw new ArgumentException("Falta el parámetro obligatorio 'curvas' (o solo_bombeo=true con 'bombeo' para un eje sin curvas).");
                     var curvas = Peralte.LeerCurvas(JsonArg(a, "curvas"));
-                    return AplicarPeralte(ctx, nombreAl, curvas);
+                    return AplicarPeralte(ctx, nombreAl, curvas, pis, reemplazar);
                 })
             });
         }

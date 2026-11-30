@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ArbaMcp.Nucleo;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
@@ -211,6 +212,45 @@ namespace ArbaMcp
             catch { return null; }
         }
 
+        /// <summary>Todas las vistas de perfil del dibujo: (eje, nombre, extensión), por los ejes (Alignment.GetProfileViewIds).</summary>
+        private static List<(string eje, string nombre, Extension2? extension)> VistasPerfilDelDibujo(Transaction tr)
+        {
+            var l = new List<(string, string, Extension2?)>();
+            foreach (ObjectId idAl in CivilApplication.ActiveDocument.GetAlignmentIds())
+            {
+                if (!(tr.GetObject(idAl, OpenMode.ForRead) is CivAlignment al)) continue;
+                try
+                {
+                    foreach (ObjectId id in al.GetProfileViewIds())
+                        if (tr.GetObject(id, OpenMode.ForRead) is Civ.ProfileView v) l.Add((al.Name, v.Name, ExtensionDe(v)));
+                }
+                catch (Exception ex) { Historial.Registrar("Vistas de perfil de '" + al.Name + "': " + ex.Message); }
+            }
+            return l;
+        }
+
+        /// <summary>1.25.0 (E): punto junto a las vistas del dibujo (ubicacion = vistas) o a la derecha de una vista (vista_referencia); null = la regla del eje.</summary>
+        private static Punto2? PuntoJuntoAVistasDelDibujo(Transaction tr, string ubicacion, string referencia, List<string> avisos)
+        {
+            string u = (ubicacion ?? "").Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(referencia) && (u == "" || u == "eje")) return null;
+            if (u != "" && u != "eje" && u != "vistas") throw new ArgumentException("'ubicacion' debe ser 'eje' o 'vistas' (recibido: '" + ubicacion + "').");
+            var vistas = VistasPerfilDelDibujo(tr);
+            Extension2? ext = null;
+            if (!string.IsNullOrWhiteSpace(referencia))
+            {
+                var v = vistas.FirstOrDefault(x => string.Equals(x.nombre, referencia.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (v.nombre == null) throw new ArgumentException("No existe la vista de perfil '" + referencia + "'. Vistas del dibujo: " + (vistas.Count == 0 ? "ninguna" : string.Join(", ", vistas.Select(x => x.nombre))) + ". Usa listar_alineamientos con vistas_perfil=true.");
+                ext = v.extension;
+                if (!ext.HasValue) throw new ArgumentException("No se pudo leer la extensión de la vista '" + referencia + "' (Entity.GeometricExtents): pasa 'punto_insercion'.");
+            }
+            var p = PerfilVista.PuntoJuntoAVistas(vistas.Select(x => x.extension), ext);
+            if (p == null) { avisos.Add("No hay vistas de perfil en el dibujo: la vista va a la derecha del eje (ubicacion=eje)."); return null; }
+            avisos.Add(ext.HasValue ? "Vista a la derecha de '" + referencia + "', alineada por abajo: (" + Math.Round(p.Value.X, 3) + ", " + Math.Round(p.Value.Y, 3) + ")."
+                : "Vista junto a las " + vistas.Count + " vistas de perfil del dibujo, a la derecha de la fila de abajo: (" + Math.Round(p.Value.X, 3) + ", " + Math.Round(p.Value.Y, 3) + ").");
+            return p;
+        }
+
         /// <summary>Extensiones de las vistas de perfil que ya tiene el alineamiento (Alignment.GetProfileViewIds + Entity.GeometricExtents); null las no legibles.</summary>
         private static List<Extension2?> ExtensionesVistasPerfil(Transaction tr, CivAlignment al)
         {
@@ -312,6 +352,8 @@ namespace ArbaMcp
                     P("estilo_vista", "string", "Estilo de vista de perfil del dibujo. Si falta, el de la configuración del dibujo; si no existe, error con la lista"),
                     P("conjunto_bandas", "string", "Conjunto de bandas de vista de perfil del dibujo. Si falta, el de la configuración del dibujo; si no existe, error con la lista"),
                     P("punto_insercion", "json", "Esquina inferior izquierda de la vista: {\"x\": 1500, \"y\": 2000}. Si falta, se coloca a la derecha del eje y de sus vistas de perfil y la respuesta devuelve el punto usado"),
+                    P("ubicacion", "string", "Desde 1.25.0, sin punto_insercion: 'eje' (por defecto, a la derecha del eje y de sus vistas) o 'vistas' (junto a las vistas de perfil que ya hay en el dibujo, a la derecha de la fila de abajo, para no caer encima de la planta)"),
+                    P("vista_referencia", "string", "Desde 1.25.0, sin punto_insercion: nombre de una vista de perfil del dibujo; la nueva va a su derecha, alineada por abajo"),
                     P("simular", "boolean", "Con true comprueba alineamiento, superficie, nombres libres, estilos y conjuntos, calcula el punto de inserción y devuelve lo previsto sin tocar el dibujo (ni copia)")
                 },
                 Ejecutar = a => Escritura.Ejecutar(HerramientaCrearPerfilVista, a, ctx =>
@@ -348,7 +390,7 @@ namespace ArbaMcp
 
                     return Escritura.CrearObjeto(ctx, new Escritura.Creacion
                     {
-                        Accion = "Crear el perfil de terreno '" + nombrePerfil + "' del alineamiento '" + nombreAl + "' sobre la superficie '" + nombreSu + "' y su vista de perfil '" + nombreVista + "'" + (puntoAutomatico ? " a la derecha del eje" : " en el punto pedido"),
+                        Accion = "Crear el perfil de terreno '" + nombrePerfil + "' del alineamiento '" + nombreAl + "' sobre la superficie '" + nombreSu + "' y su vista de perfil '" + nombreVista + "'" + PerfilVista.TextoUbicacion(puntoAutomatico, Str(a, "ubicacion"), Str(a, "vista_referencia")),
                         Antes = tr =>
                         {
                             idAl = BuscarAlineamiento(tr, nombreAl);          // "No existe el alineamiento 'X'. Usa listar_alineamientos."
@@ -368,7 +410,7 @@ namespace ArbaMcp
                             idCapa = CapaParaPerfiles(tr, db, ctx.Avisos);
                             try { capaPerfil = ((LayerTableRecord)tr.GetObject(idCapa, OpenMode.ForRead)).Name; } catch { capaPerfil = null; }
                             // Sin punto pedido: a la derecha del eje y de sus vistas de perfil (1.14.1; antes, del dibujo entero)
-                            punto = puntoPedido ?? PuntoAutomaticoDelEje(tr, db, al, false, ctx.Avisos);
+                            punto = puntoPedido ?? PuntoJuntoAVistasDelDibujo(tr, Str(a, "ubicacion"), Str(a, "vista_referencia"), ctx.Avisos) ?? PuntoAutomaticoDelEje(tr, db, al, false, ctx.Avisos);
                             return new Dictionary<string, object> { ["alineamiento"] = al.Name, ["superficie"] = su.Name, ["perfil_existe"] = false, ["vista_existe"] = false };
                         },
                         Prevision = tr =>
