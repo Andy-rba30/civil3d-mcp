@@ -1275,3 +1275,28 @@ si una no existe, el campo queda vacío y no falla. Ningún miembro nuevo con en
 Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos R).
 
 | Tipo | Firma | En el catálogo | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `ProfileEntityCollection.Clear() → void` | sí | `editar_rasante` (`mismo_objeto`, `metodo` = `clear`) | por verificar: que vacía también los PVI (`PVIs.Count` = 0 después) y que se puede en un perfil de bordillo de retorno |
+| método | `ProfileEntityCollection.Remove(ProfileEntity entity) → void` | sí | `editar_rasante` (`metodo` = `remove_at`, las curvas) | por verificar |
+| método | `ProfileEntityCollection.RemoveAt(int index) → void` | sí | `editar_rasante` (`metodo` = `remove_at`, las tangentes desde la última) | por verificar |
+| método | `ProfilePVICollection.RemoveAt(int index) → void` | sí (también hay `RemoveAt(double station, double elevation)`) | `editar_rasante` (`metodo` = `remove_at`, solo si quedan PVI) | por verificar |
+| propiedad | `ProfileEntityCollection.Count`, `ProfilePVICollection.Count` (`int`, lectura) | sí | `editar_rasante` (comprobar que el perfil quedó vacío) | por verificar |
+| método | `ProfilePVICollection.AddPVI(double station, double elevation)`, `ProfileEntityCollection.AddFreeSymmetricParabolaByPVIAndCurveLength(ProfilePVI, double)`, `AddFreeCircularCurveByPVIAndLength(ProfilePVI, double)` | sí | `editar_rasante` (`mismo_objeto`) | validados sobre un perfil **nuevo** (1.10.0); por verificar sobre un perfil **vaciado** que ya existía |
+| enumerado | `Autodesk.Civil.DatabaseServices.ProfileType` (texto de `ToString()`) | el tipo sí, los valores no | `editar_rasante` | por verificar: `EG` y `FG` ya vistos; el texto de un bordillo de retorno (¿`CurbReturn`?) y de los «Niveles ajustados» de Vehicle Tracking, sin ver. Solo se compara con `EG` (rechazo) y `FG` |
+| propiedad | `ObjectId.Handle` (AutoCAD) | — | `editar_rasante` (relectura del handle) | API estable, ya usada en el plugin |
+
+## 1.26.0, bloque 7 (B-7.1): `crear_ensamblaje` con `accion=reemplazar_pieza` (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos N).
+
+| Miembro | Firma (catálogo `memoria-firma`) | Confirmado en el catálogo | Estado | Qué hay que verificar |
+|---|---|---|---|---|
+| `Assembly.ReplaceSubassembly` | `void ReplaceSubassembly(ObjectId subassemblyId, ObjectId targetSubassemblyId)` | sí (sin descripción) | por verificar | Se llama `(nueva, vieja)` por el nombre de los argumentos, como `InsertSubassemblyBefore(subassemblyId, targetSubassemblyId)`. Qué hace con la vieja (¿la borra o la deja suelta?), con las piezas que colgaban de ella, con el lado y los parámetros de la nueva, y si se deshace al abortar la transacción (simulación) y con `_.UNDO 1` |
+| `SubassemblyGenerator.ProjectOrAssemblyName` | `string ProjectOrAssemblyName { get; set; }` | sí | por verificar | Que en una pieza de Subassembly Composer traiga la ruta del `.pkt` (lo usa `pkt_actual`); en una de la paleta, qué trae |
+| `Subassembly.IsFromSubassemblyComposer` | `bool IsFromSubassemblyComposer { get; }` | sí | por verificar | `true` en las piezas PKT |
+| `Subassembly.HasParentAssembly` | `bool HasParentAssembly { get; }` | sí | por verificar | Solo informa de la pieza vieja tras el reemplazo (`en_un_ensamblaje`) |
+
+Ya usados antes y sin cambios: `SubassemblyCollection.ImportStockSubassembly` / `ImportSACSubassembly` /
+`GetSubassemblyIdsByName`, `Subassembly.Side` / `HasSide` / `SubassemblyHookTo` / `GeometryGenerator`,
+`Param*.Value`, `AssemblyGroup.GetSubassemblyIds`, `Assembly.Location`, `ObjectId.IsErased` (AutoCAD, estable). Los cuatro
+nuevos están en `herramientas-dev/CompilarSinCivil/Stubs/Civil3D.cs`. Ningún valor de enumerado nuevo.

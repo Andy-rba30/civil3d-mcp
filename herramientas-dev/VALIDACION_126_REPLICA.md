@@ -164,6 +164,76 @@ Tracking, mejor: paso R.8.
    - 8d. Si la glorieta tiene «Niveles ajustados»: lo mismo (8a–8c) con su perfil y anota su `tipo`.
    - 8e. Si 8c falla en el vaciado con `clear`, repite 8c con `"metodo": "remove_at"` y copia los dos errores literales.
 
+### N. Reemplazar una pieza de ensamblaje (B-7.1: `crear_ensamblaje` con `accion=reemplazar_pieza`)
+
+Sobre el dibujo de prueba de los requisitos (con un eje, su rasante y `Corredor 1`). Si una clase de la paleta no existe
+con ese nombre, usa la que dé el paso N.1 y anótalo.
+
+**N.1** **Qué escribir**: `listar_paleta_subensamblajes` `{"buscar":"Curb","parametros":true}`.
+   **Qué debería ver**: `Subassembly.BasicCurb` y `Subassembly.BasicCurbAndGutter` con sus claves. Anotar las claves
+   **comunes** (serán `parametros_copiados`) y las que solo tiene cada una (`por_defecto` y `perdidos`).
+**N.2** **Qué escribir**: `crear_ensamblaje` (real, `simular=false`) dos veces:
+   `{"nombre":"Ensamblaje 1","piezas":"[{\"id\":\"carril_d\",\"clase\":\"Subassembly.BasicLane\",\"lado\":\"derecha\",\"grupo\":\"Derecha\"},{\"id\":\"bordillo_d\",\"clase\":\"Subassembly.BasicCurb\",\"lado\":\"derecha\"},{\"id\":\"berma_d\",\"clase\":\"Subassembly.BasicShoulder\",\"lado\":\"derecha\"},{\"id\":\"carril_i\",\"clase\":\"Subassembly.BasicLane\",\"lado\":\"izquierda\",\"grupo\":\"Izquierda\"},{\"id\":\"bordillo_i\",\"clase\":\"Subassembly.BasicCurb\",\"lado\":\"izquierda\"}]"}`
+   y `{"nombre":"Ensamblaje 2","piezas":"[{\"id\":\"carril_d\",\"clase\":\"Subassembly.BasicLane\",\"lado\":\"derecha\",\"grupo\":\"Derecha\"},{\"id\":\"bordillo_d\",\"clase\":\"Subassembly.BasicCurb\",\"lado\":\"derecha\"}]"}`.
+   Después `asignar_ensamblaje_region` `{"corredor":"Corredor 1","linea_base":"<la de listar_corredores>","region":"0","ensamblaje":"Ensamblaje 1"}` y `reconstruir_corredor` `{"corredor":"Corredor 1"}`.
+   **Qué debería ver**: `listar_ensamblajes` con las dos piezas `BasicCurb` y `berma_d` enganchada en
+   `Ensamblaje 1 - bordillo_d`; `Ensamblaje 1` usado en `Corredor 1`.
+**N.3** ★ **Pieza que no existe** — **Qué escribir**: `crear_ensamblaje`
+   `{"accion":"reemplazar_pieza","ensamblaje":"Ensamblaje 2","pieza":"Ensamblaje 2 - no_existe","clase":"Subassembly.BasicCurbAndGutter"}`.
+   **Qué debería ver**: error literal que empieza «El ensamblaje 'Ensamblaje 2' no tiene la pieza
+   'Ensamblaje 2 - no_existe'. Sus piezas: Ensamblaje 2 - carril_d (Subassembly.BasicLane, derecha, grupo 'Derecha');
+   Ensamblaje 2 - bordillo_d (Subassembly.BasicCurb, derecha, grupo 'Derecha'). No se cambió nada. Usa
+   listar_ensamblajes.». Ningún archivo nuevo en `backups\`, ninguna entrada nueva en el menú Deshacer, una línea con
+   `"ok": false` en `mcp_log.jsonl`. Repetir con `"ensamblaje":"todos","clase_actual":"Subassembly.NoExiste"` →
+   «Ningún ensamblaje del dibujo tiene piezas de la clase 'Subassembly.NoExiste'. Piezas por ensamblaje: ...».
+**N.4** ★ **Simulación** — **Qué escribir**: `crear_ensamblaje`
+   `{"accion":"reemplazar_pieza","ensamblaje":"todos","clase_actual":"Subassembly.BasicCurb","clase":"Subassembly.BasicCurbAndGutter","simular":true}`.
+   **Qué debería ver**: `simulado: true`; `antes` con `"Ensamblaje 1 / grupo 1 'Derecha' / pieza 2": "Ensamblaje 1 - bordillo_d"`,
+   `"Ensamblaje 1 / grupo 2 'Izquierda' / pieza 2": "Ensamblaje 1 - bordillo_i"` y
+   `"Ensamblaje 2 / grupo 1 'Derecha' / pieza 2": "Ensamblaje 2 - bordillo_d"`; `despues` con
+   `Ensamblaje 1 - BasicCurbAndGutter`, `Ensamblaje 1 - BasicCurbAndGutter_i` y `Ensamblaje 2 - BasicCurbAndGutter`;
+   `datos.no_coincide: []`; en cada `datos.reemplazos[]`: `pieza_nueva.clase` `Subassembly.BasicCurbAndGutter`, el
+   `lado` de la vieja, `orden: 2`, `engancha_en` el carril de su lado, `parametros_copiados` = las claves comunes del
+   paso 1, `por_defecto` y `perdidos` con el resto; en el de `bordillo_d` de `Ensamblaje 1`,
+   `piezas_enganchadas: ["Ensamblaje 1 - berma_d"]`; `corredores_afectados` con
+   `{"corredor":"Corredor 1", ..., "ensamblaje":"Ensamblaje 1"}` y su aviso. `datos.copia` con la ruta en `backups\`
+   (`..._crear_ensamblaje.dwg`; reutilizada si el `.dwg` no cambió) y una entrada «Grupo de comandos» en Deshacer (sin
+   efectos), como la simulación de crear.
+   **Anotar** `ajustes_tras_reemplazar` (vacío = `ReplaceSubassembly` respeta lado y parámetros) y
+   `pieza_vieja.borrada_del_dibujo` / `en_un_ensamblaje`.
+   ★ Justo después, `listar_ensamblajes`: **nada cambió** (siguen `bordillo_d`/`bordillo_i`, ninguna
+   `BasicCurbAndGutter`). Si cambió algo, `ReplaceSubassembly` no se deshace al abortar: parar y avisar.
+**N.5** ★ **Reemplazo real** — **Qué escribir**: lo mismo con `"simular":false`.
+   **Qué debería ver**: `simulado: false`, `cambios` con las tres posiciones, `antes`/`despues` como en el paso 4,
+   `copia` con la ruta en `backups\`, los mismos `datos.reemplazos[]` y `corredores_afectados`. Una sola entrada nueva
+   «Grupo de comandos» en el menú Deshacer.
+**N.6** ★ **Relectura independiente** — `listar_ensamblajes`: en `Ensamblaje 1`, grupo `Derecha`: `carril_d`,
+   `Ensamblaje 1 - BasicCurbAndGutter` (`clase` `Subassembly.BasicCurbAndGutter`, `lado` derecha, `engancha_en`
+   `Ensamblaje 1 - carril_d`), `berma_d` con `engancha_en` `Ensamblaje 1 - BasicCurbAndGutter`; grupo `Izquierda`:
+   `carril_i` y `Ensamblaje 1 - BasicCurbAndGutter_i` (izquierda). En `Ensamblaje 2`, `Ensamblaje 2 - BasicCurbAndGutter`.
+   Ningún `bordillo_*`. Mirar en el Prospector (Subensamblajes) si los `bordillo_*` viejos siguen sueltos y anotarlo.
+**N.7** **Corredor** — `estado_corredor` `{"corredor":"Corredor 1"}` → desactualizado; `reconstruir_corredor` → ok;
+   `seccion_corredor` en una progresiva → la pieza nueva con sus códigos (los de cuneta y bordillo). En pantalla, la
+   sección del corredor con la cuneta.
+**N.8** ★ **Deshacer** — `_.UNDO 1` sin zoom ni encuadre entre medias (con `ejecutar_comando` o a mano) y `listar_ensamblajes`:
+   vuelven `bordillo_d`/`bordillo_i` en su sitio, con `berma_d` enganchada en `bordillo_d`, y ninguna `BasicCurbAndGutter`.
+**N.9** **Parámetros pedidos sin conservar** — `crear_ensamblaje`
+   `{"accion":"reemplazar_pieza","ensamblaje":"Ensamblaje 2","pieza":"Ensamblaje 2 - bordillo_d","clase":"Subassembly.BasicCurbAndGutter","parametros":"{\"<una clave double de BasicCurbAndGutter del paso 1>\":0.5}","conservar_parametros":false,"simular":true}`.
+   **Qué debería ver**: `parametros_pedidos` con esa clave en 0.5; `parametros_copiados: {}`; en `perdidos`, las claves
+   comunes con `"motivo": "conservar_parametros=false"`. Con una clave que no existe, error «Ensamblaje 'Ensamblaje 2',
+   pieza 'Ensamblaje 2 - bordillo_d': Pieza nueva: La pieza no tiene el parámetro '...'. Parámetros (clave (nombre
+   visible)): ...».
+**N.10** ★ **PKT por versión** — `generar_pkt` dos veces, `C:\Proyectos\BordilloA.pkt` y `C:\Proyectos\BordilloB.pkt`, con
+    `{"nombre":"BordilloPruebaA","parametros":[{"nombre":"Alto","tipo":"double","por_defecto":0.15},{"nombre":"Ancho","tipo":"double","por_defecto":0.15}],"pasos":[{"punto":"P1","codigos":["Bordillo"]},{"punto":"P2","desde":"P1","dx":"0","dy":"Alto"},{"punto":"P3","desde":"P2","dx":"Ancho","dy":"0"},{"enlace":"L1","de":"P1","a":"P2","codigos":["Top"]},{"enlace":"L2","de":"P2","a":"P3","codigos":["Top"]}]}`
+    y la B igual con `"nombre":"BordilloPruebaB"`, `Alto` 0.20 y un tercer parámetro `{"nombre":"Bisel","tipo":"double","por_defecto":0.02}`.
+    `crear_ensamblaje` `Ensamblaje 3` con `carril_d` (BasicLane, grupo `Derecha`) y
+    `{"id":"bordillo_d","pkt":"C:\\Proyectos\\BordilloA.pkt","lado":"derecha","parametros":{"Alto":0.18}}`. Después
+    `{"accion":"reemplazar_pieza","ensamblaje":"Ensamblaje 3","pkt_actual":"BordilloA.pkt","pkt":"C:\\Proyectos\\BordilloB.pkt","simular":true}`.
+    **Qué debería ver**: `parametros_copiados` `{"Alto": 0.18, "Ancho": 0.15}`, `por_defecto` `{"Bisel": 0.02}`,
+    `perdidos: []`, `no_coincide: []`. Si responde «Ningún ensamblaje del dibujo tiene piezas del PKT 'BordilloA.pkt'»,
+    **copiar el `origen:` de la pieza** del mensaje: es lo que trae `ProjectOrAssemblyName` (decide cómo buscar por PKT).
+    Repetir con `"simular":false` y `listar_ensamblajes`.
+
 ---
 
 # Parte B: réplica del diseño de referencia
@@ -236,7 +306,7 @@ Tracking, mejor: paso R.8.
 | Paso | Qué se pide | Criterio |
 |---|---|---|
 | 5.1 | `crear_ensamblaje` de cada ensamblaje del inventario (piezas de paleta y PKT de `entradas/`) | `listar_ensamblajes`: mismas piezas, clase, lado, enganche y parámetros (±0,0001) |
-| 5.2 | `reemplazar_subensamblaje` de una pieza por su versión PKT nueva (B-7.1) | La pieza cambia; enganche y parámetros comunes iguales |
+| 5.2 | `crear_ensamblaje` `accion=reemplazar_pieza` de una pieza por su versión PKT nueva (`pkt_actual` y `pkt`; B-7.1, pasos N) | La pieza cambia; enganche y parámetros comunes iguales |
 
 ## Fase 6: corredores
 
