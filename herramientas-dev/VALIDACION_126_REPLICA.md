@@ -234,6 +234,135 @@ con ese nombre, usa la que dé el paso N.1 y anótalo.
     **copiar el `origen:` de la pieza** del mensaje: es lo que trae `ProjectOrAssemblyName` (decide cómo buscar por PKT).
     Repetir con `"simular":false` y `listar_ensamblajes`.
 
+### S. Superficies (B-1.1, B-1.2, B-8.1, B-8.2, B-8.3 y B-5.2: acciones nuevas de `superficie`)
+
+**Qué abrir:** Civil 3D 2027 con una **copia** del dibujo de prueba del flujo vial (`C:\Proyectos\prueba\prueba_superficies.dwg`:
+TIN `Terreno` creada con `crear_superficie_tin` desde `puntos_prueba.csv`, `Corredor 1` con su Datum y el VOL
+`Corredor 1 - Volumen` de `calcular_volumenes`), guardado en disco; el plugin de esta rama con `ARBAMCP`; el agente con
+el MCP `civil3d`. Preparar en `C:\Proyectos\prueba\` dos DEM GeoTIFF de la misma zona: `dem_a.tif` (por ejemplo, exportado
+de `Terreno` con «Exportar superficie a DEM» de Civil 3D) y `dem_b.tif` (el mismo con las cotas 1 m más altas), y
+`puntos_prueba_2.csv` (copia de `puntos_prueba.csv` con todas las cotas +1). Tras cada escritura real, mirar el menú
+Deshacer (**una** entrada «Grupo de comandos») y `backups\` (un archivo `prueba_superficies_<AAAAMMDD_HHMMSS>_superficie.dwg`
+o la copia reutilizada, con `copia.reutilizada: true`). Las lecturas y simulaciones no dejan ni entrada ni archivo.
+Los decisivos van con ★.
+
+#### S.1 ★ — `operaciones` (solo lectura)
+- **Qué escribir:** `superficie` con `{"accion":"operaciones","superficie":"Terreno"}`.
+- **Qué debería ver:** `ok: true`; `result.superficie: "Terreno"`, `tipo: "TIN"`, `handle` (anotarlo), `n_operaciones: 1`,
+  `firma: "archivo_puntos"`, `operaciones: [{"indice": 0, "tipo": "archivo_puntos", "clase": "SurfaceOperationAddPointFile",
+  "activa": true, "archivo": "puntos_prueba.csv", "ruta": "C:\\Proyectos\\prueba\\puntos_prueba.csv"}]`, `puntos` > 0 y
+  `extension`. **Ninguna** entrada nueva en Deshacer, **ningún** archivo nuevo en `backups\`, una línea `ok: true` en
+  `mcp_log.jsonl`. Si deja entrada en Deshacer, `EsLectura` no llegó al servidor.
+
+#### S.2 — `crear` y `dem` simulado
+- **Qué escribir:** `{"accion":"crear","superficie":"Terreno DEM"}`; después
+  `{"accion":"dem","superficie":"Terreno DEM","archivo":"C:\\Proyectos\\prueba\\dem_a.tif","simular":true}`.
+- **Qué debería ver:** `crear`: `datos.siguiente_paso` empieza por «Para un terreno desde un DEM (GeoTIFF de dron...), llama
+  ahora a superficie accion=dem». `dem` simulado: `simulado: true`, `cambios` con `n_dem` y `ultimo_dem`; `antes.n_dem: 0`,
+  `antes.ultimo_dem: null`, `despues.n_dem: 1`, `despues.ultimo_dem: "dem_a.tif"`; `archivo` con `nombre: "dem_a.tif"`,
+  `extension: ".tif"`, `bytes` = tamaño del archivo; `avisos` con «El número de puntos y la extensión solo se saben al
+  construir la superficie». Sin entrada en Deshacer ni copia.
+
+#### S.3 ★ — `dem` real
+- **Qué escribir:** `{"accion":"dem","superficie":"Terreno DEM","archivo":"C:\\Proyectos\\prueba\\dem_a.tif"}` (con
+  `timeout_s` 600 si el DEM es grande).
+- **Qué debería ver:** `simulado: false`, `mensaje: "Añadir el archivo DEM 'C:\Proyectos\prueba\dem_a.tif' a la superficie TIN
+  'Terreno DEM' y reconstruirla"`, `cambios` con `n_dem` (0 → 1), `ultimo_dem` (null → "dem_a.tif"), `puntos` (0 → N > 0) y
+  `extension`; **sin** el aviso «La superficie no ganó puntos». `copia.ruta` en `backups\`; una entrada en Deshacer. Después
+  `extension_superficie` de `Terreno DEM` parecida a la de `Terreno`, y `cota_superficie` en un punto interior parecida en las dos.
+  `_.UNDO 1` debe dejar `Terreno DEM` sin el DEM (`operaciones` con `n_operaciones: 0`); rehacer la llamada para seguir.
+
+#### S.4 — errores de `dem`
+- **Qué escribir:** (a) `{"accion":"dem","superficie":"Terreno DEM","archivo":"C:\\Proyectos\\prueba\\no_existe.tif"}`;
+  (b) `{"accion":"dem","superficie":"Terreno X","archivo":"C:\\Proyectos\\prueba\\dem_a.tif"}`;
+  (c) `{"accion":"dem","superficie":"Corredor 1 - Volumen","archivo":"C:\\Proyectos\\prueba\\dem_a.tif","simular":true}`.
+- **Qué debería ver:** (a) «No existe el archivo 'C:\Proyectos\prueba\no_existe.tif' en la PC de Civil 3D...»; (b) «No existe la
+  superficie 'Terreno X'. Un terreno nuevo desde un DEM son dos llamadas: superficie accion=crear con superficie='Terreno X' y
+  después accion=dem con 'archivo'. Usa listar_superficies...»; (c) «... es TinVolume: los archivos DEM se añaden a superficies
+  TIN...». Ninguno deja entrada en Deshacer ni archivo en `backups\` (comprobación previa).
+
+#### S.5 — `dem` con `cota_nula`
+- **Qué escribir:** `crear` `Terreno DEM 2` y `{"accion":"dem","superficie":"Terreno DEM 2","archivo":"C:\\Proyectos\\prueba\\dem_a.tif","cota_nula":-9999}`.
+- **Qué debería ver:** `mensaje` con «(cota nula -9999)», `n_dem` 0 → 1 y `puntos` > 0. En Prospector, la definición de
+  `Terreno DEM 2` muestra el DEM. (Opcional: lo mismo con `sistema_coordenadas` = el código del dibujo, que da
+  `extension_superficie` en `sistema_coordenadas.codigo`.)
+
+#### S.6 ★ — `reemplazar_datos` por nombre (B-1.2)
+- **Qué escribir:** primero `{"accion":"reemplazar_datos","superficie":"Terreno DEM","archivo":"C:\\Proyectos\\prueba\\dem_b.tif","simular":true}`
+  y después lo mismo sin `simular`. Antes, anotar `cota_superficie` de `Terreno DEM` en un punto interior y el `handle` del paso 1 de
+  `Terreno DEM` (`operaciones`).
+- **Qué debería ver:** simulación: `cambios` con `ruta` y `archivo` (`dem_a.tif` → `dem_b.tif`). Real: `simulado: false`,
+  `cambios` con `ruta` (`C:\Proyectos\prueba\dem_a.tif` → `C:\Proyectos\prueba\dem_b.tif`) y `archivo`; `datos.metodo: "nombre"`,
+  `datos.handle` = el anotado, `datos.mismo_objeto: true`; una entrada en Deshacer y la copia. `cota_superficie` en el mismo
+  punto ≈ 1 m más. `operaciones` sigue con `n_operaciones: 1` y `archivo: "dem_b.tif"`. **Si responde «sigue con el archivo
+  ...: Civil 3D no aceptó el cambio de nombre. Repite con metodo=quitar_y_anadir»**, anotarlo (DEMFileName no se puede escribir)
+  y seguir con el paso 7.
+
+#### S.7 ★ — `reemplazar_datos` con `quitar_y_anadir` y orden de la definición
+- **Qué escribir:** `{"accion":"elevar","superficie":"Terreno DEM","delta":0.5}` (para tener dos operaciones), `operaciones`
+  (debe dar `firma: "dem, elevar"`), y `{"accion":"reemplazar_datos","superficie":"Terreno DEM","operacion":"0","archivo":"C:\\Proyectos\\prueba\\dem_a.tif","metodo":"quitar_y_anadir"}`.
+- **Qué debería ver:** `simulado: false`, `cambios` con `ruta` y `archivo` (→ `dem_a.tif`), **sin** `firma` ni `handle` en
+  `cambios` (no cambiaron); `datos.metodo: "quitar_y_anadir"`, `datos.mismo_objeto: true`. `operaciones`: `0: dem 'dem_a.tif'`,
+  `1: elevar '0.5'` (la operación nueva volvió al índice 0: `MoveUp` sube hacia el índice 0). **Si sale «El dibujo no refleja el
+  cambio pedido en 'firma': se pidió 'dem, elevar' y ... tiene 'elevar, dem'»**, `MoveUp` va al revés: anotarlo (se corrige con
+  `MoveDown` o `SwapAt`). Una entrada en Deshacer; `_.UNDO 1` deja otra vez `dem_b.tif`.
+
+#### S.8 — `reemplazar_datos` en un archivo de puntos
+- **Qué escribir:** `{"accion":"reemplazar_datos","superficie":"Terreno","archivo":"C:\\Proyectos\\prueba\\puntos_prueba_2.csv"}`.
+- **Qué debería ver:** `cambios` con `ruta` y `archivo` (`puntos_prueba.csv` → `puntos_prueba_2.csv`), `datos.mismo_objeto: true`;
+  `cota_superficie` en un punto ≈ +1. `listar_corredores` / `estado_corredor` de `Corredor 1` sin objetivos rotos (siguen en
+  `Terreno`). Deshacer con `_.UNDO 1` antes del paso 9.
+
+#### S.9 ★ — `elevar`
+- **Qué escribir:** `{"accion":"elevar","superficie":"Terreno","delta":-0.08,"simular":true}` y después sin `simular`.
+  Antes, `cota_superficie` en un punto interior.
+- **Qué debería ver:** simulación: `cambios` con `n_elevar` (0 → 1), `ultimo_delta` (null → -0.08), `cota_minima` y `cota_maxima`
+  (las de antes − 0.08). Real: `mensaje: "Bajar la superficie 'Terreno' -0.08 m (TinSurface.RaiseSurface) y reconstruirla"`,
+  `cambios` con `n_elevar`, `ultimo_delta`, `cota_minima`, `cota_maxima` y `cotas_desplazadas` (→ true); `datos.delta: -0.08`,
+  `datos.tolerancia_cotas: 0.001`. `cota_superficie` en el mismo punto: 0.08 menos. `operaciones`: `firma: "archivo_puntos, elevar"`
+  y la operación 1 con `delta: -0.08`. Una entrada en Deshacer.
+- Error: `{"accion":"elevar","superficie":"Terreno","delta":0}` → «'delta' debe ser distinto de 0 ...», sin copia ni Deshacer.
+
+#### S.10 ★ — `activar_operacion`
+- **Qué escribir:** `{"accion":"activar_operacion","superficie":"Terreno","operacion":"elevar","activa":false}`; después
+  `{"accion":"activar_operacion","superficie":"Terreno","operacion":"1","activa":true}`; y sin `activa`.
+- **Qué debería ver:** la primera: `cambios` con `descripcion` (`1: elevar '-0.08'` → `1: elevar '-0.08' (desactivada)`) y
+  `activa` (true → false); `cota_superficie` vuelve a la de antes del paso 9. La segunda: `activa` false → true y la cota vuelve
+  a bajar 0.08. Sin `activa`: «Falta el parámetro obligatorio 'activa': true para activar la operación, false para
+  desactivarla.» sin copia ni Deshacer.
+
+#### S.11 ★ — `quitar_operacion`
+- **Qué escribir:** `{"accion":"quitar_operacion","superficie":"Terreno","operacion":"elevar","simular":true}` y después sin
+  `simular`. Y `{"accion":"quitar_operacion","superficie":"Corredor 1 - Top","operacion":"0","simular":true}` (si `Corredor 1 - Top`
+  existe).
+- **Qué debería ver:** real: `cambios` con `n_operaciones` (2 → 1), `firma` (`archivo_puntos, elevar` → `archivo_puntos`) y
+  `operaciones` (`["0: archivo_puntos 'puntos_prueba.csv'", "1: elevar '-0.08'"]` → `["0: archivo_puntos 'puntos_prueba.csv'"]`);
+  `datos.quitada: "1: elevar '-0.08'"`; `cota_superficie` como antes del paso 9; una entrada en Deshacer. La de la superficie de
+  corredor: si su operación 0 es `desde_corredor`, «La operación 0 es la que une la superficie a su corredor
+  (SurfaceOperationCreatedFromCorridor): no se quita...»; anotar los tipos que da `operaciones` en una superficie de corredor.
+
+#### S.12 ★ — `contorno` con `vertices` en una TIN (B-5.2)
+- **Qué escribir:** `{"accion":"contorno","superficie":"Terreno","vertices":[[1000,1950],[1300,1950],[1300,2050],[1000,2050],[1000,1950]],"tipo":"exterior","nombre":"Recorte prueba"}`
+  (las coordenadas deben caer dentro de `Terreno`: ajustarlas con `extension_superficie`).
+- **Qué debería ver:** `cambios` con `n_contornos` (+1) y `contornos` (con `"Recorte prueba [Outer]"` al final); `datos.vertices: 4`,
+  `datos.area: 30000`; `avisos` con «Se quitaron 1 vértices de 'vertices' repetidos o de cierre» y **sin** «No borres la
+  polilínea». `cota_superficie` en (1150, 2000) da cota y en un punto fuera del rectángulo, error de fuera de la superficie.
+  En pantalla, la superficie recortada al rectángulo; **ninguna polilínea nueva** en el dibujo. Una entrada en Deshacer.
+  **Si responde «Civil 3D no pudo añadir el contorno (...)»**, anotar el mensaje literal: puede que la sobrecarga de
+  `Point2dCollection` no quiera el vértice de cierre repetido (ver riesgos).
+- Errores (sin copia ni Deshacer): con `vertices` y `poligono` a la vez → «'vertices' y 'poligono' son excluyentes...»;
+  `[[0,0],[1,1],[2,2]]` → «... están alineados: el contorno tendría área nula...»; `[[0,0],[1,1]]` → «'vertices' necesita al
+  menos 3 puntos distintos...».
+
+#### S.13 ★ — `contorno` y `quitar_contorno` en una superficie de volumen (B-8.1)
+- **Qué escribir:** `inventario_dibujo` (o el volumen de `calcular_volumenes`) para anotar corte y relleno de
+  `Corredor 1 - Volumen`; `{"accion":"contorno","superficie":"Corredor 1 - Volumen","vertices":[[1100,1990],[1150,1990],[1150,2010],[1100,2010]],"tipo":"ocultar","nombre":"Puente"}`;
+  `{"accion":"operaciones","superficie":"Corredor 1 - Volumen"}`; y `{"accion":"quitar_contorno","superficie":"Corredor 1 - Volumen","contorno":"Puente"}`.
+- **Qué debería ver:** `contorno`: `ok: true` (en la 1.25.0 respondía «es TinVolumeSurface»), `cambios` con `n_contornos` (0 → 1)
+  y `contornos: ["Puente [Hide]"]`; en pantalla, el hueco del rectángulo en el VOL; corte y relleno algo menores. `operaciones`:
+  una operación `contorno` con `nombre: "Puente"` y `tipo_contorno: "Hide"`. `quitar_contorno`: `n_contornos` 1 → 0 y los
+  volúmenes de antes. Una entrada en Deshacer por cada escritura.
+
 ---
 
 # Parte B: réplica del diseño de referencia
@@ -275,7 +404,7 @@ con ese nombre, usa la que dé el paso N.1 y anótalo.
 
 | Paso | Qué se pide al MCP | Criterio de «pasa» |
 |---|---|---|
-| 1.1 | Crear `Terreno` desde el DEM de `entradas/` (`superficie` acción `dem`, B-1.1) | Mismo número de puntos y misma extensión; malla de 200 puntos con `cota_superficie` en lote: diferencia 0,000 m |
+| 1.1 | Crear `Terreno` desde el DEM de `entradas/` (`superficie` `accion=crear` y después `accion=dem`; B-1.1, pasos S) | Mismo número de puntos y misma extensión; malla de 200 puntos con `cota_superficie` en lote: diferencia 0,000 m |
 | 1.2 | Insertar la imagen de fondo con su georreferencia (B-2.1) | Esquinas de la imagen iguales a la referencia (±0,01 m) |
 
 ## Fase 2: ejes
@@ -330,8 +459,8 @@ con ese nombre, usa la que dé el paso N.1 y anótalo.
 |---|---|---|
 | 8.1 | Superficies Top y Datum de cada corredor | Malla de 1 m sobre cada corredor: ±0,001 m frente a la referencia |
 | 8.2 | Superficie de diseño compuesta y su Datum (`superficie crear` + `pegar`), con los contornos de ocultar (puente, islas) | Mismas operaciones en el mismo orden (inventario); malla ±0,001 m |
-| 8.3 | Superficies por capa: pegar y `superficie elevar` (B-8.2), huella de pavimento (B-8.5) como contorno | Mismo número de contornos; área de la huella ±0,1 m² |
-| 8.4 | Superficies de volumen (`calcular_volumenes`) y contornos en ellas si hace falta (B-8.1) | Corte, relleno y neto de cada VOL ±0,5 % frente a la referencia; ocultaciones del puente iguales |
+| 8.3 | Superficies por capa: pegar y `superficie` `accion=elevar` (B-8.2, pasos S), huella de pavimento (B-8.5) como contorno | Mismo número de contornos; área de la huella ±0,1 m² |
+| 8.4 | Superficies de volumen (`calcular_volumenes`) y contornos en ellas si hace falta (`superficie` `accion=contorno` en el VOL, con `poligono` o `vertices`; B-8.1, pasos S) | Corte, relleno y neto de cada VOL ±0,5 % frente a la referencia; ocultaciones del puente iguales |
 | 8.5 | `crear_secciones` (líneas de muestreo) | Mismo número de líneas, progresivas ±0,01 m y mismo ancho a izquierda y derecha |
 | 8.6 | Listas de materiales (B-11.1) | Cantidades por material ±0,5 % frente a la planilla del proyecto |
 

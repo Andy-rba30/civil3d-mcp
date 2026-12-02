@@ -1300,3 +1300,33 @@ Ya usados antes y sin cambios: `SubassemblyCollection.ImportStockSubassembly` / 
 `GetSubassemblyIdsByName`, `Subassembly.Side` / `HasSide` / `SubassemblyHookTo` / `GeometryGenerator`,
 `Param*.Value`, `AssemblyGroup.GetSubassemblyIds`, `Assembly.Location`, `ObjectId.IsErased` (AutoCAD, estable). Los cuatro
 nuevos están en `herramientas-dev/CompilarSinCivil/Stubs/Civil3D.cs`. Ningún valor de enumerado nuevo.
+
+## 1.26.0, bloques 2 y 4 (B-1.1, B-1.2, B-8.1, B-8.2, B-8.3, B-5.2): acciones nuevas de `superficie` (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026 y añadidos a los sustitutos; todos **por verificar** en Civil 3D
+(`VALIDACION_126_REPLICA.md`, pasos S).
+
+| Miembro | Firma (catálogo) | En el catálogo | Estado | Usado en |
+|---|---|---|---|---|
+| `TinSurface.DEMFilesDefinition` | `SurfaceDefinitionDEMFiles { get; }` | sí | por verificar | dem, reemplazar_datos |
+| `SurfaceDefinitionDEMFiles.AddDEMFile` | `(string filename)` → `SurfaceOperationAddDEMFile` | sí | por verificar | dem, reemplazar_datos (quitar_y_anadir) |
+| `SurfaceDefinitionDEMFiles.AddDEMFile` | `(string filename, bool useCustomNullElevation, double customeNullElevation)` | sí | por verificar | dem con `cota_nula` |
+| `SurfaceDefinitionDEMFiles.AddDEMFile` | `(string filename, string coordinateSystemCode, bool useCustomNullElevation, double customeNullElevation)` | sí | por verificar | dem con `sistema_coordenadas` |
+| `SurfaceDefinitionBase<T>.Count` / `Item[int]` | `int Count { get; }`, `T this[int]` | sí | por verificar (ya validado en `BoundariesDefinition`, 1.25.0) | dem (`n_dem`, `ultimo_dem`) |
+| `SurfaceOperationAddDEMFile.DEMFileName` | `string { get; set; }` | sí (rw) | por verificar (sobre todo el `set`) | reemplazar_datos (nombre) |
+| `SurfaceOperationAddDEMFile.CoordinateSystemCode`, `UseCustomNullElevation`, `CustomeNullElevation` | `string`, `bool`, `double` (solo lectura) | sí | por verificar | reemplazar_datos (quitar_y_anadir) |
+| `SurfaceOperationAddPointFile.PointFileName` | `string { get; set; }` | sí (rw) | por verificar (sobre todo el `set`) | reemplazar_datos (nombre) |
+| `SurfaceOperationAddPointFile.FileFormat`, `UseAdjustedElevation`, `ShouldTransformPointCoordinates`, `ShouldExpandCoordinateData` | `PointFileFormat`, `bool`, `bool`, `bool` (solo lectura) | sí | por verificar | reemplazar_datos (quitar_y_anadir) |
+| `SurfaceDefinitionPointFiles.AddPointFile` | `(string pointFilename, PointFileFormat pointFileFormat, bool useAdjustedElevation, bool shouldTransformPointCoordinate, bool shouldExpandCoordinateData)` | sí | por verificar (la de dos argumentos está validada desde 1.7.0) | reemplazar_datos (quitar_y_anadir) |
+| `PointFileFormat.Name` + `PointFileFormatCollection.GetPointFileFormats(db)` | `string`; `static (Database)` | sí | validados en 1.7.0 | reemplazar_datos (formato por nombre) |
+| `SurfaceOperationCollection.RemoveAt` | `void RemoveAt(int index)` | sí | por verificar | quitar_operacion, reemplazar_datos (quitar_y_anadir) |
+| `SurfaceOperationCollection.Item[int]` | `SurfaceOperation this[int]` | sí | validado en 1.25.0 (lectura) | reemplazar_datos, activar_operacion |
+| `SurfaceOperation.Enabled` | `bool { get; set; }` | sí (rw) | por verificar el `set` (la lectura sale en `inventario_dibujo`) | activar_operacion, reemplazar_datos |
+| `SurfaceOperation.MoveUp` | `void MoveUp()` | sí | por verificar (¿«arriba» = hacia el índice 0?) | reemplazar_datos (quitar_y_anadir) |
+| `TinSurface.RaiseSurface` | `SurfaceOperationRaise RaiseSurface(double deltaElevation)` | sí | por verificar | elevar |
+| `SurfaceOperationRaise.DeltaElevation` | `double { get; }` | sí | por verificar (se lee por reflexión en `OperacionesSuperficie`) | elevar (`ultimo_delta`) |
+| `Surface.BoundariesDefinition` | `SurfaceDefinitionBoundaries { get; }` (en `Surface`, no solo en `TinSurface`) | sí | por verificar en `TinVolumeSurface` | contorno, quitar_contorno en VOL |
+| `SurfaceDefinitionBoundaries.AddBoundaries` | `(Point2dCollection points, double midOrdinateDistance, SurfaceBoundaryType boundaryType, bool useNonDestructiveBreakline)` → `SurfaceOperationAddBoundary` | sí | por verificar (se llama por reflexión, como la de `ObjectIdCollection`) | contorno con `vertices` |
+| `GeneralSurfaceProperties.MinimumElevation` / `MaximumElevation` | `double` | sí | validado (`extension_superficie`) | elevar |
+
+Valores de enumerados: no se usa ninguno nuevo (`SurfaceBoundaryType` sigue con `Outer`, `Hide` y `Show`, por nombre).
