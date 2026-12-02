@@ -111,6 +111,16 @@ namespace ArbaMcp.Pruebas
             Assert.Equal(plan.LongitudTotal, replan.LongitudTotal, 6);
             Assert.Equal(3, replan.NumeroCurvas);
             Assert.NotNull(a.ComoDiccionario()["pis"]);
+            // el plan con el que el plugin lo crea (landxml importar)
+            var deImportar = LandXml.PlanDesdePis(a, out string motivo);
+            Assert.Null(motivo);
+            Assert.Equal(a.Longitud, deImportar.LongitudTotal, 6);
+            Assert.Equal(40, deImportar.Pis[0].EspiralEntradaAplicada, 6);
+            a.Longitud += 0.02;   // un archivo cuya longitud no cuadra con su geometría no se importa
+            Assert.Null(LandXml.PlanDesdePis(a, out motivo));
+            Assert.Contains("no es la del archivo", motivo);
+            Assert.Null(LandXml.PlanDesdePis(leido.Alineamientos[1], out motivo));
+            Assert.Contains("no tiene espirales", motivo);
             // el eje sin espirales sigue por el camino de siempre (sin EnPis)
             Assert.Null(leido.Alineamientos[1].EnPis);
             Assert.Equal(50, leido.Alineamientos[1].Longitud, 6);

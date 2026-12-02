@@ -321,6 +321,30 @@ namespace ArbaMcp.Nucleo
             return r;
         }
 
+        /// <summary>
+        /// El plan con el que el plugin crea un eje de LandXML con espirales (el mismo cálculo que
+        /// crear_alineamiento_desde_polilinea: Alineamiento.Planificar con sus PI, radios y espirales). Null con el motivo
+        /// si no se puede: no se pudo pasar a PI, alguna curva no cabe con ese cálculo o la longitud calculada no es la del
+        /// archivo (±Tolerancia): en esos casos el eje no se crea, para no dejar en el dibujo uno distinto del archivo.
+        /// </summary>
+        public static PlanAlineamiento PlanDesdePis(AlineamientoLandXml al, out string motivo)
+        {
+            motivo = null;
+            if (al.EnPis == null) { motivo = "no tiene espirales (se importa con AddFixedLine/AddFixedCurve)"; return null; }
+            if (al.EnPis.Motivo != null) { motivo = al.EnPis.Motivo; return null; }
+            PlanAlineamiento plan;
+            try { plan = Alineamiento.Planificar(al.EnPis.Vertices, 1.0, al.EnPis.Radios, al.ProgresivaInicial, al.EnPis.Espirales); }
+            catch (ArgumentException ex) { motivo = ex.Message; return null; }
+            var sinCurva = plan.Pis.Where(p => p.RadioPedido > 0 && !p.RadioAplicado.HasValue).ToList();
+            if (sinCurva.Count > 0) { motivo = "con el cálculo del plugin no cabe" + (sinCurva.Count == 1 ? "" : "n") + " " + string.Join("; ", sinCurva.Select(p => p.Aviso)); return null; }
+            if (!double.IsNaN(al.Longitud) && Math.Abs(plan.LongitudTotal - al.Longitud) > Tolerancia)
+            {
+                motivo = "la longitud calculada con los PI, radios y espirales (" + Num(plan.LongitudTotal) + ") no es la del archivo (" + Num(al.Longitud) + ", ±" + Num(Tolerancia) + ")";
+                return null;
+            }
+            return plan;
+        }
+
         /// <summary>Null si la espiral (o su ausencia) vale: clotoide, de entrada de recta a radio R, de salida de R a recta.</summary>
         private static string MotivoEspiral(ElementoLandXml e, bool entrada, double radio)
         {
