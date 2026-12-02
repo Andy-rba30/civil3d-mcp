@@ -73,9 +73,10 @@ def ruta_token() -> str:
 TIMEOUT_LECTURA = 30
 TIMEOUT_ESCRITURA = 120
 TIMEOUT_LARGO = 300
-# 1.26.0: inventario_dibujo (lee todo el dibujo) y superficie (un DEM de millones de puntos con dem o reemplazar_datos)
+# 1.26.0: inventario_dibujo (lee todo el dibujo), superficie (un DEM de millones de puntos con dem o reemplazar_datos) y
+# polilinea (desde_eje con decenas de miles de vértices, calculados dos veces: comprobación previa y escritura)
 HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx",
-                       "inventario_dibujo", "superficie"}
+                       "inventario_dibujo", "superficie", "polilinea"}
 HERRAMIENTAS_ESCRITURA_SIN_SIMULAR = {"ejecutar_comando", "abrir_dibujo"}
 
 
