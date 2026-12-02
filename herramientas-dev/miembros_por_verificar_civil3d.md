@@ -1330,3 +1330,27 @@ Confirmados en el catálogo de `memoria-firma` el 02/12/2026 y añadidos a los s
 | `GeneralSurfaceProperties.MinimumElevation` / `MaximumElevation` | `double` | sí | validado (`extension_superficie`) | elevar |
 
 Valores de enumerados: no se usa ninguno nuevo (`SurfaceBoundaryType` sigue con `Outer`, `Hide` y `Show`, por nombre).
+
+## 1.26.0, bloque 5 (B-5.1): herramienta `polilinea` (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; los nuevos, **por verificar** en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos P).
+
+| Firma | Confirmado en el catálogo | Estado |
+|---|---|---|
+| `Polyline3d(Poly3dType type, Point3dCollection vertices, bool closed)` con `Poly3dType.SimplePoly` | sí (el valor del enumerado no está en el catálogo) | ya usado en `superficie` rotura con corredor (abierta); **cerrada = true, por verificar** |
+| `Polyline()`, `Polyline.AddVertexAt(int, Point2d, double, double, double)` | sí | ya usados (`editar_alineamiento`, polilínea temporal); en el dibujo, por verificar |
+| `Polyline.Elevation` (escritura) | sí (`Double rw`) | **por verificar** |
+| `Polyline.Closed` (escritura) | sí (`Boolean rw`) | **por verificar** |
+| `Polyline.NumberOfVertices` | sí | ejecutado (1.8.0) |
+| `Polyline.GetPoint3dAt(int)` | sí | **por verificar** (¿da la z = `Elevation`?) |
+| `Polyline.Length`, `Polyline3d.Length` | sí | **por verificar** |
+| `Polyline3d.Closed` (lectura) | sí | **por verificar** |
+| `Polyline3d.GetEnumerator()` (recorre los `ObjectId` de los vértices) | sí (devuelve `IEnumerator`; el tipo de cada elemento no está en el catálogo) | **por verificar**; si falla, respaldo con `Curve.EndParam` y `Curve.GetPointAtParameter` (catálogo sí; por verificar) y aviso |
+| `PolylineVertex3d.Position` (lectura) | sí | **por verificar** |
+| `Entity.LayerId` (escritura), `Entity.Layer` (lectura), `LayerTable.Has`, `LayerTable.Add`, `BlockTableRecord.AppendEntity`, `Transaction.AddNewlyCreatedDBObject` | sí | ya usados (`AsegurarCapa`, roturas) |
+| `Alignment.PointLocation`, `StartingStation`, `EndingStation`; `Profile.ElevationAt`, `StartingStation`, `EndingStation`; `Surface.FindElevationAtXY` | sí | ejecutados (`pk_a_punto`, `cota_superficie`, volúmenes) |
+| `Alignment.SuperelevationCurves`, `SuperelevationCriticalStations`, `SuperelevationCriticalStation.Station`/`GetSlope` (lectura de `listar_peralte`) | sí | ejecutados (ronda D) |
+| `Alignment.GetCrossSlopeAtStation(double, SuperelevationCrossSegmentType, bool)` | sí | por verificar (tarea 7.4); aquí solo para el diagnóstico |
+
+Sustitutos añadidos en `herramientas-dev/CompilarSinCivil/Stubs/AutoCAD.cs`: `Polyline.Elevation`, `Polyline3d.Length` e
+`IEnumerable`, `Vertex` y `PolylineVertex3d.Position`.

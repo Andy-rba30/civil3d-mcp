@@ -50,7 +50,7 @@ dejan entrada en el menú Deshacer (en Civil 3D en español, las escrituras se v
 
 ### 0. Versión y herramientas
 
-`ping`. Esperado: `"version": "1.26.0"`. `tools/list` del puente: aparecen `inventario_dibujo` y `comparar_inventarios`.
+`ping`. Esperado: `"version": "1.26.0"`. `tools/list` del puente: aparecen `inventario_dibujo`, `polilinea` y `comparar_inventarios` (69 herramientas del plugin y 76 en total).
 
 ### I. Inventario y comparación (B-14.1)
 
@@ -363,6 +363,34 @@ Los decisivos van con ★.
   una operación `contorno` con `nombre: "Puente"` y `tipo_contorno: "Hide"`. `quitar_contorno`: `n_contornos` 1 → 0 y los
   volúmenes de antes. Una entrada en Deshacer por cada escritura.
 
+### P. Polilíneas (B-5.1: herramienta nueva `polilinea`)
+
+Dibujo genérico: una copia de un dibujo de prueba con el eje `Eje 1` (de 0 a unos 500 m, con al menos una curva), la
+superficie TIN `Terreno` que lo cubre, la rasante `Rasante 1` del eje y el peralte aplicado con `aplicar_peralte`
+(compruébalo con `listar_peralte`: `tiene_peralte: true`). Los pasos decisivos van con ★. Antes de cada escritura
+real, la simulación; después, la línea literal de `mcp_log.jsonl` con `Get-Content -Encoding UTF8`.
+
+**P.1** ★ **vertices 2D cerrada.** Qué escribir: `polilinea` `{"accion":"vertices","vertices":"[[1000,2000],[1100,2000],[1100,2050],[1000,2050],[1000,2000]]","cerrada":true,"capa":"Contornos","simular":true}` y después lo mismo sin `simular`.
+   Qué debería ver: en la simulación `simulado: true`, `despues.tipo: "2d"`, `n_vertices: 4`, `cerrada: true`, `longitud: 300`, `primer_punto: [1000, 2000, 0]`, `ultimo_punto: [1000, 2050, 0]` y el aviso «El último vértice repite el primero…»; ni copia ni entrada en Deshacer. En la real, `simulado: false`, `despues.handle` (hexadecimal), `despues.capa: "Contornos"`, `capa_existe: true` (en `cambios` si la capa no existía) y la misma geometría; un rectángulo cerrado de 100 × 50 en pantalla (`LIST` lo da como LWPOLYLINE cerrada en la capa `Contornos`); una entrada «Grupo de comandos» en Deshacer y un `.dwg` nuevo (o reutilizado) en `backups\`.
+**P.2** **vertices 3D.** Qué escribir: `{"accion":"vertices","vertices":"[[1000,2000,100],[1100,2000,102],[1200,2010,101]]"}`.
+   Qué debería ver: `tipo: "3d"`, `n_vertices: 3`, `cerrada: false`, `capa: "MCP_POLILINEAS"`, `longitud: 200.5237`, `primer_punto: [1000, 2000, 100]`, `ultimo_punto: [1200, 2010, 101]`; `LIST` da una polilínea 3D con esas z.
+**P.3** ★ **desde_eje, cota superficie.** Qué escribir: `{"accion":"desde_eje","eje":"Eje 1","desplazamiento":-12,"desde":0,"hasta":200,"paso":5,"cota":"superficie","superficie":"Terreno"}` (primero con `simular`).
+   Qué debería ver: `tipo: "3d"`, `n_vertices: 41`, `datos.calculo.progresivas: 41`, `muestra` con pk 0 … 200; la polilínea 3D a 12 m a la izquierda del eje, pegada al terreno. Comprobación: `pk_a_punto` (`Eje 1`, pk 100, desplazamiento −12) y `cota_superficie` en ese x, y deben dar el vértice de pk 100 de `muestra` (o un `ID` sobre el vértice) a ±0,001.
+**P.4** ★ **desde_eje, rasante + peralte.** Qué escribir: `{"accion":"desde_eje","eje":"Eje 1","desplazamiento":-8.4,"paso":0.25,"cota":"rasante","perfil":"Rasante 1","peralte":true,"simular":true}` y luego real.
+   Qué debería ver: `datos.calculo.segmento: "LeftOutLaneCrossSlope"` (o el nombre real del carril exterior izquierdo), `progresivas_criticas_en_rango` igual al número de progresivas críticas de `listar_peralte` dentro del eje, y `comprobacion_peralte.diferencia_maxima` ≤ 0,05 sin aviso. Comprobación a mano en un pk en mitad de una transición (por ejemplo entre `EndNormalCrown` y `BeginFullSuper`): z = cota de `pk_a_punto` con `perfil` + pendiente de `listar_peralte` con `progresivas` en ese pk / 100 × 8,4, a ±0,001 (si Civil 3D suaviza, la diferencia la explica `comprobacion_peralte`). Ver también que en cada progresiva crítica hay un vértice.
+**P.5** **desde_eje, rasante + pendiente transversal.** Qué escribir: `{"accion":"desde_eje","eje":"Eje 1","desplazamiento":3.6,"cota":"rasante","perfil":"Rasante 1","pendiente_transversal":-2,"progresivas_extra":"[105.2, 230]"}`.
+   Qué debería ver: z = rasante − 0,072 en todos los vértices; pk 105.2 y 230 en la lista de vértices (`muestra` no siempre los trae: compruébalo con `ID` o con `LIST`).
+**P.6** **desde_eje, cota constante.** Qué escribir: `{"accion":"desde_eje","eje":"Eje 1","desplazamiento":5,"desde":0,"hasta":100,"paso":10,"cota":"constante","valor_cota":100}`.
+   Qué debería ver: `n_vertices: 11`, todas las z en 100; `longitud` ≈ 100 si el tramo es recto.
+**P.7** ★ **Vértices sin cota.** Qué escribir: el paso 3 con un `desplazamiento` que salga de `Terreno` en parte del tramo; luego con `"omitir_sin_cota": true`.
+   Qué debería ver: primero error «N vértice(s) sin cota (fuera de la superficie 'Terreno'), en 0+…, …. No se crea nada. …», sin copia ni entrada en Deshacer (comprobación previa); después `ok` con el aviso «Se omitieron N vértice(s) sin cota…» y `calculo.omitidas_sin_cota: N`.
+**P.8** ★ **Como objetivo de corredor.** `asignar_objetivos` acepta polilíneas por handle (`ResolverObjetivo` → `IntentarHandle`) en objetivos de desplazamiento y de elevación. Qué escribir: `asignar_objetivos` `{"corredor":"Corredor 1","asignaciones":"[{\"linea_base\":\"<la de listar_corredores>\",\"region\":\"0\",\"subensamblaje\":\"<pieza izquierda>\",\"tipo\":\"desplazamiento\",\"objetivo\":\"<handle del paso 4>\"},{\"linea_base\":\"…\",\"region\":\"0\",\"subensamblaje\":\"<pieza izquierda>\",\"tipo\":\"elevacion\",\"objetivo\":\"<handle del paso 4>\"}]"}` y `reconstruir_corredor`.
+   Qué debería ver: `ok`, `listar_objetivos` con `tipo: "polilinea"` y `handle` igual al de la polilínea; tras reconstruir, `seccion_corredor` en un pk del tramo con el punto del borde a −8,4 y la z de la polilínea (±0,001).
+**P.9** **Como rotura y contorno.** Qué escribir: `superficie` `{"accion":"rotura","superficie":"<TIN de prueba>","polilineas":"[\"<handle del paso 2>\"]"}` y `superficie` `{"accion":"contorno","superficie":"<TIN de prueba>","poligono":"<handle del paso 1>","tipo":"ocultar"}`.
+   Qué debería ver: `n_lineas_rotura` +1 y `n_contornos` +1; `cota_superficie` dentro del rectángulo del paso 1 da error (oculto).
+**P.10** ★ **Deshacer.** Sin zoom entre medias, `_.UNDO 1` después del paso 6: la polilínea desaparece (`ID`/`LIST` sobre su handle ya no la encuentra; `polilinea` no tiene lectura propia: usa `inventario_dibujo` o `_.SELECT` en la capa). Una sola entrada de Deshacer por llamada.
+**P.11** **Errores sin tocar nada.** `{"accion":"desde_eje","eje":"Eje 1","cota":"constante","valor_cota":1,"paso":0.05}` → «'paso' es 0.05 m; el mínimo es 0.1 m.»; `{"accion":"vertices","vertices":"[[0,0],[1,1]]","capa":"A*B"}` → «… lleva '*', que AutoCAD no admite …»; peralte en un eje sin peralte → «El eje 'Eje 2' no tiene peralte …». Ninguno deja copia ni entrada en Deshacer.
+
 ---
 
 # Parte B: réplica del diseño de referencia
@@ -442,7 +470,7 @@ Los decisivos van con ★.
 | Paso | Qué se pide | Criterio |
 |---|---|---|
 | 6.1 | `crear_corredor` de cada corredor, con su plan de regiones (`regiones: [...]`) | `listar_regiones`: mismos rangos (±0,001 m), ensamblaje, frecuencias y estaciones adicionales |
-| 6.2 | Objetivos de cada región (`asignar_objetivos`), incluidas las polilíneas 3D de borde (B-5.1) | `listar_objetivos`: mismos objetivos por pieza |
+| 6.2 | Objetivos de cada región (`asignar_objetivos`), incluidas las polilíneas 3D de borde (`polilinea` `accion=desde_eje`; B-5.1, pasos P) | `listar_objetivos`: mismos objetivos por pieza |
 | 6.3 | `regiones verificar` en todos | Sin tramos sin objetivo, ni con lado equivocado, ni con ancho menor de 1 cm |
 | 6.4 | `seccion_corredor` en 30 progresivas repartidas (incluidas costuras, intersección y puente) | Puntos con código: desplazamiento y cota ±0,001 m |
 
