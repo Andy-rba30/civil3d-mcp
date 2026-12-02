@@ -64,24 +64,7 @@ namespace ArbaMcp
         {
             ObjectId id = CivProfile.CreateByLayout(nombre, idAl, idCapa, idEstilo, idEtiquetas);
             if (id.IsNull) throw new InvalidOperationException("Profile.CreateByLayout no devolvió la rasante '" + nombre + "'. Nada queda escrito.");
-            var pr = (CivProfile)tr.GetObject(id, OpenMode.ForWrite);
-            var pvisApi = new List<Civ.ProfilePVI>();
-            foreach (var p in plan.Pvis)
-            {
-                try { pvisApi.Add(pr.PVIs.AddPVI(p.Progresiva, p.Cota)); }
-                catch (Exception ex) { throw new InvalidOperationException("No se pudo añadir el PVI " + p.Numero + " (progresiva " + Math.Round(p.Progresiva, 4) + "): " + Raiz(ex).Message + ". Nada queda escrito."); }
-            }
-            for (int i = 0; i < plan.Pvis.Count; i++)
-            {
-                var p = plan.Pvis[i];
-                if (!p.LongitudAplicada.HasValue) continue;
-                try
-                {
-                    if (tipoCurva == Rasante.Circular) pr.Entities.AddFreeCircularCurveByPVIAndLength(pvisApi[i], p.LongitudAplicada.Value);
-                    else pr.Entities.AddFreeSymmetricParabolaByPVIAndCurveLength(pvisApi[i], p.LongitudAplicada.Value);
-                }
-                catch (Exception ex) { throw new InvalidOperationException("No se pudo crear la curva vertical del PVI " + p.Numero + ": " + Raiz(ex).Message + ". Nada queda escrito."); }
-            }
+            RellenarRasante((CivProfile)tr.GetObject(id, OpenMode.ForWrite), plan, tipoCurva);   // 1.26.0: el relleno, común con mismo_objeto
             return id;
         }
 
@@ -122,14 +105,7 @@ namespace ArbaMcp
             }
             if (idsTangentes.Count != plan.Tramos.Count)
                 throw new InvalidOperationException("Civil 3D creó " + idsTangentes.Count + " tangentes y se esperaban " + plan.Tramos.Count + "; nada queda escrito.");
-            var tipoParametro = ValorEnum<Civ.CurveParamType>("Radius");
-            var tipoCurva = ValorEnum<Civ.CurveType>("Compound");
-            foreach (var pi in plan.Pis)
-            {
-                if (!pi.RadioAplicado.HasValue) continue;
-                try { entidades.AddFreeCurve(idsTangentes[pi.Numero - 1], idsTangentes[pi.Numero], pi.RadioAplicado.Value, tipoParametro, false, tipoCurva); }
-                catch (Exception ex) { throw new InvalidOperationException("No se pudo crear la curva del PI " + pi.Numero + " (radio " + pi.RadioAplicado.Value + "): " + Raiz(ex).Message + ". Nada queda escrito; prueba con 'radios_por_pi' poniendo 0 en ese PI."); }
-            }
+            AnadirCurvasDelPlan(entidades, idsTangentes, plan);   // 1.26.0: AddFreeCurve o, con espirales, AddFreeSCS
             return id;
         }
 
@@ -159,7 +135,7 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = HerramientaEditarAlineamiento,
-                Descripcion = "Edita un eje existente (1.25.0). accion = 'prolongar' (longitud: alarga la última tangente con AlignmentEntityCollection.AddFixedLine(última, longitud), colineal; Civil 3D deja un PI de deflexión 0), 'recortar' (longitud: acorta la última tangente, AlignmentLine.Length), 'unir' (punto [x, y] o con = otro eje, cuyo inicio es el punto; radio opcional: una tangente nueva desde el final del eje hasta el punto y, con radio, una curva libre entre la última tangente y la nueva, con el radio exacto), 'borrar' (confirmar = el nombre del eje; borra también sus perfiles y vistas; error si una línea base de corredor lo usa; avisa de sus bordes), 'renombrar' (nombre) y 'reemplazar' (vertices [[x, y], ...] o handle/capa de una polilínea, radio y radios_por_pi, confirmar = el nombre: crea el eje nuevo con el mismo estilo, capa y conjunto de etiquetas, reproyecta sus rasantes (reproyectar_rasantes, por defecto true, como editar_rasante reproyectar), borra el viejo y le pone su nombre; error si una línea base lo usa). Todas: simular, copia, una entrada de Deshacer y relectura (longitud, entidades, curvas, perfiles). Después revisa con listar_pis; los bordes y las vistas de perfil del eje viejo hay que rehacerlos.",
+                Descripcion = "Edita un eje existente (1.25.0). accion = 'prolongar' (longitud: alarga la última tangente con AlignmentEntityCollection.AddFixedLine(última, longitud), colineal; Civil 3D deja un PI de deflexión 0), 'recortar' (longitud: acorta la última tangente, AlignmentLine.Length), 'unir' (punto [x, y] o con = otro eje, cuyo inicio es el punto; radio opcional: una tangente nueva desde el final del eje hasta el punto y, con radio, una curva libre entre la última tangente y la nueva, con el radio exacto), 'borrar' (confirmar = el nombre del eje; borra también sus perfiles y vistas; error si una línea base de corredor lo usa; avisa de sus bordes), 'renombrar' (nombre) y 'reemplazar' (vertices [[x, y], ...] o handle/capa de una polilínea, radio y radios_por_pi y, desde 1.26.0, clotoides con longitud_espiral, parametro_a o espiral_entrada/espiral_salida por PI, como crear_alineamiento_desde_polilinea; confirmar = el nombre: crea el eje nuevo con el mismo estilo, capa y conjunto de etiquetas, reproyecta sus rasantes (reproyectar_rasantes, por defecto true, como editar_rasante reproyectar), borra el viejo y le pone su nombre; error si una línea base lo usa). Todas: simular, copia, una entrada de Deshacer y relectura (longitud, entidades, curvas, perfiles). Después revisa con listar_pis; los bordes y las vistas de perfil del eje viejo hay que rehacerlos.",
                 Parametros =
                 {
                     P("accion", "string", "prolongar, recortar, unir, borrar, renombrar o reemplazar", true),
@@ -174,7 +150,9 @@ namespace ArbaMcp
                     P("vertices", "json", "reemplazar: los PI [[x, y], ...] del eje nuevo (o 'handle'/'capa' de una polilínea)"),
                     P("handle", "string", "reemplazar: polilínea de tangentes del eje nuevo"),
                     P("capa", "string", "reemplazar: capa con una sola polilínea de tangentes"),
-                    P("radios_por_pi", "json", "reemplazar: radios distintos por PI, como en crear_alineamiento_desde_polilinea"),
+                    P("radios_por_pi", "json", "reemplazar: radios distintos por PI, como en crear_alineamiento_desde_polilinea (desde 1.26.0 con 'espiral_entrada' y 'espiral_salida' en los objetos)"),
+                    P("longitud_espiral", "number", "reemplazar (1.26.0): longitud en m de las clotoides de entrada y de salida de todas las curvas, como en crear_alineamiento_desde_polilinea. Excluyente con 'parametro_a'"),
+                    P("parametro_a", "number", "reemplazar (1.26.0): parámetro A de las clotoides de todas las curvas (L = A²/R en cada PI). Excluyente con 'longitud_espiral'"),
                     P("reproyectar_rasantes", "boolean", "reemplazar: pasar las rasantes (FG) del eje viejo al nuevo por su posición en planta (por defecto true)"),
                     P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
                 },
@@ -188,7 +166,7 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = HerramientaEditarRasante,
-                Descripcion = "Edita una rasante (perfil de diseño) existente (1.25.0) sin tocar sus PVI en su sitio: calcula la lista nueva, crea otra rasante con ella (el mismo cálculo que crear_rasante: pendientes, A, K, si cada curva cabe), copia estilo y capa, pasa a la nueva las líneas base de corredor que usaban la vieja (Baseline.SetAlignmentAndProfile), borra la vieja y la nueva toma su nombre, en UNA entrada de Deshacer (nunca escribe ProfilePVI.Station). accion = 'anadir_pvi' (progresiva, cota, longitud_curva), 'quitar_pvi' (progresiva; no los extremos), 'mover_pvi' (progresiva; nueva_progresiva y/o cota), 'longitud_curva' (progresiva, longitud; 0 = quiebre), 'reemplazar' (pvis: la lista entera, como en crear_rasante), 'reproyectar' (alineamiento_nuevo: pasa los PVI al eje nuevo por su posición en planta; la vieja se queda en su eje; avisa de los PVI que caen fuera y de los tramos nuevos sin PVI) y 'renombrar' (nombre). Con simular=true devuelve los PVI antes y después, tramos y curvas.",
+                Descripcion = "Edita una rasante (perfil de diseño) existente (1.25.0) sin tocar sus PVI en su sitio: calcula la lista nueva, crea otra rasante con ella (el mismo cálculo que crear_rasante: pendientes, A, K, si cada curva cabe), copia estilo y capa, pasa a la nueva las líneas base de corredor que usaban la vieja (Baseline.SetAlignmentAndProfile), borra la vieja y la nueva toma su nombre, en UNA entrada de Deshacer (nunca escribe ProfilePVI.Station). accion = 'anadir_pvi' (progresiva, cota, longitud_curva), 'quitar_pvi' (progresiva; no los extremos), 'mover_pvi' (progresiva; nueva_progresiva y/o cota), 'longitud_curva' (progresiva, longitud; 0 = quiebre), 'reemplazar' (pvis: la lista entera, como en crear_rasante), 'reproyectar' (alineamiento_nuevo: pasa los PVI al eje nuevo por su posición en planta; la vieja se queda en su eje; avisa de los PVI que caen fuera y de los tramos nuevos sin PVI) y 'renombrar' (nombre). Con simular=true devuelve los PVI antes y después, tramos y curvas. Desde 1.26.0, mismo_objeto=true (en anadir_pvi, quitar_pvi, mover_pvi, longitud_curva y reemplazar) reescribe el MISMO perfil en vez de crear otro: vacía sus entidades (ProfileEntityCollection.Clear; metodo='remove_at' las quita una a una) y pone los PVI y las curvas como crear_rasante; el handle no cambia, así que los objetivos de elevación y las líneas base siguen apuntando a él. Úsalo cuando el perfil es objetivo de un corredor y para los perfiles de diseño que no son FG (bordillo de retorno de una intersección, niveles ajustados de una glorieta), que sin él dan error; los de terreno (EG) nunca se editan. Admite muchos PVI sin curva (una tangente cada 1 m). La relectura exige el mismo handle, los PVI ±0,001 y las curvas ±0,01.",
                 Parametros =
                 {
                     P("accion", "string", "anadir_pvi, quitar_pvi, mover_pvi, longitud_curva, reemplazar, reproyectar o renombrar", true),
@@ -204,6 +182,8 @@ namespace ArbaMcp
                     P("alineamiento_nuevo", "string", "reproyectar: eje al que se pasa la rasante (con el mismo nombre; no debe tener ya un perfil así)"),
                     P("desplazamiento_maximo", "number", "reproyectar: aviso si un PVI queda a más de estos metros del eje nuevo (por defecto 10)"),
                     P("nombre", "string", "renombrar: nombre nuevo"),
+                    P("mismo_objeto", "boolean", "anadir_pvi, quitar_pvi, mover_pvi, longitud_curva y reemplazar: con true reescribe el mismo perfil (mismo handle; los objetivos y las líneas base siguen apuntando a él) en vez de crear otro. Obligatorio en los perfiles de diseño que no son FG (bordillo de retorno, niveles ajustados). Por defecto false"),
+                    P("metodo", "string", "mismo_objeto: cómo se vacía el perfil antes de reescribirlo: 'clear' (ProfileEntityCollection.Clear, por defecto) o 'remove_at' (quita las entidades una a una desde la última; plan B si clear falla)"),
                     P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
                 },
                 Ejecutar = a =>
@@ -241,6 +221,11 @@ namespace ArbaMcp
                 });
             }
 
+            // 1.26.0 (B-4.1): con mismo_objeto se reescribe el mismo perfil (Herramientas.Rasantes.MismoObjeto.cs)
+            bool mismoObjeto = Bool(a, "mismo_objeto", false);
+            string metodo = RasanteMismoObjeto.ValidarParametros(accion, mismoObjeto, Str(a, "metodo"));
+            if (mismoObjeto) return EditarRasanteMismoObjeto(ctx, a, accion, metodo);
+
             ObjectId idAlOrigen = ObjectId.Null, idAlDestino = ObjectId.Null, idViejo = ObjectId.Null, idCapa = ObjectId.Null, idEstilo = ObjectId.Null, idEtiquetas = ObjectId.Null;
             List<PviEditable> antesPvis = null, nuevosPvis = null;
             PlanRasante plan = null;
@@ -258,7 +243,7 @@ namespace ArbaMcp
                     var alO = (CivAlignment)tr.GetObject(idAlOrigen, OpenMode.ForRead);
                     idViejo = BuscarPerfil(tr, idAlOrigen, nombrePerfil);
                     var viejo = (CivProfile)tr.GetObject(idViejo, OpenMode.ForRead);
-                    if (Seguro(() => viejo.ProfileType.ToString(), "FG") != "FG") throw new ArgumentException("El perfil '" + viejo.Name + "' es de tipo " + viejo.ProfileType + ": editar_rasante solo edita rasantes (perfiles de diseño FG).");
+                    RasanteMismoObjeto.ComprobarTipo(accion, Seguro(() => viejo.ProfileType.ToString(), "FG"), viejo.Name, false);   // 1.26.0: EG nunca; otro tipo pide mismo_objeto
                     antesPvis = PvisEditables(viejo);
                     idCapa = Seguro(() => viejo.LayerId, ObjectId.Null);
                     idEstilo = Seguro(() => ((Civ.Entity)viejo).StyleId, ObjectId.Null);
@@ -293,7 +278,7 @@ namespace ArbaMcp
                         lineasBase = LineasBaseQueUsan(tr, idAlOrigen, idViejo);
                         // revisión: una rasante usada como objetivo de elevación quedaría apuntando a la borrada
                         var comoObjetivo = CorredoresQueApuntanA(tr, new List<ObjectId> { idViejo });
-                        if (comoObjetivo.Count > 0) ctx.Avisos.Add("La rasante es objetivo (de elevación) en los corredores " + string.Join(", ", comoObjetivo) + ": la nueva es otro objeto y esos objetivos se pierden. Reasígnalos con asignar_objetivos (tipo elevacion) y reconstruye.");
+                        if (comoObjetivo.Count > 0) ctx.Avisos.Add("La rasante es objetivo (de elevación) en los corredores " + string.Join(", ", comoObjetivo) + ": la nueva es otro objeto y esos objetivos se pierden. Repite con mismo_objeto: true para que sigan apuntando a ella (1.26.0), o reasígnalos con asignar_objetivos (tipo elevacion) y reconstruye.");
                         if (Seguro(() => viejo.Entities.Cast<Civ.ProfileEntity>().Any(x => Rasante.CurvaQueSeRehace(x.EntityType.ToString())), false) && string.IsNullOrWhiteSpace(Str(a, "tipo_curva")))
                             ctx.Avisos.Add("La rasante tiene curvas circulares o asimétricas: se rehacen todas como parábola simétrica (pasa tipo_curva para cambiarlo).");
                         if (lineasBase.Count > 0) ctx.Avisos.Add("Las líneas base " + string.Join(", ", lineasBase) + " usan esta rasante: pasan a la nueva (Baseline.SetAlignmentAndProfile). Reconstruye esos corredores después.");
@@ -373,6 +358,7 @@ namespace ArbaMcp
             double longitud = 0, longitudEsperada = double.NaN; Point3d puntoUnir = default; double? radioUnir = null; string nuevoNombre = null;
             PlanAlineamiento planNuevo = null; ObjectId idPolilinea = ObjectId.Null;
             var avisosEdicion = new List<string>();
+            string motivoCurvasNuevo = null, motivoPisNuevo = null;   // 1.26.0: relectura de reemplazar como listar_pis
 
             return Escritura.CrearObjeto(ctx, new Escritura.Creacion
             {
@@ -447,7 +433,10 @@ namespace ArbaMcp
                                 idPolilinea = BuscarPolilinea(tr, db, Str(a, "handle"), Str(a, "capa"), out string referencia);
                                 vertices = VerticesDePolilinea((Polyline)tr.GetObject(idPolilinea, OpenMode.ForRead), referencia);
                             }
-                            planNuevo = Alineamiento.Planificar(vertices, radio, Alineamiento.RadiosPorPi(JsonArg(a, "radios_por_pi"), vertices.Count - 2, radio));
+                            var jsonRadios = JsonArg(a, "radios_por_pi");
+                            var espirales = EspiralesDeArgumentos(a, jsonRadios, vertices.Count - 2);   // 1.26.0: clotoides, como crear_alineamiento_desde_polilinea
+                            planNuevo = Alineamiento.Planificar(vertices, radio, Alineamiento.RadiosPorPi(jsonRadios, vertices.Count - 2, radio), 0, espirales);
+                            ComprobarEnumeradosDeEspirales(planNuevo);
                             avisosEdicion.AddRange(planNuevo.Avisos);
                             var vistas = Seguro(() => al.GetProfileViewIds().Count, 0);
                             if (vistas > 0) avisosEdicion.Add("Las " + vistas + " vistas de perfil del eje viejo se borran con él: créalas otra vez con crear_perfil_terreno_y_vista.");
@@ -561,12 +550,17 @@ namespace ArbaMcp
                 {
                     if (accion == "borrar")
                         return despuesLeido = new Dictionary<string, object> { ["alineamiento"] = nombre, ["existe"] = !BuscarAlineamientoONull(tr, nombre).IsNull };
-                    return despuesLeido = EstadoEje(tr, (CivAlignment)tr.GetObject(id, OpenMode.ForRead));
+                    var leido = (CivAlignment)tr.GetObject(id, OpenMode.ForRead);
+                    if (accion == "reemplazar") (motivoCurvasNuevo, motivoPisNuevo) = ReleerCurvasDelPlan(leido, planNuevo);
+                    return despuesLeido = EstadoEje(tr, leido);
                 },
                 Verificar = d =>
                 {
                     if (!double.IsNaN(longitudEsperada) && d.TryGetValue("longitud", out object lr) && lr != null && Math.Abs(Convert.ToDouble(lr, CultureInfo.InvariantCulture) - longitudEsperada) > 0.01)
                         throw new InvalidOperationException("El eje '" + nombre + "' quedó con longitud " + lr + " y se esperaba " + Math.Round(longitudEsperada, 4) + ". No se reintenta; deshaz con Ctrl+Z (_.UNDO 1).");
+                    if (motivoCurvasNuevo != null)
+                        throw new InvalidOperationException("El eje '" + nombre + "' se reemplazó, pero sus curvas no son las pedidas (±" + TablaPi.Tolerancia + "): " + motivoCurvasNuevo + ". No se reintenta; deshaz con Ctrl+Z (_.UNDO 1).");
+                    if (motivoPisNuevo != null) ctx.Avisos.Add("Relectura del eje '" + nombre + "': " + motivoPisNuevo + ". Compáralo con listar_pis.");
                     if (accion == "unir" && radioUnir.HasValue)
                         using (var tr = db.TransactionManager.StartTransaction())
                         {

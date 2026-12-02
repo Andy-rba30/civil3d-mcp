@@ -1251,3 +1251,129 @@ los sustitutos de `CompilarSinCivil` no cambian.
 | comportamiento | Cada recorrido de `Baseline.BaselineRegions` devuelve objetos `BaselineRegion` nuevos (`ReferenceEquals` nunca coincide) | 2027 | `regiones` (renombrar, borrar) | observado en Civil 3D (validación 1.25.0, pasos 4 y preparación): por eso la región se reconoce por nombre y rango. `BaselineRegionCollection.Remove(BaselineRegion)` **existe y funciona** (borrar pasó de 3 a 2 regiones) |
 | comportamiento | Línea de comandos con una expresión LISP larga (`Document.SendStringToExecute`) | AutoCAD 2027 | `ejecutar_comando` (lisp) | 2066 caracteres (unos 2370 envuelta) no terminaron en 60 s; por partes de menos de ~800, bien. El límite de 2048 de `Comando.LimiteLineaLisp` está **por verificar** |
 
+## 1.26.0, bloque 1 (B-14.1): `inventario_dibujo` (escrita sin probar en Civil 3D)
+
+Con `memoria-firma` en la sesión (commit `61fb12a`): cada miembro se buscó en `catalogo/catalogo_c3d2027.sqlite` (generado
+el 31/10/2026 de las DLL de Civil 3D 2027). Están **en el catálogo**, pero siguen **por verificar** en Civil 3D con
+`VALIDACION_126_REPLICA.md`. Las propiedades de las operaciones se leen por reflexión (`ArbaMcp.Nucleo.OperacionesSuperficie`):
+si una no existe, el campo queda vacío y no falla. Ningún miembro nuevo con enlace directo: los sustitutos de
+`CompilarSinCivil` no cambian.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| propiedad | `Surface.Operations` (`SurfaceOperationCollection.Count` e indexador `Item[int]`) en todas las superficies, también de corredor y de volumen | 2027 | `inventario_dibujo` (definición) | en catálogo; por verificar en superficies de volumen y de corredor |
+| propiedad | `SurfaceOperation.Enabled` (lectura) | 2027 | `inventario_dibujo` | en catálogo; por verificar |
+| propiedad | `SurfaceOperationAddDEMFile.DEMFileName` y `SurfaceOperationAddPointFile.PointFileName` (lectura) | 2027 | `inventario_dibujo` (`archivo`, `ruta`) | en catálogo; por verificar |
+| propiedad | `SurfaceOperationPasteSurface.SurfaceId` (lectura; el nombre con `DBObject`) | 2027 | `inventario_dibujo` (`superficie` pegada) | en catálogo; por verificar |
+| propiedad | `SurfaceOperationRaise.DeltaElevation` (lectura) | 2027 | `inventario_dibujo` (`delta`) | en catálogo; por verificar |
+| propiedad | `SurfaceOperationAddBoundary.Name` y `BoundaryType` (lectura) | 2027 | `inventario_dibujo` (`nombre`, `tipo_contorno`) | en catálogo; por verificar |
+| método | `Profile.ElevationAt(double)` en un perfil de superficie (EG), en progresivas repartidas | 2027 | `inventario_dibujo` (`muestras`) | ya usado en `pk_a_punto`; por verificar en EG |
+| método | `TinVolumeSurface.GetVolumeProperties()` y `CutFactor`/`FillFactor` (lectura) | 2027 | `inventario_dibujo` (`volumen`) | ya usados en `calcular_volumenes` (validados con la 1.14.0) |
+
+## 1.26.0, bloque 6 (B-4.1): `editar_rasante` con `mismo_objeto` (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos R).
+
+| Tipo | Firma | En el catálogo | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `ProfileEntityCollection.Clear() → void` | sí | `editar_rasante` (`mismo_objeto`, `metodo` = `clear`) | por verificar: que vacía también los PVI (`PVIs.Count` = 0 después) y que se puede en un perfil de bordillo de retorno |
+| método | `ProfileEntityCollection.Remove(ProfileEntity entity) → void` | sí | `editar_rasante` (`metodo` = `remove_at`, las curvas) | por verificar |
+| método | `ProfileEntityCollection.RemoveAt(int index) → void` | sí | `editar_rasante` (`metodo` = `remove_at`, las tangentes desde la última) | por verificar |
+| método | `ProfilePVICollection.RemoveAt(int index) → void` | sí (también hay `RemoveAt(double station, double elevation)`) | `editar_rasante` (`metodo` = `remove_at`, solo si quedan PVI) | por verificar |
+| propiedad | `ProfileEntityCollection.Count`, `ProfilePVICollection.Count` (`int`, lectura) | sí | `editar_rasante` (comprobar que el perfil quedó vacío) | por verificar |
+| método | `ProfilePVICollection.AddPVI(double station, double elevation)`, `ProfileEntityCollection.AddFreeSymmetricParabolaByPVIAndCurveLength(ProfilePVI, double)`, `AddFreeCircularCurveByPVIAndLength(ProfilePVI, double)` | sí | `editar_rasante` (`mismo_objeto`) | validados sobre un perfil **nuevo** (1.10.0); por verificar sobre un perfil **vaciado** que ya existía |
+| enumerado | `Autodesk.Civil.DatabaseServices.ProfileType` (texto de `ToString()`) | el tipo sí, los valores no | `editar_rasante` | valores leídos en `AeccDbMgd.dll` con `InspectC3D` (02/12/2026): `EG` = 0, `FG` = 1, `Superimposed` = 2, `File` = 3, `CorridorFeature` = 4, `OffsetProfile` = 6, `CurbReturnProfile` = 7. Se rechazan `EG` y los derivados (`Superimposed`, `CorridorFeature`, `OffsetProfile`); `FG` por el camino de la 1.25.0 o en el mismo objeto; los demás solo con `mismo_objeto`. El tipo de los «Niveles ajustados» de Vehicle Tracking, sin ver |
+| propiedad | `ObjectId.Handle` (AutoCAD) | — | `editar_rasante` (relectura del handle) | API estable, ya usada en el plugin |
+
+## 1.26.0, bloque 7 (B-7.1): `crear_ensamblaje` con `accion=reemplazar_pieza` (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos N).
+
+| Miembro | Firma (catálogo `memoria-firma`) | Confirmado en el catálogo | Estado | Qué hay que verificar |
+|---|---|---|---|---|
+| `Assembly.ReplaceSubassembly` | `void ReplaceSubassembly(ObjectId subassemblyId, ObjectId targetSubassemblyId)` | sí (sin descripción) | por verificar | Se llama `(nueva, vieja)` por el nombre de los argumentos, como `InsertSubassemblyBefore(subassemblyId, targetSubassemblyId)`. Qué hace con la vieja (¿la borra o la deja suelta?), con las piezas que colgaban de ella, con el lado y los parámetros de la nueva, y si se deshace al abortar la transacción (simulación) y con `_.UNDO 1` |
+| `SubassemblyGenerator.ProjectOrAssemblyName` | `string ProjectOrAssemblyName { get; set; }` | sí | por verificar | Que en una pieza de Subassembly Composer traiga la ruta del `.pkt` (lo usa `pkt_actual`); en una de la paleta, qué trae |
+| `Subassembly.IsFromSubassemblyComposer` | `bool IsFromSubassemblyComposer { get; }` | sí | por verificar | `true` en las piezas PKT |
+| `Subassembly.HasParentAssembly` | `bool HasParentAssembly { get; }` | sí | por verificar | Solo informa de la pieza vieja tras el reemplazo (`en_un_ensamblaje`) |
+
+Ya usados antes y sin cambios: `SubassemblyCollection.ImportStockSubassembly` / `ImportSACSubassembly` /
+`GetSubassemblyIdsByName`, `Subassembly.Side` / `HasSide` / `SubassemblyHookTo` / `GeometryGenerator`,
+`Param*.Value`, `AssemblyGroup.GetSubassemblyIds`, `Assembly.Location`, `ObjectId.IsErased` (AutoCAD, estable). Los cuatro
+nuevos están en `herramientas-dev/CompilarSinCivil/Stubs/Civil3D.cs`. Ningún valor de enumerado nuevo.
+
+## 1.26.0, bloques 2 y 4 (B-1.1, B-1.2, B-8.1, B-8.2, B-8.3, B-5.2): acciones nuevas de `superficie` (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026 y añadidos a los sustitutos; todos **por verificar** en Civil 3D
+(`VALIDACION_126_REPLICA.md`, pasos S).
+
+| Miembro | Firma (catálogo) | En el catálogo | Estado | Usado en |
+|---|---|---|---|---|
+| `TinSurface.DEMFilesDefinition` | `SurfaceDefinitionDEMFiles { get; }` | sí | por verificar | dem, reemplazar_datos |
+| `SurfaceDefinitionDEMFiles.AddDEMFile` | `(string filename)` → `SurfaceOperationAddDEMFile` | sí | por verificar | dem, reemplazar_datos (quitar_y_anadir) |
+| `SurfaceDefinitionDEMFiles.AddDEMFile` | `(string filename, bool useCustomNullElevation, double customeNullElevation)` | sí | por verificar | dem con `cota_nula` |
+| `SurfaceDefinitionDEMFiles.AddDEMFile` | `(string filename, string coordinateSystemCode, bool useCustomNullElevation, double customeNullElevation)` | sí | por verificar | dem con `sistema_coordenadas` |
+| `SurfaceDefinitionBase<T>.Count` / `Item[int]` | `int Count { get; }`, `T this[int]` | sí | por verificar (ya validado en `BoundariesDefinition`, 1.25.0) | dem (`n_dem`, `ultimo_dem`) |
+| `SurfaceOperationAddDEMFile.DEMFileName` | `string { get; set; }` | sí (rw) | por verificar (sobre todo el `set`) | reemplazar_datos (nombre) |
+| `SurfaceOperationAddDEMFile.CoordinateSystemCode`, `UseCustomNullElevation`, `CustomeNullElevation` | `string`, `bool`, `double` (solo lectura) | sí | por verificar | reemplazar_datos (quitar_y_anadir) |
+| `SurfaceOperationAddPointFile.PointFileName` | `string { get; set; }` | sí (rw) | por verificar (sobre todo el `set`) | reemplazar_datos (nombre) |
+| `SurfaceOperationAddPointFile.FileFormat`, `UseAdjustedElevation`, `ShouldTransformPointCoordinates`, `ShouldExpandCoordinateData` | `PointFileFormat`, `bool`, `bool`, `bool` (solo lectura) | sí | por verificar | reemplazar_datos (quitar_y_anadir) |
+| `SurfaceDefinitionPointFiles.AddPointFile` | `(string pointFilename, PointFileFormat pointFileFormat, bool useAdjustedElevation, bool shouldTransformPointCoordinate, bool shouldExpandCoordinateData)` | sí | por verificar (la de dos argumentos está validada desde 1.7.0) | reemplazar_datos (quitar_y_anadir) |
+| `PointFileFormat.Name` + `PointFileFormatCollection.GetPointFileFormats(db)` | `string`; `static (Database)` | sí | validados en 1.7.0 | reemplazar_datos (formato por nombre) |
+| `SurfaceOperationCollection.RemoveAt` | `void RemoveAt(int index)` | sí | por verificar | quitar_operacion, reemplazar_datos (quitar_y_anadir) |
+| `SurfaceOperationCollection.Item[int]` | `SurfaceOperation this[int]` | sí | validado en 1.25.0 (lectura) | reemplazar_datos, activar_operacion |
+| `SurfaceOperation.Enabled` | `bool { get; set; }` | sí (rw) | por verificar el `set` (la lectura sale en `inventario_dibujo`) | activar_operacion, reemplazar_datos |
+| `SurfaceOperation.MoveUp` | `void MoveUp()` | sí | por verificar (¿«arriba» = hacia el índice 0?) | reemplazar_datos (quitar_y_anadir) |
+| `TinSurface.RaiseSurface` | `SurfaceOperationRaise RaiseSurface(double deltaElevation)` | sí | por verificar | elevar |
+| `SurfaceOperationRaise.DeltaElevation` | `double { get; }` | sí | por verificar (se lee por reflexión en `OperacionesSuperficie`) | elevar (`ultimo_delta`) |
+| `Surface.BoundariesDefinition` | `SurfaceDefinitionBoundaries { get; }` (en `Surface`, no solo en `TinSurface`) | sí | por verificar en `TinVolumeSurface` | contorno, quitar_contorno en VOL |
+| `SurfaceDefinitionBoundaries.AddBoundaries` | `(Point2dCollection points, double midOrdinateDistance, SurfaceBoundaryType boundaryType, bool useNonDestructiveBreakline)` → `SurfaceOperationAddBoundary` | sí | por verificar (se llama por reflexión, como la de `ObjectIdCollection`) | contorno con `vertices` |
+| `GeneralSurfaceProperties.MinimumElevation` / `MaximumElevation` | `double` | sí | validado (`extension_superficie`) | elevar |
+
+Valores de enumerados: no se usa ninguno nuevo (`SurfaceBoundaryType` sigue con `Outer`, `Hide` y `Show`, por nombre).
+
+## 1.26.0, bloque 5 (B-5.1): herramienta `polilinea` (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; los nuevos, **por verificar** en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos P).
+
+| Firma | Confirmado en el catálogo | Estado |
+|---|---|---|
+| `Polyline3d(Poly3dType type, Point3dCollection vertices, bool closed)` con `Poly3dType.SimplePoly` | sí (el valor del enumerado no está en el catálogo) | ya usado en `superficie` rotura con corredor (abierta); **cerrada = true, por verificar** |
+| `Polyline()`, `Polyline.AddVertexAt(int, Point2d, double, double, double)` | sí | ya usados (`editar_alineamiento`, polilínea temporal); en el dibujo, por verificar |
+| `Polyline.Elevation` (escritura) | sí (`Double rw`) | **por verificar** |
+| `Polyline.Closed` (escritura) | sí (`Boolean rw`) | **por verificar** |
+| `Polyline.NumberOfVertices` | sí | ejecutado (1.8.0) |
+| `Polyline.GetPoint3dAt(int)` | sí | **por verificar** (¿da la z = `Elevation`?) |
+| `Polyline.Length`, `Polyline3d.Length` | sí | **por verificar** |
+| `Polyline3d.Closed` (lectura) | sí | **por verificar** |
+| `Polyline3d.GetEnumerator()` (recorre los `ObjectId` de los vértices) | sí (devuelve `IEnumerator`; el tipo de cada elemento no está en el catálogo) | **por verificar**; si falla, respaldo con `Curve.EndParam` y `Curve.GetPointAtParameter` (catálogo sí; por verificar) y aviso |
+| `PolylineVertex3d.Position` (lectura) | sí | **por verificar** |
+| `Entity.LayerId` (escritura), `Entity.Layer` (lectura), `LayerTable.Has`, `LayerTable.Add`, `BlockTableRecord.AppendEntity`, `Transaction.AddNewlyCreatedDBObject` | sí | ya usados (`AsegurarCapa`, roturas) |
+| `Alignment.PointLocation`, `StartingStation`, `EndingStation`; `Profile.ElevationAt`, `StartingStation`, `EndingStation`; `Surface.FindElevationAtXY` | sí | ejecutados (`pk_a_punto`, `cota_superficie`, volúmenes) |
+| `Alignment.SuperelevationCurves`, `SuperelevationCriticalStations`, `SuperelevationCriticalStation.Station`/`GetSlope` (lectura de `listar_peralte`) | sí | ejecutados (ronda D) |
+| `Alignment.GetCrossSlopeAtStation(double, SuperelevationCrossSegmentType, bool)` | sí | por verificar (tarea 7.4); aquí solo para el diagnóstico |
+
+Sustitutos añadidos en `herramientas-dev/CompilarSinCivil/Stubs/AutoCAD.cs`: `Polyline.Elevation`, `Polyline3d.Length` e
+`IEnumerable`, `Vertex` y `PolylineVertex3d.Position`.
+
+## 1.26.0, bloque 3 (B-3.1 a B-3.3): ejes con clotoides y LandXML con espirales y sin cuadro (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; todos **por verificar** en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos E). Los valores
+de los enumerados, que el catálogo no trae, se leyeron en la DLL real con `InspectC3D` (metadatos, sin ejecutar Civil 3D), como en la 1.25.0.
+
+| Tipo | Miembro (firma) | Confirmado en el catálogo | Dónde se usa | Estado |
+|---|---|---|---|---|
+| método | `AlignmentEntityCollection.AddFreeSCS(int previousEntityId, int nextEntityId, double spiral1Param, double spiral2Param, SpiralParamType spType, double radius, bool isGreaterThan180, SpiralType spiralDefinition) → AlignmentSCS` | sí | `crear_alineamiento_desde_polilinea`, `editar_alineamiento reemplazar`, `landxml importar` (`AnadirCurvasDelPlan`) | por verificar; ¿acepta un parámetro 0 (espiral solo de un lado)? |
+| enumerado | `Autodesk.Civil.DatabaseServices.SpiralParamType`: se busca `Length` (luego `SpiralLength`, `LengthValue`) | sí el tipo; **los valores no** (el catálogo no los trae) | ídem | `Length` = 1 y `AValue` = 0 leídos en `AeccDbMgd.dll` con `InspectC3D` (02/12/2026); comportamiento por verificar |
+| enumerado | `Autodesk.Civil.SpiralType`: se busca `Clothoid` (luego `Clotoid`, `Euler`) | sí el tipo; los valores no | ídem | `Clothoid` = 256 leído en `AeccDbMgd.dll` con `InspectC3D` (02/12/2026; también `SineHalfWave`, `JapaneseCubic`, `Bloss`, `CubicParabola`, `Sinusoidal`, `BiQuadratic`, `NSWCubic` y los `Offset…`); comportamiento por verificar |
+| clase | `AlignmentSCS` (solo como tipo devuelto por `AddFreeSCS`) | sí | — | por verificar |
+| propiedad | `AlignmentSubEntity.StartPoint`, `EndPoint` (`Point2d`), `EndStation` (`double`) | sí | `landxml exportar`; `EndStation` también en `CurvasDelAlineamiento` (SCS) | por verificar (`EndStation` se leía antes por reflexión en `listar_pis`) |
+| propiedad | `AlignmentSubEntityArc.CenterPoint` (`Point2d`) | sí | `landxml exportar` | por verificar |
+| propiedad | `AlignmentSubEntitySpiral.SPIPoint` (`Point2d`), `SpiralDefinition` (`SpiralType`) | sí | `landxml exportar` (PI y sentido de la espiral, `spiType`) | por verificar |
+| clase | `AlignmentSubEntityLine` | sí | `landxml exportar` (antes `listar_pis` la reconocía por el nombre de la clase) | por verificar |
+| propiedad | `AlignmentCurve.StartPoint`, `EndPoint`; `AlignmentArc.CenterPoint`; `AlignmentSpiral.RadiusIn`, `RadiusOut`, `SPIPoint`, `SpiralDefinition` | sí | `landxml exportar`, solo si una entidad no tiene subentidades | por verificar |
+| ya usados | `AddFixedLine(Point3d, Point3d)` (1.25.0), `AddFreeCurve`, `SubEntityCount` e indexador, `ProfilePVI.RawStation`, `ProfileCircular.Radius`, `CivilDocument.GetSurfaceIds` | sí | `landxml importar` con espirales (rectas PI a PI) y `exportar` | los de 1.8.0 y 1.15.0 validados; el resto como estaban |
+
+Sustitutos añadidos en `herramientas-dev/CompilarSinCivil/Stubs/Civil3D.cs`: `AddFreeSCS`, `AlignmentSCS`,
+`AlignmentSpiral`, `AlignmentSubEntityLine`, `SpiralParamType` y `Autodesk.Civil.SpiralType` (vacíos), puntos y
+`EndStation`/`Length` de `AlignmentSubEntity`, `CenterPoint`, `SPIPoint`, `SpiralDefinition` y `StartPoint`/`EndPoint`
+de `AlignmentCurve`.

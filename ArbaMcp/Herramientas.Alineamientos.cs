@@ -235,14 +235,27 @@ namespace ArbaMcp
             return db.Clayer;
         }
 
-        /// <summary>Curvas (AlignmentArc) del alineamiento, en orden, leídas del dibujo: radio, longitud, deflexión y progresivas.</summary>
+        /// <summary>
+        /// Curvas (AlignmentArc) del alineamiento, en orden, leídas del dibujo: radio, longitud, deflexión y progresivas.
+        /// Desde 1.26.0 también las curvas con espirales (AlignmentSCS...), con 'espiral_entrada' y 'espiral_salida', su
+        /// longitud total y PC/PT en el TS y el ST (CurvaConEspiralesDelEje).
+        /// </summary>
         private static List<Dictionary<string, object>> CurvasDelAlineamiento(CivAlignment al)
         {
             var lista = new List<Dictionary<string, object>>();
             var entidades = al.Entities;
             for (int i = 0; i < entidades.Count; i++)
             {
-                if (!(entidades.GetEntityByOrder(i) is Civ.AlignmentArc arco)) continue;
+                var entidad = entidades.GetEntityByOrder(i);
+                if (!(entidad is Civ.AlignmentArc arco))
+                {
+                    if (!(entidad is Civ.AlignmentLine))
+                    {
+                        var conEspirales = CurvaConEspiralesDelEje(entidad, i);
+                        if (conEspirales != null) lista.Add(conEspirales);
+                    }
+                    continue;
+                }
                 lista.Add(new Dictionary<string, object>
                 {
                     ["orden"] = i,
@@ -265,7 +278,7 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = HerramientaCrearAlineamiento,
-                Descripcion = "Crea un alineamiento (eje) nuevo a partir de una polilínea 2D de tangentes (sus vértices son los PI) indicada por 'handle' o por 'capa' (exactamente uno), con una curva circular en cada PI intermedio: 'radio' para todas y, opcionalmente, 'radios_por_pi' para cambiar alguna (0 = sin curva). Antes de crear calcula, sin Civil 3D, si cada radio cabe entre las tangentes; el que no cabe se deja sin curva y va a 'avisos' con el radio máximo que cabría. Usa Alignment.Create con PolylineOptions (sin curvas automáticas y sin borrar la polilínea) y añade cada curva con AddFreeCurve. Devuelve la lista 'pis' (número, progresiva, x, y, deflexión, radio pedido, radio aplicado, longitud de curva, aviso), longitud, progresivas, estilo, conjunto de etiquetas y sitio. Si ya existe un alineamiento con ese nombre, error sin tocar nada. La polilínea debe ser 2D, abierta y solo de tramos rectos: con arcos o 3D responde error explicando cómo dibujarla.",
+                Descripcion = "Crea un alineamiento (eje) nuevo a partir de una polilínea 2D de tangentes (sus vértices son los PI) indicada por 'handle' o por 'capa' (exactamente uno), con una curva circular en cada PI intermedio: 'radio' para todas y, opcionalmente, 'radios_por_pi' para cambiar alguna (0 = sin curva). Antes de crear calcula, sin Civil 3D, si cada radio cabe entre las tangentes; el que no cabe se deja sin curva y va a 'avisos' con el radio máximo que cabría. Usa Alignment.Create con PolylineOptions (sin curvas automáticas y sin borrar la polilínea) y añade cada curva con AddFreeCurve. Devuelve la lista 'pis' (número, progresiva, x, y, deflexión, radio pedido, radio aplicado, longitud de curva, aviso), longitud, progresivas, estilo, conjunto de etiquetas y sitio. Si ya existe un alineamiento con ese nombre, error sin tocar nada. La polilínea debe ser 2D, abierta y solo de tramos rectos: con arcos o 3D responde error explicando cómo dibujarla. Desde 1.26.0, con clotoides: 'longitud_espiral' (la misma en la entrada y la salida de cada curva) o 'parametro_a' (L = A²/R en cada PI), y por PI 'espiral_entrada' y 'espiral_salida' en los objetos de 'radios_por_pi'; cada curva con espirales se crea con AddFreeSCS (espiral–círculo–espiral) y la simulación dice si cabe con sus tangentes T1 y T2 (y, si no, el radio máximo que cabría con esas espirales); 'pis' trae por PI espiral_entrada y espiral_salida (longitud, parametro_a, theta, xs, ys, p, k y progresivas TS, SC, CS, ST), tangente_salida y deflexión y longitud del arco circular. Relee como listar_pis: radio y longitud de cada espiral ±0,001; los PI (corte de las tangentes) a más de 0,001 van a 'avisos'.",
                 Parametros =
                 {
                     P("nombre", "string", "Nombre del alineamiento nuevo (no debe existir)", true),
@@ -273,7 +286,9 @@ namespace ArbaMcp
                     P("vertices", "json", "Desde 1.25.0, en lugar de una polilínea: los PI en orden, [[x, y], [x, y], ...]. No hace falta dibujar antes la polilínea con _.PLINE (con OSNAPCOORD = 2 la referencia a objetos podía mover los vértices tecleados): el plugin crea una temporal y la borra en la misma transacción. Excluyente con 'handle' y 'capa'"),
                     P("capa", "string", "Capa que contiene una sola polilínea de tangentes. Si tiene varias o ninguna, error con los handles. Excluyente con 'handle'"),
                     P("radio", "number", "Radio por defecto (> 0) de la curva de cada PI, en unidades del dibujo. Obligatorio si hay algún PI intermedio (tres vértices o más); con dos vértices (una recta) se puede omitir"),
-                    P("radios_por_pi", "json", "Radios distintos por PI: lista en orden de PI ([80, 0, 120]; 0 o null = sin curva) o lista de objetos [{\"pi\": 2, \"radio\": 0}] con pi desde 1 (primer PI intermedio). Los PI no nombrados usan 'radio'"),
+                    P("radios_por_pi", "json", "Radios distintos por PI: lista en orden de PI ([80, 0, 120]; 0 o null = sin curva) o lista de objetos [{\"pi\": 2, \"radio\": 0}] con pi desde 1 (primer PI intermedio). Los PI no nombrados usan 'radio'. Desde 1.26.0 los objetos admiten 'espiral_entrada' y 'espiral_salida' (longitudes de las clotoides en m; 0 = sin esa espiral), que en su PI mandan sobre longitud_espiral y parametro_a: [{\"pi\": 2, \"radio\": 300, \"espiral_entrada\": 60, \"espiral_salida\": 40}]; un objeto con espirales y sin 'radio' usa 'radio'"),
+                    P("longitud_espiral", "number", "Desde 1.26.0: longitud en m de las clotoides de entrada y de salida de todas las curvas (la misma en las dos; 0 = sin espirales). Cada curva pasa a ser espiral–círculo–espiral (AddFreeSCS). Excluyente con 'parametro_a'"),
+                    P("parametro_a", "number", "Desde 1.26.0: parámetro A de las clotoides de entrada y de salida de todas las curvas (A = √(R·L): en cada PI la longitud es A²/R). Excluyente con 'longitud_espiral'"),
                     P("estilo", "string", "Estilo de alineamiento del dibujo. Si falta, el de la configuración del dibujo; si no existe, error con la lista"),
                     P("conjunto_etiquetas", "string", "Conjunto de etiquetas de alineamiento del dibujo. Si falta, el de la configuración del dibujo; si no existe, error con la lista"),
                     P("sitio", "string", "Nombre de un sitio del dibujo. Si falta, el eje se crea sin sitio (siteless)"),
@@ -304,6 +319,7 @@ namespace ArbaMcp
                     PlanAlineamiento plan = null;
                     List<Dictionary<string, object>> curvas = null;
                     double longitudReal = 0, inicioReal = 0, finReal = 0;
+                    string motivoCurvas = null, motivoPis = null;   // 1.26.0: relectura como listar_pis
                     // 'numero_curvas' se completa en Antes, cuando ya se conoce el plan (CrearObjeto lo compara con 'despues' al final)
                     var esperado = new Dictionary<string, object> { ["existe"] = true };
 
@@ -325,7 +341,7 @@ namespace ArbaMcp
 
                     return Escritura.CrearObjeto(ctx, new Escritura.Creacion
                     {
-                        Accion = "Crear el alineamiento '" + nombre + "' desde " + (verticesPedidos != null ? verticesPedidos.Count + " vértices" : "la polilínea " + (string.IsNullOrWhiteSpace(handle) ? "de la capa '" + capa + "'" : "con handle '" + handle + "'")) + (hayRadio ? " con radio " + radio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + (jsonRadios.ValueKind == System.Text.Json.JsonValueKind.Undefined ? "" : " y radios por PI") + " en cada PI" : " (una recta, sin curvas)"),
+                        Accion = "Crear el alineamiento '" + nombre + "' desde " + (verticesPedidos != null ? verticesPedidos.Count + " vértices" : "la polilínea " + (string.IsNullOrWhiteSpace(handle) ? "de la capa '" + capa + "'" : "con handle '" + handle + "'")) + (hayRadio ? " con radio " + radio.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + (jsonRadios.ValueKind == System.Text.Json.JsonValueKind.Undefined ? "" : " y radios por PI") + " en cada PI" : " (una recta, sin curvas)") + (Tiene(a, "longitud_espiral") || Tiene(a, "parametro_a") ? " y clotoides de entrada y salida" : ""),
                         Antes = tr =>
                         {
                             if (!BuscarAlineamientoONull(tr, nombre).IsNull) throw new ArgumentException("Ya existe el alineamiento '" + nombre + "'. Usa listar_alineamientos.");
@@ -341,7 +357,9 @@ namespace ArbaMcp
                             }
                             double radioPlan = Alineamiento.RadioParaPlan(hayRadio, radio, vertices.Count);
                             var radios = Alineamiento.RadiosPorPi(jsonRadios, vertices.Count - 2, radioPlan);
-                            plan = Alineamiento.Planificar(vertices, radioPlan, radios);
+                            var espirales = EspiralesDeArgumentos(a, jsonRadios, vertices.Count - 2);   // 1.26.0: null sin espirales
+                            plan = Alineamiento.Planificar(vertices, radioPlan, radios, 0, espirales);
+                            ComprobarEnumeradosDeEspirales(plan);
                             idEstilo = string.IsNullOrWhiteSpace(estilo) ? EstiloAlineamientoPorDefecto(tr, ctx.Avisos, out estiloUsado) : BuscarEstiloAlineamiento(tr, estilo.Trim());
                             idEtiquetas = string.IsNullOrWhiteSpace(conjunto) ? ConjuntoEtiquetasPorDefecto(tr, ctx.Avisos, out conjuntoUsado) : BuscarConjuntoEtiquetasAlineamiento(tr, conjunto.Trim());
                             if (!string.IsNullOrWhiteSpace(sitio)) idSitio = BuscarSitio(tr, sitio.Trim());
@@ -373,14 +391,8 @@ namespace ArbaMcp
                             }
                             if (idsTangentes.Count != plan.Tramos.Count)
                                 throw new InvalidOperationException("Civil 3D creó " + idsTangentes.Count + " tangentes desde la polilínea y la polilínea tiene " + plan.Tramos.Count + " tramos; no se añaden curvas y nada queda escrito. No se reintenta.");
-                            var tipoParametro = ValorEnum<Civ.CurveParamType>("Radius");
-                            var tipoCurva = ValorEnum<Civ.CurveType>("Compound");
-                            foreach (var pi in plan.Pis)
-                            {
-                                if (!pi.RadioAplicado.HasValue) continue;
-                                try { entidades.AddFreeCurve(idsTangentes[pi.Numero - 1], idsTangentes[pi.Numero], pi.RadioAplicado.Value, tipoParametro, false, tipoCurva); }
-                                catch (Exception ex) { throw new InvalidOperationException("No se pudo crear la curva del PI " + pi.Numero + " (radio " + pi.RadioAplicado.Value + ", deflexión " + Math.Round(pi.DeflexionGrados, 3) + "°): " + ex.Message + ". Nada queda escrito (la transacción se descarta) y no se reintenta; prueba con 'radios_por_pi' poniendo 0 en ese PI.", ex); }
-                            }
+                            // 1.26.0: AddFreeCurve (circular) o AddFreeSCS (con espirales) por PI
+                            AnadirCurvasDelPlan(entidades, idsTangentes, plan);
                             return id;
                         },
                         Despues = (tr, id) =>
@@ -388,6 +400,7 @@ namespace ArbaMcp
                             var al = (CivAlignment)tr.GetObject(id, OpenMode.ForRead);
                             longitudReal = al.Length; inicioReal = al.StartingStation; finReal = al.EndingStation;
                             curvas = CurvasDelAlineamiento(al);
+                            (motivoCurvas, motivoPis) = ReleerCurvasDelPlan(al, plan);   // 1.26.0: radios, espirales y PI como listar_pis
                             // 1.17.6: enlace directo (Entity.StyleId → DBObject.Name); si falla, aviso; si es otro estilo, error en Verificar
                             estiloPrevisto = estiloUsado;
                             estiloReleido = LeerEstiloDe(tr, al, out string falloEstilo);
@@ -406,13 +419,10 @@ namespace ArbaMcp
                                 throw new InvalidOperationException("El alineamiento '" + nombre + "' se creó pero su longitud es " + longitudReal + " (debería ser " + Math.Round(plan.LongitudTotal, 3) + ")." + cola);
                             if (curvas.Count != plan.NumeroCurvas)
                                 throw new InvalidOperationException("El alineamiento '" + nombre + "' se creó con " + curvas.Count + " curvas y se previeron " + plan.NumeroCurvas + "." + cola);
-                            var previstas = plan.Pis.Where(p => p.RadioAplicado.HasValue).ToList();
-                            for (int i = 0; i < previstas.Count; i++)
-                            {
-                                double leido = Convert.ToDouble(curvas[i]["radio"] ?? 0.0);
-                                if (Math.Abs(leido - previstas[i].RadioAplicado.Value) > 0.01)
-                                    throw new InvalidOperationException("La curva del PI " + previstas[i].Numero + " del alineamiento '" + nombre + "' quedó con radio " + leido + " y se pidió " + previstas[i].RadioAplicado.Value + "." + cola);
-                            }
+                            // 1.26.0: radio y espirales de cada curva ±0,001, leídos como listar_pis
+                            if (motivoCurvas != null)
+                                throw new InvalidOperationException("El alineamiento '" + nombre + "' se creó, pero sus curvas no son las pedidas (±" + TablaPi.Tolerancia + "): " + motivoCurvas + "." + cola);
+                            if (motivoPis != null) ctx.Avisos.Add("Relectura del eje '" + nombre + "': " + motivoPis + ". Compáralo con listar_pis.");
                             if (Math.Abs(longitudReal - plan.LongitudTotal) > 0.01)
                                 ctx.Avisos.Add("La longitud leída del eje (" + Math.Round(longitudReal, 4) + ") difiere de la prevista (" + Math.Round(plan.LongitudTotal, 4) + ") en más de 0,01; revisa las progresivas con listar_alineamientos.");
                         },
@@ -427,6 +437,9 @@ namespace ArbaMcp
                             sitio = sitioLeido,
                             capa = capaEje,
                             radio = hayRadio ? radio : (double?)null,
+                            longitud_espiral = Tiene(a, "longitud_espiral") ? Num(a, "longitud_espiral", 0) : (double?)null,
+                            parametro_a = Tiene(a, "parametro_a") ? Num(a, "parametro_a", 0) : (double?)null,
+                            curvas_con_espirales = plan.Pis.Count(p => p.RadioAplicado.HasValue && p.ConEspirales),
                             longitud_polilinea = N(plan.LongitudPolilinea),
                             longitud_total = N(longitudReal),
                             longitud_prevista = N(plan.LongitudTotal),
