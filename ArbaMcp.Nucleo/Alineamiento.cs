@@ -43,8 +43,51 @@ namespace ArbaMcp.Nucleo
         public double? RadioMaximo;
         /// <summary>Explicación cuando el PI queda sin la curva pedida; null si la curva se aplica o no se pidió.</summary>
         public string Aviso;
+        /// <summary>
+        /// 1.26.0 (B-3.1): espirales pedidas en este PI (longitudes; 0 = sin espiral) y la curva espiral–círculo–espiral
+        /// aplicada (null sin curva). Con espirales, Tangente es T1 (TS → PI), TangenteSalida T2 (PI → ST), LongitudCurva la
+        /// total (L1 + R·Δc + L2) y ProgresivaPc y ProgresivaPt son el TS y el ST. En una curva circular TangenteSalida = Tangente.
+        /// </summary>
+        public double EspiralEntradaPedida, EspiralSalidaPedida;
+        public double? TangenteSalida;
+        public CurvaConEspirales Curva;
+        public double EspiralEntradaAplicada => Curva?.Entrada.Longitud ?? 0;
+        public double EspiralSalidaAplicada => Curva?.Salida.Longitud ?? 0;
+        public bool ConEspirales => Curva != null && Curva.ConEspirales;
 
-        public Dictionary<string, object> ComoDiccionario() => new Dictionary<string, object>
+        public Dictionary<string, object> ComoDiccionario()
+        {
+            var d = DiccionarioBase();
+            if (EspiralEntradaPedida > 0 || EspiralSalidaPedida > 0)
+            {
+                d["espiral_entrada_pedida"] = Argumentos.Redondear(EspiralEntradaPedida);
+                d["espiral_salida_pedida"] = Argumentos.Redondear(EspiralSalidaPedida);
+            }
+            if (ConEspirales)
+            {
+                d["tangente_salida"] = Argumentos.Redondear(TangenteSalida.Value);
+                d["deflexion_circular_grados"] = Argumentos.Redondear(Alineamiento.Grados(Curva.DeflexionCircular));
+                d["longitud_circular"] = Argumentos.Redondear(Curva.LongitudCircular);
+                double ts = ProgresivaPc ?? 0, sc = ts + Curva.Entrada.Longitud, cs = sc + Curva.LongitudCircular;
+                if (!Curva.Entrada.EsNula)
+                {
+                    var e = Curva.Entrada.ComoDiccionario();
+                    e["progresiva_ts"] = Argumentos.Redondear(ts); e["progresiva_sc"] = Argumentos.Redondear(sc);
+                    d["espiral_entrada"] = e;
+                }
+                else d["espiral_entrada"] = null;
+                if (!Curva.Salida.EsNula)
+                {
+                    var e = Curva.Salida.ComoDiccionario();
+                    e["progresiva_cs"] = Argumentos.Redondear(cs); e["progresiva_st"] = Argumentos.Redondear(ProgresivaPt ?? 0);
+                    d["espiral_salida"] = e;
+                }
+                else d["espiral_salida"] = null;
+            }
+            return d;
+        }
+
+        private Dictionary<string, object> DiccionarioBase() => new Dictionary<string, object>
         {
             ["numero"] = Numero,
             ["progresiva"] = Argumentos.Redondear(Progresiva),
@@ -63,6 +106,22 @@ namespace ArbaMcp.Nucleo
         };
     }
 
+    /// <summary>
+    /// 1.26.0 (B-3.1): espirales pedidas en un PI. Entrada y Salida son longitudes (0 = sin espiral); con
+    /// ParametroAEntrada/ParametroASalida (parametro_a) la longitud depende del radio: L = A²/R.
+    /// </summary>
+    public sealed class EspiralesPedidas
+    {
+        public double Entrada, Salida;
+        public double? ParametroAEntrada, ParametroASalida;
+        public bool Alguna => Entrada > 0 || Salida > 0 || (ParametroAEntrada ?? 0) > 0 || (ParametroASalida ?? 0) > 0;
+
+        /// <summary>(L1, L2) para un radio.</summary>
+        public (double l1, double l2) Longitudes(double radio) => (
+            ParametroAEntrada.HasValue ? Clotoide.LongitudDesdeA(ParametroAEntrada.Value, radio) : Entrada,
+            ParametroASalida.HasValue ? Clotoide.LongitudDesdeA(ParametroASalida.Value, radio) : Salida);
+    }
+
     /// <summary>El alineamiento previsto a partir de la polilínea: vértices, tramos, PI con sus curvas y longitudes.</summary>
     public sealed class PlanAlineamiento
     {
@@ -73,7 +132,7 @@ namespace ArbaMcp.Nucleo
         /// <summary>Radio resuelto por PI (0 = sin curva pedida), en el orden de los PI.</summary>
         public List<double> Radios = new List<double>();
         public double LongitudPolilinea;
-        /// <summary>Longitud del eje con las curvas: la de la polilínea menos, por cada curva, 2T − L.</summary>
+        /// <summary>Longitud del eje con las curvas: la de la polilínea menos, por cada curva, 2T − L (con espirales, T1 + T2 − L).</summary>
         public double LongitudTotal;
         public double ProgresivaInicial, ProgresivaFinal;
         public int NumeroPi => Pis.Count;
@@ -185,7 +244,9 @@ namespace ArbaMcp.Nucleo
                 {
                     if (!e.TryGetProperty("pi", out var jp) || !LeerEntero(jp, out pi))
                         throw new ArgumentException("El elemento " + posicion + " de 'radios_por_pi' no tiene un 'pi' entero: " + e.GetRawText());
-                    radio = e.TryGetProperty("radio", out var jr) ? LeerRadio(jr, "el PI " + pi) : 0;
+                    // 1.26.0: un objeto con solo espirales ({"pi": 2, "espiral_entrada": 30}) conserva el radio por defecto
+                    bool soloEspirales = e.TryGetProperty("espiral_entrada", out _) || e.TryGetProperty("espiral_salida", out _);
+                    radio = e.TryGetProperty("radio", out var jr) ? LeerRadio(jr, "el PI " + pi) : soloEspirales ? radioDefecto : 0;
                 }
                 else
                 {
@@ -197,6 +258,56 @@ namespace ArbaMcp.Nucleo
                 radios[pi - 1] = radio;
             }
             return radios;
+        }
+
+        /// <summary>
+        /// 1.26.0 (B-3.1): espirales por PI a partir de 'longitud_espiral' (la misma en la entrada y la salida de todas las
+        /// curvas) o 'parametro_a' (A de las dos clotoides: L = A²/R con el radio de cada PI), excluyentes, y de los
+        /// objetos de 'radios_por_pi' con 'espiral_entrada' y 'espiral_salida' (longitudes; 0 = sin espiral), que mandan
+        /// sobre los dos anteriores en su PI. Null si no se pidió ninguna espiral (la creación es la de siempre).
+        /// </summary>
+        public static List<EspiralesPedidas> EspiralesPorPi(JsonElement radiosPorPi, int numeroPi, double? longitudEspiral, double? parametroA)
+        {
+            if (longitudEspiral.HasValue && parametroA.HasValue)
+                throw new ArgumentException("Indica solo uno: 'longitud_espiral' (m, la misma en la entrada y la salida de cada curva) o 'parametro_a' (A = √(R·L): la longitud sale L = A²/R en cada PI).");
+            if (longitudEspiral.HasValue && (double.IsNaN(longitudEspiral.Value) || double.IsInfinity(longitudEspiral.Value) || longitudEspiral.Value < 0))
+                throw new ArgumentException("'longitud_espiral' debe ser 0 (sin espirales) o un número mayor que 0, en metros.");
+            if (parametroA.HasValue && (double.IsNaN(parametroA.Value) || double.IsInfinity(parametroA.Value) || parametroA.Value <= 0))
+                throw new ArgumentException("'parametro_a' debe ser un número mayor que 0 (A = √(R·L), en metros).");
+            var l = new List<EspiralesPedidas>();
+            for (int i = 0; i < numeroPi; i++)
+                l.Add(new EspiralesPedidas
+                {
+                    Entrada = longitudEspiral ?? 0, Salida = longitudEspiral ?? 0,
+                    ParametroAEntrada = parametroA, ParametroASalida = parametroA
+                });
+            bool alguna = (longitudEspiral ?? 0) > 0 || parametroA.HasValue;
+            if (radiosPorPi.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var e in radiosPorPi.EnumerateArray())
+                {
+                    if (e.ValueKind != JsonValueKind.Object) continue;
+                    bool hayEntrada = e.TryGetProperty("espiral_entrada", out var je), haySalida = e.TryGetProperty("espiral_salida", out var js);
+                    if (!hayEntrada && !haySalida) continue;
+                    if (!e.TryGetProperty("pi", out var jp) || !LeerEntero(jp, out int pi) || pi < 1 || pi > numeroPi) continue;   // RadiosPorPi ya da el error
+                    var pedidas = l[pi - 1];
+                    if (hayEntrada) { pedidas.Entrada = LeerLongitudEspiral(je, "espiral_entrada", pi); pedidas.ParametroAEntrada = null; }
+                    if (haySalida) { pedidas.Salida = LeerLongitudEspiral(js, "espiral_salida", pi); pedidas.ParametroASalida = null; }
+                    alguna = alguna || pedidas.Alguna;
+                }
+            }
+            return alguna ? l : null;
+        }
+
+        private static double LeerLongitudEspiral(JsonElement e, string nombre, int pi)
+        {
+            double v;
+            if (e.ValueKind == JsonValueKind.Null) return 0;
+            if (e.ValueKind == JsonValueKind.Number) v = e.GetDouble();
+            else if (e.ValueKind == JsonValueKind.String && double.TryParse((e.GetString() ?? "").Replace(',', '.'), NumberStyles.Float, Inv, out double d)) v = d;
+            else throw new ArgumentException("'" + nombre + "' del PI " + pi + " en 'radios_por_pi' debe ser un número (longitud en m; 0 = sin espiral): " + e.GetRawText());
+            if (double.IsNaN(v) || double.IsInfinity(v) || v < 0) throw new ArgumentException("'" + nombre + "' del PI " + pi + " no puede ser negativa (0 = sin espiral).");
+            return v;
         }
 
         private static bool LeerEntero(JsonElement e, out int v)
@@ -222,9 +333,11 @@ namespace ArbaMcp.Nucleo
         /// <summary>
         /// Calcula el alineamiento previsto: un PI por vértice intermedio con su deflexión, la curva del radio que le
         /// toca si cabe (si no, sin curva y aviso con el radio máximo), las progresivas (PC, PI, PT) y la longitud total.
-        /// 'radios' trae un radio por PI (0 = sin curva); si es null, todos usan 'radioDefecto'.
+        /// 'radios' trae un radio por PI (0 = sin curva); si es null, todos usan 'radioDefecto'. Desde 1.26.0, 'espirales'
+        /// (uno por PI, o null) pide clotoides de entrada y salida: la curva es espiral–círculo–espiral (Clotoide.Curva),
+        /// con tangentes T1 y T2 que tienen que caber como las de una curva circular.
         /// </summary>
-        public static PlanAlineamiento Planificar(IList<Punto2> vertices, double radioDefecto, IList<double> radios = null, double progresivaInicial = 0)
+        public static PlanAlineamiento Planificar(IList<Punto2> vertices, double radioDefecto, IList<double> radios = null, double progresivaInicial = 0, IList<EspiralesPedidas> espirales = null)
         {
             ValidarRadio(radioDefecto);
             var plan = new PlanAlineamiento { Vertices = vertices.ToList(), ProgresivaInicial = progresivaInicial };
@@ -233,6 +346,7 @@ namespace ArbaMcp.Nucleo
             int numeroPi = vertices.Count - 2;
             if (radios == null) radios = Enumerable.Repeat(radioDefecto, numeroPi).ToList();
             if (radios.Count != numeroPi) throw new ArgumentException("Se esperaban " + numeroPi + " radios (uno por PI) y llegaron " + radios.Count + ".");
+            if (espirales != null && espirales.Count != numeroPi) throw new ArgumentException("Se esperaban " + numeroPi + " pares de espirales (uno por PI) y llegaron " + espirales.Count + ".");
             plan.Radios = radios.ToList();
 
             double tangenteAnterior = 0;   // tangente ya consumida en el tramo anterior por la curva del PI anterior
@@ -257,6 +371,35 @@ namespace ArbaMcp.Nucleo
                 {
                     pi.Aviso = "PI " + k + ": la polilínea vuelve sobre sí misma (deflexión 180°); no cabe ninguna curva.";
                 }
+                else if (espirales != null && espirales[k - 1] != null && espirales[k - 1].Alguna)
+                {
+                    // 1.26.0 (B-3.1): curva espiral–círculo–espiral
+                    var pedidas = espirales[k - 1];
+                    var (l1, l2) = pedidas.Longitudes(pi.RadioPedido);
+                    pi.EspiralEntradaPedida = l1; pi.EspiralSalidaPedida = l2;
+                    pi.RadioMaximo = Clotoide.RadioMaximo(delta, libreAntes, libreDespues, pedidas.Longitudes);
+                    CurvaConEspirales c = null;
+                    string motivo;
+                    try
+                    {
+                        c = Clotoide.Curva(delta, pi.RadioPedido, l1, l2);
+                        motivo = Clotoide.MotivoNoCabe(c, libreAntes, libreDespues);
+                    }
+                    catch (ArgumentException ex) { motivo = ex.Message; }
+                    if (motivo == null)
+                    {
+                        pi.RadioAplicado = pi.RadioPedido;
+                        pi.Curva = c;
+                        pi.Tangente = c.TangenteEntrada;
+                        pi.TangenteSalida = c.TangenteSalida;
+                        pi.LongitudCurva = c.LongitudTotal;
+                    }
+                    else
+                    {
+                        pi.Aviso = "PI " + k + ": la curva de radio " + Num(pi.RadioPedido) + " con espirales de " + Num(l1) + " y " + Num(l2) + " m no cabe (" + motivo + "); se deja sin curva. "
+                            + (pi.RadioMaximo.HasValue ? "Radio máximo que cabría con esas espirales: " + Num(pi.RadioMaximo.Value) + "." : "No cabe con ningún radio: acorta las espirales o quita la curva del PI anterior.");
+                    }
+                }
                 else
                 {
                     double tan = Math.Tan(delta / 2);
@@ -267,7 +410,9 @@ namespace ArbaMcp.Nucleo
                     {
                         pi.RadioAplicado = pi.RadioPedido;
                         pi.Tangente = t;
+                        pi.TangenteSalida = t;
                         pi.LongitudCurva = LongitudCurva(pi.RadioPedido, delta);
+                        pi.Curva = Clotoide.Curva(delta, pi.RadioPedido, 0, 0);   // 1.26.0: la misma geometría, sin espirales
                     }
                     else
                     {
@@ -277,7 +422,7 @@ namespace ArbaMcp.Nucleo
                 }
                 if (pi.Aviso != null) plan.Avisos.Add(pi.Aviso);
                 plan.Pis.Add(pi);
-                tangenteAnterior = pi.Tangente ?? 0;
+                tangenteAnterior = pi.TangenteSalida ?? pi.Tangente ?? 0;   // 1.26.0: con espirales, T2
             }
 
             // Progresivas: se recorre el eje con las curvas ya decididas
@@ -293,7 +438,7 @@ namespace ArbaMcp.Nucleo
                     pi.Progresiva = pi.ProgresivaPc.Value + pi.Tangente.Value;
                     pi.ProgresivaPt = pi.ProgresivaPc.Value + pi.LongitudCurva.Value;
                     s = pi.ProgresivaPt.Value;
-                    consumidaAntes = pi.Tangente.Value;
+                    consumidaAntes = pi.TangenteSalida ?? pi.Tangente.Value;   // 1.26.0: con espirales, T2
                 }
                 else
                 {
