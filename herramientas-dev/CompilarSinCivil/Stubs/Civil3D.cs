@@ -639,8 +639,15 @@ namespace Autodesk.Civil.DatabaseServices
         public IEnumerable ParamsString => new List<object>(); public IEnumerable ParamsDouble => new List<object>();
         public IEnumerable ParamsLong => new List<object>(); public IEnumerable ParamsBool => new List<object>();
         public SubassemblyGenerator GeometryGenerator { get; set; }   // ronda E (tarea 7.3, seccion_corredor)
+        // 1.26.0 (B-7.1, crear_ensamblaje accion=reemplazar_pieza): confirmados en el catálogo
+        public bool IsFromSubassemblyComposer => false;
+        public bool HasParentAssembly => false;
     }
-    public class SubassemblyGenerator { public string MacroOrClassName { get; set; } }   // ronda E (tarea 7.3)
+    public class SubassemblyGenerator
+    {
+        public string MacroOrClassName { get; set; }   // ronda E (tarea 7.3)
+        public string ProjectOrAssemblyName { get; set; }   // 1.26.0 (B-7.1): confirmado en el catálogo; qué trae en un PKT, por verificar
+    }
     public class AssemblyGroup { public string Name { get; set; } public ObjectIdCollection GetSubassemblyIds() => new ObjectIdCollection(); }
     public class AssemblyGroupCollection : IEnumerable { public int Count => 0; public IEnumerator GetEnumerator() => new List<AssemblyGroup>().GetEnumerator(); }
     public class Assembly : Entity
@@ -649,6 +656,8 @@ namespace Autodesk.Civil.DatabaseServices
         // 1.23.0 (crear_ensamblaje): confirmado en el catálogo
         public AssemblyGroup AddSubassembly(ObjectId subassemblyId) => null;
         public void AddSubassembly(ObjectId subassemblyId, Point pointHookTo) { }
+        // 1.26.0 (B-7.1): confirmado en el catálogo; subassemblyId = la nueva y targetSubassemblyId = la sustituida, por verificar
+        public void ReplaceSubassembly(ObjectId subassemblyId, ObjectId targetSubassemblyId) { }
         public Point3d Location { get; set; }
         public ObjectId CodeSetStyleId { get; set; }
         public ObjectId StyleId { set { } }
