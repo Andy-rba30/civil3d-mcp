@@ -616,7 +616,7 @@ namespace ArbaMcp
                     },
                     "Reemplazar el archivo de la operación '" + (string.IsNullOrWhiteSpace(cual) ? "con archivo" : cual) + "' de '" + nombre + "' por '" + rutaPedida + "' ("
                         + (metodo == DatosSuperficie.MetodoNombre ? "cambiando el nombre del archivo en la operación" : "quitando la operación y añadiéndola con el archivo nuevo en el mismo índice") + ") y reconstruir, sin recrear la superficie",
-                    () => new { metodo, archivo = archivo.ComoDiccionario(), operacion = indice, comprobar = "extension_superficie y cota_superficie en un punto: deben salir del archivo nuevo; los corredores que usan la superficie siguen apuntando a ella" });
+                    () => new { metodo, archivo = archivo.ComoDiccionario(), operacion = indice, handle, mismo_objeto = true, comprobar ="extension_superficie y cota_superficie en un punto: deben salir del archivo nuevo; los corredores que usan la superficie siguen apuntando a ella" });
             }
             catch (InvalidOperationException ex) when (nombreNoCambio && !ex.Message.Contains("metodo=quitar_y_anadir"))
             {
