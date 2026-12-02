@@ -82,6 +82,88 @@ Después `_.UNDO 1` y repite el inventario y la comparación con A: `pasa: true`
 ver: `ok: false` y «No existe el inventario 'C:\Proyectos\prueba\no_existe.json'. Créalo con inventario_dibujo
 (ruta_salida). No se llamó a Civil 3D.».
 
+### R. Rasante en el mismo objeto (B-4.1: `editar_rasante` con `mismo_objeto`)
+
+Sobre el dibujo de prueba de los requisitos: `Corredor 1` sobre `Eje 1` con una región (índice 0) y un carril que admita un
+objetivo de elevación. Si el dibujo tiene una **intersección** (bordillos de retorno) o una **glorieta** de Vehicle
+Tracking, mejor: paso R.8.
+
+**R.0** **Preparación** (no se juzga). `crear_rasante` `{"alineamiento": "Eje 1", "nombre": "Rasante objetivo", "pvis":
+   [{"progresiva": 0, "cota": 99.8}, {"progresiva": 400, "cota": 109.8, "longitud_curva": 120}, {"progresiva": 831.3274,
+   "cota": 104.8}]}`. `listar_objetivos` `{"corredor": "Corredor 1", "linea_base": "<la de listar_corredores>",
+   "region": "0"}` y elige un objetivo de tipo `elevacion` del carril izquierdo; `asignar_objetivos` con
+   `{"corredor": "Corredor 1", "asignaciones": "[{\"region\":\"0\",\"subensamblaje\":\"<el de listar_objetivos>\",\"tipo\":\"elevacion\",\"objetivo\":\"Rasante objetivo\",\"alineamiento_del_perfil\":\"Eje 1\",\"parametro\":\"<el de listar_objetivos>\"}]"}`
+   y `reconstruir_corredor`. Vuelve a `listar_objetivos` y **anota el `handle`** de `Rasante objetivo (Eje 1)`: es H.
+
+**R.1** ★ **Simulación en el mismo objeto.** Qué escribir: `editar_rasante` `{"accion": "reemplazar", "alineamiento": "Eje 1",
+   "perfil": "Rasante objetivo", "mismo_objeto": true, "pvis": [{"progresiva": 0, "cota": 99.8}, {"progresiva": 400,
+   "cota": 110, "longitud_curva": 120}, {"progresiva": 600, "cota": 107.5, "longitud_curva": 80}, {"progresiva":
+   831.3274, "cota": 104.8}], "simular": true}`. Qué debería ver: `simulado: true`; `accion` = «Reescribir en el mismo
+   objeto (handle H, tipo FG) el perfil 'Rasante objetivo' del eje 'Eje 1' (reemplazar): vaciar sus 3 entidades con
+   ProfileEntityCollection.Clear y poner 4 PVI y 2 curvas verticales (parábola simétrica), de 0 a 831.3274» (si no son 3
+   entidades, anota cuántas); `antes.numero_pvis` 3 y `despues.numero_pvis` 4, `antes.pvis` y `despues.pvis` con las
+   listas, `despues.tramos` (3) y `despues.curvas` (2); en `avisos`, «El perfil es objetivo en los corredores Corredor 1:
+   como se reescribe en el mismo objeto, esos objetivos siguen apuntando a él...». Sin entrada nueva en el menú Deshacer
+   ni archivo nuevo en `backups\`.
+
+**R.2** ★ **Escritura real.** Qué escribir: los mismos `args` sin `simular`. Qué debería ver: `ok: true`;
+   `result.datos.mismo_objeto: true`, `handle_antes` = `handle_despues` = H, `tipo: "FG"`, `tipo_despues: "FG"`,
+   `vaciado: "ProfileEntityCollection.Clear"`, `entidades_quitadas: 3`, `objetivo_en_antes` y `objetivo_en_despues`
+   = `["Corredor 1"]`, `siguiente_paso: "reconstruir_corredor en Corredor 1"`; `result.despues.numero_pvis: 4`,
+   `numero_curvas: 2`; `result.copia.ruta` en `backups\` (archivo `prueba_126_<fecha>_editar_rasante.dwg`); una línea
+   nueva en `mcp_log.jsonl` con `"ok":true`; **una** entrada nueva «Grupo de comandos» en el menú Deshacer.
+
+**R.3** ★ **Relectura con otras herramientas.** `listar_pvis` `{"alineamiento": "Eje 1", "perfil": "Rasante objetivo"}`:
+   4 PVI en 0, 400, 600 y 831.3274 con cotas 99.8, 110, 107.5 y 104.8 (±0,001), curvas de 120 y 80. `listar_objetivos`
+   (los mismos args del paso 0): el carril sigue con el objetivo `Rasante objetivo (Eje 1)` y **el mismo handle H**.
+   `listar_perfiles` `{"alineamiento": "Eje 1"}`: un solo `Rasante objetivo` (no hay copias «(nueva ...)» ni «(vieja ...)»).
+   `reconstruir_corredor` `{"corredor": "Corredor 1"}`: `ok: true` y `esta_desactualizado: false`.
+
+**R.4** ★ **Deshacer.** `ejecutar_comando` `{"comando": "_.UNDO 1"}` (sin zoom antes). Qué debería ver: `listar_pvis` vuelve a
+   los 3 PVI del paso 0 y `listar_objetivos` sigue con el handle H. Si `_.UNDO 1` no devuelve los PVI, anótalo: es lo
+   que más importa saber de `Clear`.
+
+**R.5** **Plan B (`remove_at`).** Repite el paso 2 (simular y real) con `"metodo": "remove_at"`. Qué debería ver: lo mismo,
+   con `vaciado: "ProfileEntityCollection.Remove/RemoveAt"` (o con `+ ProfilePVICollection.RemoveAt` si quedaron PVI:
+   anótalo) y el handle H. Después `_.UNDO 1`.
+
+**R.6** **Sin `mismo_objeto` sobre una rasante objetivo.** `editar_rasante` `{"accion": "mover_pvi", "alineamiento": "Eje 1",
+   "perfil": "Rasante objetivo", "progresiva": 400, "cota": 110.5, "simular": true}`. Qué debería ver: la simulación de la
+   1.25.0 (otra rasante), con el aviso «La rasante es objetivo (de elevación) en los corredores Corredor 1: la nueva es
+   otro objeto y esos objetivos se pierden. Repite con mismo_objeto: true para que sigan apuntando a ella (1.26.0)...».
+   No escribas.
+
+**R.7** **Errores sin tocar nada** (ninguno deja copia ni entrada de Deshacer):
+   - `{"accion": "reproyectar", "alineamiento": "Eje 1", "perfil": "Rasante 1", "alineamiento_nuevo": "Eje 2",
+     "mismo_objeto": true, "simular": true}` → «'mismo_objeto' solo vale con las acciones que calculan una lista de PVI
+     nueva (anadir_pvi, quitar_pvi, mover_pvi, longitud_curva, reemplazar). reproyectar pasa la rasante a otro eje, así que
+     siempre es otro objeto.»
+   - `{"accion": "mover_pvi", "alineamiento": "Eje 1", "perfil": "Rasante 1", "progresiva": 400, "cota": 110,
+     "metodo": "remove_at", "simular": true}` → «'metodo' solo vale con mismo_objeto: true (es cómo se vacía el perfil
+     antes de reescribirlo).»
+   - ★ El perfil de terreno de `Eje 1` (el de tipo `EG` en `listar_perfiles`): `{"accion": "reemplazar", "alineamiento":
+     "Eje 1", "perfil": "<perfil EG>", "mismo_objeto": true, "pvis": [[0, 100], [831.3274, 105]], "simular": true}` →
+     «El perfil '<perfil EG>' es de terreno (tipo EG): sale de una superficie y no tiene PVI de diseño, así que
+     editar_rasante no lo toca. ...».
+
+**R.8** ★ **Bordillo de retorno de una intersección** (si el dibujo la tiene; si no, márcalo «no aplica»). Con
+   `listar_alineamientos` busca el eje de un retorno y con `listar_perfiles` su perfil; anota el `tipo` literal (¿`CurbReturn`?).
+   - 8a. `{"accion": "reemplazar", "alineamiento": "<eje del retorno>", "perfil": "<su perfil>", "pvis": <lista>,
+     "simular": true}` **sin** `mismo_objeto` → «El perfil '<su perfil>' es de tipo <tipo> (no es una rasante FG):
+     editar_rasante no crea otro perfil en su lugar, porque se perderían su tipo y los objetivos que apuntan a él. Repite
+     con mismo_objeto: true para reescribir sus PVI en el mismo objeto (mismo handle).»
+   - 8b. `<lista>`: un PVI **cada 1 m** desde el inicio hasta el final del eje del retorno (el último en el final exacto),
+     con la cota que da hoy el perfil en cada progresiva (`listar_pvis`) menos 0,05 m: `[[inicio, z0], [inicio + 1, z1],
+     ..., [fin, zn]]`, sin curvas. Simula con `"mismo_objeto": true`: `accion` con el handle y el tipo del retorno,
+     `despues.numero_pvis` = número de la lista, `numero_curvas` 0, y el aviso «El perfil es de tipo <tipo> (no FG): se
+     reescribe en el mismo objeto...».
+   - 8c. Real: `ok: true`, `handle_antes` = `handle_despues`, `tipo_despues` igual a `tipo` (sin el aviso «era de tipo»),
+     `objetivo_en_despues` igual que `objetivo_en_antes`; `listar_objetivos` del corredor de la intersección sigue con el
+     perfil y el mismo handle; `listar_pvis` con todos los PVI (±0,001); anota los ms. Después `_.UNDO 1` y comprueba que
+     vuelve el perfil anterior.
+   - 8d. Si la glorieta tiene «Niveles ajustados»: lo mismo (8a–8c) con su perfil y anota su `tipo`.
+   - 8e. Si 8c falla en el vaciado con `clear`, repite 8c con `"metodo": "remove_at"` y copia los dos errores literales.
+
 ---
 
 # Parte B: réplica del diseño de referencia
@@ -140,7 +222,7 @@ ver: `ok: false` y «No existe el inventario 'C:\Proyectos\prueba\no_existe.json
 |---|---|---|
 | 3.1 | `crear_perfil_terreno_y_vista` de cada eje | Mismas progresivas inicial y final; cota del terreno en 20 progresivas ±0,001 m |
 | 3.2 | `crear_rasante` de cada eje con los PVI del inventario | `listar_pvis`: progresiva ±0,001 m, cota ±0,001 m, longitud de curva ±0,01 m |
-| 3.3 | Perfiles de bordillo de retorno y de «Niveles ajustados» con `editar_rasante reemplazar` en el mismo objeto (B-4.1) | `listar_pvis` igual que la referencia; los objetivos del corredor siguen apuntando al perfil (mismo handle) |
+| 3.3 | Perfiles de bordillo de retorno y de «Niveles ajustados» con `editar_rasante` `accion=reemplazar` y `mismo_objeto: true` (B-4.1, pasos R) | `listar_pvis` igual que la referencia; los objetivos del corredor siguen apuntando al perfil (mismo handle) |
 
 ## Fase 4: peralte y bordes
 

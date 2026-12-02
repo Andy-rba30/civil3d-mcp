@@ -1269,3 +1269,9 @@ si una no existe, el campo queda vacío y no falla. Ningún miembro nuevo con en
 | propiedad | `SurfaceOperationAddBoundary.Name` y `BoundaryType` (lectura) | 2027 | `inventario_dibujo` (`nombre`, `tipo_contorno`) | en catálogo; por verificar |
 | método | `Profile.ElevationAt(double)` en un perfil de superficie (EG), en progresivas repartidas | 2027 | `inventario_dibujo` (`muestras`) | ya usado en `pk_a_punto`; por verificar en EG |
 | método | `TinVolumeSurface.GetVolumeProperties()` y `CutFactor`/`FillFactor` (lectura) | 2027 | `inventario_dibujo` (`volumen`) | ya usados en `calcular_volumenes` (validados con la 1.14.0) |
+
+## 1.26.0, bloque 6 (B-4.1): `editar_rasante` con `mismo_objeto` (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos R).
+
+| Tipo | Firma | En el catálogo | Herramienta | Estado |
