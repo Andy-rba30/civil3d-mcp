@@ -27,8 +27,9 @@ import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
 import ortofoto  # 1.25.0: comparar_con_ortofoto (herramienta local del puente, con Pillow)
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
+import inventario  # 1.26.0: comparar_inventarios (compara dos inventarios de inventario_dibujo, sin Civil 3D)
 
-__version__ = "1.25.0"
+__version__ = "1.26.0"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
@@ -72,7 +73,9 @@ def ruta_token() -> str:
 TIMEOUT_LECTURA = 30
 TIMEOUT_ESCRITURA = 120
 TIMEOUT_LARGO = 300
-HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx"}
+# 1.26.0: inventario_dibujo (lee todo el dibujo) y superficie (un DEM de millones de puntos con dem o reemplazar_datos)
+HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx",
+                       "inventario_dibujo", "superficie"}
 HERRAMIENTAS_ESCRITURA_SIN_SIMULAR = {"ejecutar_comando", "abrir_dibujo"}
 
 
@@ -245,7 +248,7 @@ def type_to_python(t: str):
 # Herramientas que viven en el puente y no en el plugin: se registran al arrancar, están disponibles aunque Civil 3D
 # esté cerrado y la sincronización con GET /tools nunca las quita (no están en known_tools).
 HERRAMIENTAS_LOCALES = {"buscar_api", "guardar_receta", "ejecutar_receta", "verificar_norma", "comprobar_pkt",
-                        "comparar_con_ortofoto"}
+                        "comparar_con_ortofoto", "comparar_inventarios"}
 
 
 async def buscar_api(consulta: str, limite: int = memoria_firma.LIMITE_POR_DEFECTO) -> str:
@@ -471,6 +474,36 @@ async def comparar_con_ortofoto(modo: str, alineamiento: str, carpeta: str, desd
 
 
 mcp.add_tool(comparar_con_ortofoto)
+
+
+# ---------------------------------------------------------------------------------------------- inventarios (1.26.0)
+async def comparar_inventarios(referencia: str, replica: str, tolerancias: typing.Union[dict, str, None] = None,
+                               ignorar: typing.Union[list, str, None] = None, ruta_salida: typing.Optional[str] = None,
+                               max_diferencias: int = 50, pedido: typing.Optional[str] = None) -> str:
+    """Compara dos inventarios de inventario_dibujo (rutas de los .json: el del dibujo de referencia y el de su réplica).
+    Devuelve 'pasa' (ningún objeto falta en la réplica y ninguno es distinto más allá de la tolerancia), 'tabla' y
+    'texto' (por tipo: ejes, ensamblajes, corredores, superficies, lineas_muestreo, intersecciones; columnas referencia,
+    replica, iguales, distintos, diferencia_maxima, faltan, sobran) y 'detalle' (nombres que faltan o sobran y, de cada
+    objeto distinto, sus diferencias con ruta, valor de referencia, de la réplica, diferencia y tolerancia). Los objetos se
+    emparejan por nombre; dentro de cada uno, las listas por su clave natural (regiones por línea base e índice, PI por
+    número, PVI por n, definición de superficie por índice). Tolerancias por defecto, las de la prueba de réplica:
+    progresiva, cota, coordenada y radio 0.001; longitud 0.01; longitud_espiral 0.001; pendiente (y peralte) 0.01 %;
+    progresiva_peralte 0.01; desplazamiento 0.01; parametro (de ensamblaje) 0.0001; volumen 0.005 (relativa: 0,5 %);
+    otro 0.001; se cambian con 'tolerancias' ({"cota": 0.005}). Enteros y textos, exactos; archivos, por su nombre. No
+    compara handles, tiempos, fechas, rutas ni avisos; 'ignorar' añade claves. Con 'ruta_salida' guarda el resultado
+    completo en un .json. Solo lee los dos archivos: no llama a Civil 3D. Los argumentos van directos, no dentro de
+    'args'."""
+    inicio = time.perf_counter()
+    try:
+        r = await anyio.to_thread.run_sync(lambda: inventario.comparar_archivos(referencia, replica, tolerancias, ignorar,
+                                                                              max_diferencias, ruta_salida))
+    except inventario.ErrorInventario as e:
+        return _a_texto(_error(str(e) + " No se llamó a Civil 3D."))
+    r["ms_puente"] = int((time.perf_counter() - inicio) * 1000)
+    return _a_texto(r)
+
+
+mcp.add_tool(comparar_inventarios)
 
 
 # ---------------------------------------------------------------------------------------------- eje con la norma (1.19.0)
