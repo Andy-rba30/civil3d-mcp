@@ -15,6 +15,77 @@ repositorio** (CLAUDE.md, regla 7). Viven en la carpeta del proyecto, en la PC d
 En este documento todo va con nombres genéricos: `Terreno`, `Eje principal`, `Eje secundario 1..3`, `Glorieta 1..2`,
 `Intersección Y`, `Corredor principal`...
 
+El documento tiene dos partes:
+
+- **Parte A: pasos por herramienta (1.26.0).** Un paso por cada herramienta, acción o parámetro nuevo de la 1.26.0,
+  sobre un **dibujo genérico de prueba**, con la respuesta esperada literal y los pasos decisivos marcados con ★. Se
+  corre primero: si un paso ★ falla, la parte B no tiene sentido.
+- **Parte B: réplica del diseño de referencia.** Las fases 0 a 9, con los criterios de «pasa» de la prueba de réplica.
+
+Nada de la 1.26.0 se probó en Civil 3D: se escribió y se compiló sin ejecutar Civil 3D (las pruebas del núcleo, del
+puente y del evaluador, y la compilación contra sustitutos y contra las DLL reales, sin instalar). Los miembros nuevos de
+la API están como «por verificar» en `miembros_por_verificar_civil3d.md` (secciones 1.26.0).
+
+---
+
+# Parte A: pasos por herramienta (1.26.0)
+
+## Requisitos
+
+- Plugin 1.26.0 instalado (`ArbaMcp\instalar.ps1` con Civil 3D cerrado) y el puente reiniciado. `ping` debe responder
+  `"version": "1.26.0"`.
+- Una **copia** de un dibujo de prueba genérico (nunca uno de obra), por ejemplo `C:\Proyectos\prueba_126.dwg`, con
+  `Terreno` (TIN), `Eje 1` (dos curvas) con su `Rasante 1`, el ensamblaje del flujo vial, `Corredor 1` sobre `Eje 1`,
+  sus superficies `Corredor 1 - Top` y `Corredor 1 - Datum` y una superficie de volumen `VOL 1` (`calcular_volumenes`).
+- `MEMORIA_FIRMA_DIR` apuntando a `memoria-firma`.
+
+## Reglas
+
+Simula siempre primero (`simular: true`) y muestra la simulación antes de escribir. Nunca en un dibujo de obra. Si un
+paso ★ (DECISIVO) falla, para y copia la respuesta literal y la línea de `mcp_log.jsonl` (`Get-Content -Encoding UTF8
+mcp_log.jsonl | Select-Object -Last 1`). Entre una escritura y su `_.UNDO 1` no hagas zoom ni encuadre. Las lecturas no
+dejan entrada en el menú Deshacer (en Civil 3D en español, las escrituras se ven como «Grupo de comandos»).
+
+## Pasos
+
+### 0. Versión y herramientas
+
+`ping`. Esperado: `"version": "1.26.0"`. `tools/list` del puente: aparecen `inventario_dibujo` y `comparar_inventarios`.
+
+### I. Inventario y comparación (B-14.1)
+
+**I.1 ★ `inventario_dibujo`.** Qué escribir: `inventario_dibujo` con
+`{"ruta_salida": "C:\\Proyectos\\prueba\\inventario_A.json"}`. Qué debería ver: `ok: true`, `ruta_salida` con esa ruta,
+`formato: "arbamcp.inventario/1"`, `secciones` con las seis (`ejes`, `ensamblajes`, `corredores`, `superficies`,
+`lineas_muestreo`, `intersecciones`), `recuento` con `ejes` igual al número de `listar_alineamientos`, `perfiles` igual a
+la suma de `listar_perfiles` de cada eje, `superficies` igual al de `listar_superficies`, `superficies_volumen: 1` y
+`regiones` igual al de `listar_regiones` de `Corredor 1`; `errores: 0` (si no, copia `primeros_errores`). El archivo
+existe; ábrelo y comprueba: en `superficies`, `Terreno` trae `definicion` con sus operaciones en orden (por ejemplo
+`{"indice": 0, "tipo": "archivo_puntos", "archivo": "...", "activa": true}`) y `VOL 1` trae `volumen` con `corte`,
+`relleno` y `neto` iguales a los de `calcular_volumenes` (±0,5 m³); en `ejes`, `Rasante 1` trae `lista_pvis` y el
+perfil de terreno trae 20 `muestras`. No aparece entrada nueva en el menú Deshacer ni archivo nuevo en `backups\`. Si
+no se crea el archivo o falta una sección, el paso no pasa.
+
+**I.2 ★ `comparar_inventarios` del inventario consigo mismo.** Qué escribir (puente, argumentos directos):
+`{"referencia": "C:\\Proyectos\\prueba\\inventario_A.json", "replica": "C:\\Proyectos\\prueba\\inventario_A.json"}`.
+Qué debería ver: `ok: true`, `pasa: true` y en `tabla` todas las filas con `distintos: 0`, `faltan: 0` y `sobran: 0`.
+`mcp_log.jsonl` no suma ninguna línea (no llama a Civil 3D).
+
+**I.3 ★ Una diferencia fuera de tolerancia.** `editar_rasante` `{"alineamiento": "Eje 1", "rasante": "Rasante 1",
+"accion": "mover_pvi", "progresiva": <la de un PVI intermedio>, "cota": <su cota + 0.01>}` (simular y real);
+`inventario_dibujo` con `ruta_salida` `...\inventario_B.json`; `comparar_inventarios` A frente a B. Qué debería ver:
+`pasa: false`; fila `ejes` con `distintos: 1` y `diferencia_maxima: 0.01`; en `detalle.ejes.distintos[0].diferencias`
+una con `ruta` `perfiles[Rasante 1].lista_pvis[<n>].cota`, `diferencia: 0.01`, `tolerancia: 0.001`, `categoria: "cota"`.
+Después `_.UNDO 1` y repite el inventario y la comparación con A: `pasa: true`.
+
+**I.4 Errores claros.** `comparar_inventarios` con `"replica": "C:\\Proyectos\\prueba\\no_existe.json"`. Qué debería
+ver: `ok: false` y «No existe el inventario 'C:\Proyectos\prueba\no_existe.json'. Créalo con inventario_dibujo
+(ruta_salida). No se llamó a Civil 3D.».
+
+---
+
+# Parte B: réplica del diseño de referencia
+
 ---
 
 ## Reglas de la prueba
@@ -37,11 +108,10 @@ En este documento todo va con nombres genéricos: `Terreno`, `Eje principal`, `E
 ## Fase 0: inventario de la referencia (solo lectura)
 
 1. **Qué abrir:** la referencia con `abrir_dibujo`, en solo lectura si la herramienta lo permite; si no, una copia.
-2. **Qué escribir:** `inventario_dibujo` con `ruta_salida` en la carpeta de la prueba.
-   - Si la 1.26 aún no la tiene: el script de lectura del proyecto, que llama a `listar_alineamientos`,
-     `listar_perfiles`, `listar_pis`, `listar_peralte`, `listar_bordes_calzada`, `listar_pvis`, `listar_corredores`,
-     `listar_regiones`, `listar_objetivos`, `listar_ensamblajes`, `listar_superficies`, `listar_lineas_muestreo` y
-     `listar_intersecciones`.
+2. **Qué escribir:** `inventario_dibujo` con `ruta_salida` en la carpeta de la prueba (desde la 1.26.0; paso I.1 de la
+   parte A). Llama por dentro a `listar_alineamientos`, `listar_perfiles`, `listar_pis`, `listar_peralte`,
+   `listar_bordes_calzada`, `listar_pvis`, `listar_corredores`, `listar_regiones`, `listar_objetivos`,
+   `listar_ensamblajes`, `listar_superficies`, `listar_lineas_muestreo` y `listar_intersecciones`.
 3. **Qué debería ver:** un JSON con:
    - el recuento de objetos de cada tipo;
    - por superficie, su definición (archivos, pegados, contornos, roturas, elevar/bajar);
@@ -116,7 +186,8 @@ En este documento todo va con nombres genéricos: `Terreno`, `Eje principal`, `E
 ## Fase 9: comparación final
 
 1. `inventario_dibujo` de la réplica.
-2. `comparar_inventarios` (referencia frente a réplica) con las tolerancias de arriba.
+2. `comparar_inventarios` (puente; `referencia` y `replica`: las rutas de los dos inventarios) con las tolerancias de
+   arriba, que son las suyas por defecto (no pases `tolerancias`).
 3. **Qué debería ver**: una tabla por tipo de objeto con estas columnas:
    - `iguales`;
    - `distintos` (con la diferencia máxima);
