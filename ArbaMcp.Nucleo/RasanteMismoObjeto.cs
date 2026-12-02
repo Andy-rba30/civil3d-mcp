@@ -24,6 +24,12 @@ namespace ArbaMcp.Nucleo
         public const string TipoTerreno = "EG";
         /// <summary>Texto de Profile.ProfileType de una rasante de composición (crear_rasante).</summary>
         public const string TipoRasante = "FG";
+        /// <summary>
+        /// Tipos de perfil que salen de otro objeto y que Civil 3D vuelve a calcular: no tienen PVI de composición propios, así
+        /// que no se editan. Valores de ProfileType leídos en AeccDbMgd.dll de Civil 3D 2027 con InspectC3D (02/12/2026): EG = 0,
+        /// FG = 1, Superimposed = 2, File = 3, CorridorFeature = 4, OffsetProfile = 6, CurbReturnProfile = 7.
+        /// </summary>
+        public static readonly string[] TiposDerivados = { "Superimposed", "CorridorFeature", "OffsetProfile" };
         /// <summary>Vaciado por defecto: ProfileEntityCollection.Clear().</summary>
         public const string VaciadoClear = "clear";
         /// <summary>Plan B: ProfileEntityCollection.RemoveAt desde la última entidad (curvas primero) y, si quedan PVI, ProfilePVICollection.RemoveAt.</summary>
@@ -72,6 +78,10 @@ namespace ArbaMcp.Nucleo
             if (EsTipo(tipo, TipoTerreno))
                 throw new ArgumentException("El perfil '" + nombrePerfil + "' es de terreno (tipo " + tipo + "): sale de una superficie y no tiene PVI de diseño, así que editar_rasante no lo toca. "
                     + "Para cambiarlo, cambia la superficie (superficie) o crea una rasante con crear_rasante. editar_rasante edita perfiles de diseño: rasantes FG y, con mismo_objeto: true, los demás (bordillo de retorno, niveles ajustados...).");
+            var derivado = TiposDerivados.FirstOrDefault(t => EsTipo(tipo, t));
+            if (derivado != null)
+                throw new ArgumentException("El perfil '" + nombrePerfil + "' es de tipo " + derivado + ": sale de otro objeto (perfil superpuesto, línea característica de corredor o perfil de desfase) y Civil 3D lo vuelve a calcular, así que editar_rasante no lo toca. "
+                    + "Cambia el objeto del que sale. editar_rasante edita perfiles de diseño: rasantes FG y, con mismo_objeto: true, los de bordillo de retorno (CurbReturnProfile) y los demás de composición.");
             if (EsTipo(tipo, TipoRasante)) return;
             if (accion == "reproyectar")
                 throw new ArgumentException("El perfil '" + nombrePerfil + "' es de tipo " + tipo + ": reproyectar solo pasa rasantes (FG) a otro eje. Para cambiar sus PVI en su sitio usa reemplazar con mismo_objeto: true.");

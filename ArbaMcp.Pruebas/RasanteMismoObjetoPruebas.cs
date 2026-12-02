@@ -70,6 +70,22 @@ namespace ArbaMcp.Pruebas
             RasanteMismoObjeto.ComprobarTipo("reemplazar", "CurbReturn", "Retorno 1", true);
             RasanteMismoObjeto.ComprobarTipo("mover_pvi", "Other", "Niveles ajustados", true);
             Assert.Throws<ArgumentException>(() => RasanteMismoObjeto.ComprobarTipo("reproyectar", "CurbReturn", "Retorno 1", false));
+            // el nombre real en 2027 (ProfileType.CurbReturnProfile, leído con InspectC3D)
+            RasanteMismoObjeto.ComprobarTipo("reemplazar", "CurbReturnProfile", "Retorno 1", true);
+        }
+
+        [Theory]
+        [InlineData("Superimposed")]
+        [InlineData("CorridorFeature")]
+        [InlineData("OffsetProfile")]
+        public void LosPerfilesQueSalenDeOtroObjetoNoSeEditanNiConMismoObjeto(string tipo)
+        {
+            foreach (bool mismo in new[] { false, true })
+            {
+                var ex = Assert.Throws<ArgumentException>(() => RasanteMismoObjeto.ComprobarTipo("reemplazar", tipo, "Perfil 1", mismo));
+                Assert.Contains("sale de otro objeto", ex.Message);
+                Assert.Contains(tipo, ex.Message);
+            }
         }
 
         [Fact]
