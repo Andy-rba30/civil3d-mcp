@@ -348,7 +348,8 @@ namespace ArbaMcp.Nucleo
         /// Qué valor toma cada parámetro de la pieza nueva. Por orden: 'pedido' (en 'parametros', por clave o nombre visible;
         /// error con la lista si no existe o el valor no vale), 'copiado' (con 'conservar', la vieja tiene la misma clave
         /// interna y un tipo compatible) y 'por_defecto' (el valor de la paleta, o el que ponga Civil 3D si la paleta no
-        /// trae). Los internos (Side, Version) no se tocan. 'Perdidos': los de la vieja que no pasan, con el motivo.
+        /// trae). Los internos (Side, Version) no se tocan. 'Perdidos': los valores de la vieja que no pasan a la nueva (la
+        /// nueva no tiene esa clave, el tipo o la opción no valen, o conservar_parametros=false), con el motivo.
         /// </summary>
         public static PlanParametros PlanificarParametros(IList<ParamLeido> viejos, IList<ParamLeido> nuevos, IList<ParametroPaleta> paleta,
             IDictionary<string, JsonElement> pedidos, bool conservar)
@@ -382,7 +383,11 @@ namespace ArbaMcp.Nucleo
                 var v = Viejo(n.Clave);
                 string motivo;
                 if (v == null) motivo = "la pieza vieja no lo tiene";
-                else if (!conservar) motivo = "conservar_parametros=false";
+                else if (!conservar)
+                {
+                    motivo = "conservar_parametros=false";
+                    plan.Perdidos.Add(new ParametroPerdido { Clave = v.Clave, Tipo = v.Tipo, Valor = v.Valor, Motivo = motivo });
+                }
                 else
                 {
                     var opcionesNuevas = n.Opciones.Count > 0 ? n.Opciones : paleta.FirstOrDefault(x => string.Equals(x.Clave, n.Clave, StringComparison.OrdinalIgnoreCase))?.Opciones;

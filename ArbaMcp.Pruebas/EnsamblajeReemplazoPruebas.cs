@@ -207,7 +207,10 @@ namespace ArbaMcp.Pruebas
             Assert.Equal("conservar_parametros=false", w.Motivo);
             var extra = plan.Decisiones.Single(d => d.Clave == "Extra");
             Assert.Null(extra.Valor);   // sin valor en la paleta: queda el que ponga Civil 3D
-            Assert.Empty(plan.Perdidos);
+            var perdido = Assert.Single(plan.Perdidos);   // el valor de la vieja no pasa a la nueva
+            Assert.Equal("Width", perdido.Clave);
+            Assert.Equal(0.12, perdido.Valor);
+            Assert.Equal("conservar_parametros=false", perdido.Motivo);
             Assert.Empty(plan.De(DecisionParametro.Copiado));
         }
 
