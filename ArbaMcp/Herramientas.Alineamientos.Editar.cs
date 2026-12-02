@@ -105,14 +105,7 @@ namespace ArbaMcp
             }
             if (idsTangentes.Count != plan.Tramos.Count)
                 throw new InvalidOperationException("Civil 3D creó " + idsTangentes.Count + " tangentes y se esperaban " + plan.Tramos.Count + "; nada queda escrito.");
-            var tipoParametro = ValorEnum<Civ.CurveParamType>("Radius");
-            var tipoCurva = ValorEnum<Civ.CurveType>("Compound");
-            foreach (var pi in plan.Pis)
-            {
-                if (!pi.RadioAplicado.HasValue) continue;
-                try { entidades.AddFreeCurve(idsTangentes[pi.Numero - 1], idsTangentes[pi.Numero], pi.RadioAplicado.Value, tipoParametro, false, tipoCurva); }
-                catch (Exception ex) { throw new InvalidOperationException("No se pudo crear la curva del PI " + pi.Numero + " (radio " + pi.RadioAplicado.Value + "): " + Raiz(ex).Message + ". Nada queda escrito; prueba con 'radios_por_pi' poniendo 0 en ese PI."); }
-            }
+            AnadirCurvasDelPlan(entidades, idsTangentes, plan);   // 1.26.0: AddFreeCurve o, con espirales, AddFreeSCS
             return id;
         }
 
@@ -142,7 +135,7 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = HerramientaEditarAlineamiento,
-                Descripcion = "Edita un eje existente (1.25.0). accion = 'prolongar' (longitud: alarga la última tangente con AlignmentEntityCollection.AddFixedLine(última, longitud), colineal; Civil 3D deja un PI de deflexión 0), 'recortar' (longitud: acorta la última tangente, AlignmentLine.Length), 'unir' (punto [x, y] o con = otro eje, cuyo inicio es el punto; radio opcional: una tangente nueva desde el final del eje hasta el punto y, con radio, una curva libre entre la última tangente y la nueva, con el radio exacto), 'borrar' (confirmar = el nombre del eje; borra también sus perfiles y vistas; error si una línea base de corredor lo usa; avisa de sus bordes), 'renombrar' (nombre) y 'reemplazar' (vertices [[x, y], ...] o handle/capa de una polilínea, radio y radios_por_pi, confirmar = el nombre: crea el eje nuevo con el mismo estilo, capa y conjunto de etiquetas, reproyecta sus rasantes (reproyectar_rasantes, por defecto true, como editar_rasante reproyectar), borra el viejo y le pone su nombre; error si una línea base lo usa). Todas: simular, copia, una entrada de Deshacer y relectura (longitud, entidades, curvas, perfiles). Después revisa con listar_pis; los bordes y las vistas de perfil del eje viejo hay que rehacerlos.",
+                Descripcion = "Edita un eje existente (1.25.0). accion = 'prolongar' (longitud: alarga la última tangente con AlignmentEntityCollection.AddFixedLine(última, longitud), colineal; Civil 3D deja un PI de deflexión 0), 'recortar' (longitud: acorta la última tangente, AlignmentLine.Length), 'unir' (punto [x, y] o con = otro eje, cuyo inicio es el punto; radio opcional: una tangente nueva desde el final del eje hasta el punto y, con radio, una curva libre entre la última tangente y la nueva, con el radio exacto), 'borrar' (confirmar = el nombre del eje; borra también sus perfiles y vistas; error si una línea base de corredor lo usa; avisa de sus bordes), 'renombrar' (nombre) y 'reemplazar' (vertices [[x, y], ...] o handle/capa de una polilínea, radio y radios_por_pi y, desde 1.26.0, clotoides con longitud_espiral, parametro_a o espiral_entrada/espiral_salida por PI, como crear_alineamiento_desde_polilinea; confirmar = el nombre: crea el eje nuevo con el mismo estilo, capa y conjunto de etiquetas, reproyecta sus rasantes (reproyectar_rasantes, por defecto true, como editar_rasante reproyectar), borra el viejo y le pone su nombre; error si una línea base lo usa). Todas: simular, copia, una entrada de Deshacer y relectura (longitud, entidades, curvas, perfiles). Después revisa con listar_pis; los bordes y las vistas de perfil del eje viejo hay que rehacerlos.",
                 Parametros =
                 {
                     P("accion", "string", "prolongar, recortar, unir, borrar, renombrar o reemplazar", true),
@@ -157,7 +150,9 @@ namespace ArbaMcp
                     P("vertices", "json", "reemplazar: los PI [[x, y], ...] del eje nuevo (o 'handle'/'capa' de una polilínea)"),
                     P("handle", "string", "reemplazar: polilínea de tangentes del eje nuevo"),
                     P("capa", "string", "reemplazar: capa con una sola polilínea de tangentes"),
-                    P("radios_por_pi", "json", "reemplazar: radios distintos por PI, como en crear_alineamiento_desde_polilinea"),
+                    P("radios_por_pi", "json", "reemplazar: radios distintos por PI, como en crear_alineamiento_desde_polilinea (desde 1.26.0 con 'espiral_entrada' y 'espiral_salida' en los objetos)"),
+                    P("longitud_espiral", "number", "reemplazar (1.26.0): longitud en m de las clotoides de entrada y de salida de todas las curvas, como en crear_alineamiento_desde_polilinea. Excluyente con 'parametro_a'"),
+                    P("parametro_a", "number", "reemplazar (1.26.0): parámetro A de las clotoides de todas las curvas (L = A²/R en cada PI). Excluyente con 'longitud_espiral'"),
                     P("reproyectar_rasantes", "boolean", "reemplazar: pasar las rasantes (FG) del eje viejo al nuevo por su posición en planta (por defecto true)"),
                     P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
                 },
@@ -363,6 +358,7 @@ namespace ArbaMcp
             double longitud = 0, longitudEsperada = double.NaN; Point3d puntoUnir = default; double? radioUnir = null; string nuevoNombre = null;
             PlanAlineamiento planNuevo = null; ObjectId idPolilinea = ObjectId.Null;
             var avisosEdicion = new List<string>();
+            string motivoCurvasNuevo = null, motivoPisNuevo = null;   // 1.26.0: relectura de reemplazar como listar_pis
 
             return Escritura.CrearObjeto(ctx, new Escritura.Creacion
             {
@@ -437,7 +433,10 @@ namespace ArbaMcp
                                 idPolilinea = BuscarPolilinea(tr, db, Str(a, "handle"), Str(a, "capa"), out string referencia);
                                 vertices = VerticesDePolilinea((Polyline)tr.GetObject(idPolilinea, OpenMode.ForRead), referencia);
                             }
-                            planNuevo = Alineamiento.Planificar(vertices, radio, Alineamiento.RadiosPorPi(JsonArg(a, "radios_por_pi"), vertices.Count - 2, radio));
+                            var jsonRadios = JsonArg(a, "radios_por_pi");
+                            var espirales = EspiralesDeArgumentos(a, jsonRadios, vertices.Count - 2);   // 1.26.0: clotoides, como crear_alineamiento_desde_polilinea
+                            planNuevo = Alineamiento.Planificar(vertices, radio, Alineamiento.RadiosPorPi(jsonRadios, vertices.Count - 2, radio), 0, espirales);
+                            ComprobarEnumeradosDeEspirales(planNuevo);
                             avisosEdicion.AddRange(planNuevo.Avisos);
                             var vistas = Seguro(() => al.GetProfileViewIds().Count, 0);
                             if (vistas > 0) avisosEdicion.Add("Las " + vistas + " vistas de perfil del eje viejo se borran con él: créalas otra vez con crear_perfil_terreno_y_vista.");
@@ -551,12 +550,17 @@ namespace ArbaMcp
                 {
                     if (accion == "borrar")
                         return despuesLeido = new Dictionary<string, object> { ["alineamiento"] = nombre, ["existe"] = !BuscarAlineamientoONull(tr, nombre).IsNull };
-                    return despuesLeido = EstadoEje(tr, (CivAlignment)tr.GetObject(id, OpenMode.ForRead));
+                    var leido = (CivAlignment)tr.GetObject(id, OpenMode.ForRead);
+                    if (accion == "reemplazar") (motivoCurvasNuevo, motivoPisNuevo) = ReleerCurvasDelPlan(leido, planNuevo);
+                    return despuesLeido = EstadoEje(tr, leido);
                 },
                 Verificar = d =>
                 {
                     if (!double.IsNaN(longitudEsperada) && d.TryGetValue("longitud", out object lr) && lr != null && Math.Abs(Convert.ToDouble(lr, CultureInfo.InvariantCulture) - longitudEsperada) > 0.01)
                         throw new InvalidOperationException("El eje '" + nombre + "' quedó con longitud " + lr + " y se esperaba " + Math.Round(longitudEsperada, 4) + ". No se reintenta; deshaz con Ctrl+Z (_.UNDO 1).");
+                    if (motivoCurvasNuevo != null)
+                        throw new InvalidOperationException("El eje '" + nombre + "' se reemplazó, pero sus curvas no son las pedidas (±" + TablaPi.Tolerancia + "): " + motivoCurvasNuevo + ". No se reintenta; deshaz con Ctrl+Z (_.UNDO 1).");
+                    if (motivoPisNuevo != null) ctx.Avisos.Add("Relectura del eje '" + nombre + "': " + motivoPisNuevo + ". Compáralo con listar_pis.");
                     if (accion == "unir" && radioUnir.HasValue)
                         using (var tr = db.TransactionManager.StartTransaction())
                         {

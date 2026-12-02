@@ -47,6 +47,9 @@ namespace Autodesk.Civil
     public enum FeatureLinePointType { AllPoints, PIPoints, ElevationPoints }
     public enum SuperelevationTransitionRegionType { }
     public enum SurfaceBoundaryType { Outer, Hide, Show, DataClip }
+    // 1.26.0 (B-3.1, clotoides): definición de la espiral de AddFreeSCS (catálogo: Autodesk.Civil.SpiralType). Sin
+    // valores: el plugin elige el nombre real (Clothoid) por reflexión al ejecutar; por verificar en Civil 3D
+    public enum SpiralType { }
 }
 
 namespace Autodesk.Civil.Settings
@@ -369,12 +372,24 @@ namespace Autodesk.Civil.DatabaseServices
         public AlignmentSubEntity this[int i] => new AlignmentSubEntity();
     }
     // 1.24.1 (listar_pis con espirales): progresiva de inicio de cada subentidad, datos del arco y de la espiral
-    public class AlignmentSubEntity { public double StartStation => 0; }
-    public class AlignmentSubEntityArc : AlignmentSubEntity { public Point2d PIPoint => new Point2d(); public double Radius { get; set; } public double Delta { get; set; } public bool Clockwise => false; public double PIStation => 0; }
-    public class AlignmentSubEntitySpiral : AlignmentSubEntity { public double RadiusIn => 0; public double RadiusOut => 0; public double A { get; set; } }
-    public class AlignmentCurve : AlignmentEntity { public double StartStation => 0; public double EndStation => 0; public double Length { get; set; } }
+    // 1.26.0 (B-3.1 a B-3.3, clotoides y landxml exportar): progresiva final, longitud y puntos de cada subentidad, centro
+    // del arco, PI y definición de la espiral y la subentidad recta (catálogo; por verificar en Civil 3D)
+    public class AlignmentSubEntity
+    {
+        public double StartStation => 0; public double EndStation => 0; public double Length { get; set; }
+        public Point2d StartPoint => new Point2d(); public Point2d EndPoint => new Point2d();
+    }
+    public class AlignmentSubEntityArc : AlignmentSubEntity { public Point2d PIPoint => new Point2d(); public double Radius { get; set; } public double Delta { get; set; } public bool Clockwise => false; public double PIStation => 0; public Point2d CenterPoint { get; set; } }
+    public class AlignmentSubEntitySpiral : AlignmentSubEntity { public double RadiusIn => 0; public double RadiusOut => 0; public double A { get; set; } public Point2d SPIPoint => new Point2d(); public Autodesk.Civil.SpiralType SpiralDefinition => default; }
+    public class AlignmentSubEntityLine : AlignmentSubEntity { }
+    public class AlignmentCurve : AlignmentEntity { public double StartStation => 0; public double EndStation => 0; public double Length { get; set; } public Point2d StartPoint => new Point2d(); public Point2d EndPoint => new Point2d(); }
     public class AlignmentLine : AlignmentCurve { }
-    public class AlignmentArc : AlignmentCurve { public double Radius { get; set; } public double Delta { get; set; } public double PIStation => 0; public bool Clockwise => false; }
+    public class AlignmentArc : AlignmentCurve { public double Radius { get; set; } public double Delta { get; set; } public double PIStation => 0; public bool Clockwise => false; public Point2d CenterPoint { get; set; } }
+    // 1.26.0 (B-3.1): la curva espiral–círculo–espiral que devuelve AddFreeSCS y el tipo de sus parámetros (Length o A).
+    // El enumerado va vacío: el plugin elige el nombre real por reflexión; por verificar en Civil 3D
+    public class AlignmentSCS : AlignmentCurve { }
+    public class AlignmentSpiral : AlignmentCurve { public double RadiusIn => 0; public double RadiusOut => 0; public Point2d SPIPoint => new Point2d(); public Autodesk.Civil.SpiralType SpiralDefinition => default; }
+    public enum SpiralParamType { }
     public class AlignmentEntityCollection
     {
         public int Count => 0;
@@ -386,6 +401,8 @@ namespace Autodesk.Civil.DatabaseServices
         public AlignmentLine AddFixedLine(Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
         public AlignmentArc AddFixedCurve(Autodesk.AutoCAD.Geometry.Point3d passThroughPoint1, Autodesk.AutoCAD.Geometry.Point3d passThroughPoint2, double radius, bool isClockwise) => new AlignmentArc();
         public AlignmentLine AddFixedLine(int previousEntityId, Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
+        // 1.26.0 (B-3.1): curva espiral–círculo–espiral libre entre dos entidades (firma del catálogo; por verificar)
+        public AlignmentSCS AddFreeSCS(int previousEntityId, int nextEntityId, double spiral1Param, double spiral2Param, SpiralParamType spType, double radius, bool isGreaterThan180, Autodesk.Civil.SpiralType spiralDefinition) => new AlignmentSCS();
     }
     public class Site : Entity { }
 
