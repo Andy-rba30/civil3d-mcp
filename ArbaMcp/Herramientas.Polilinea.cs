@@ -290,15 +290,29 @@ namespace ArbaMcp
                     if (o is Polyline3d p3)
                     {
                         tipo = PolilineaEje.Tipo3d;
-                        foreach (ObjectId idV in p3)
-                        {
-                            var v = (PolylineVertex3d)tr.GetObject(idV, OpenMode.ForRead);
-                            var q = new Punto3(v.Position.X, v.Position.Y, v.Position.Z);
-                            if (n == 0) primero = q;
-                            ultimo = q;
-                            n++;
-                        }
                         cerrada = p3.Closed;
+                        try
+                        {
+                            // Los vértices de una Polyline3d son objetos aparte: se recorren sus ids (por verificar en Civil 3D)
+                            foreach (ObjectId idV in p3)
+                            {
+                                var v = (PolylineVertex3d)tr.GetObject(idV, OpenMode.ForRead);
+                                var q = new Punto3(v.Position.X, v.Position.Y, v.Position.Z);
+                                if (n == 0) primero = q;
+                                ultimo = q;
+                                n++;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            // Respaldo con miembros de Curve: en una SimplePoly el parámetro i es el vértice i (EndParam = n − 1, o n si está cerrada)
+                            ctx.Avisos.Add("No se pudieron recorrer los vértices de la polilínea 3D (Polyline3d.GetEnumerator / PolylineVertex3d.Position: " + Raiz(ex).Message
+                                + "); se releyó con Curve.EndParam y GetPointAtParameter.");
+                            n = (int)Math.Round(p3.EndParam) + (cerrada ? 0 : 1);
+                            var a0 = p3.GetPointAtParameter(0); var an = p3.GetPointAtParameter(n - 1);
+                            primero = new Punto3(a0.X, a0.Y, a0.Z);
+                            ultimo = new Punto3(an.X, an.Y, an.Z);
+                        }
                         longitud = p3.Length;
                     }
                     else if (o is Polyline pl)
