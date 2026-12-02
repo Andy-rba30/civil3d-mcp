@@ -1251,3 +1251,21 @@ los sustitutos de `CompilarSinCivil` no cambian.
 | comportamiento | Cada recorrido de `Baseline.BaselineRegions` devuelve objetos `BaselineRegion` nuevos (`ReferenceEquals` nunca coincide) | 2027 | `regiones` (renombrar, borrar) | observado en Civil 3D (validación 1.25.0, pasos 4 y preparación): por eso la región se reconoce por nombre y rango. `BaselineRegionCollection.Remove(BaselineRegion)` **existe y funciona** (borrar pasó de 3 a 2 regiones) |
 | comportamiento | Línea de comandos con una expresión LISP larga (`Document.SendStringToExecute`) | AutoCAD 2027 | `ejecutar_comando` (lisp) | 2066 caracteres (unos 2370 envuelta) no terminaron en 60 s; por partes de menos de ~800, bien. El límite de 2048 de `Comando.LimiteLineaLisp` está **por verificar** |
 
+## 1.26.0, bloque 1 (B-14.1): `inventario_dibujo` (escrita sin probar en Civil 3D)
+
+Con `memoria-firma` en la sesión (commit `61fb12a`): cada miembro se buscó en `catalogo/catalogo_c3d2027.sqlite` (generado
+el 31/10/2026 de las DLL de Civil 3D 2027). Están **en el catálogo**, pero siguen **por verificar** en Civil 3D con
+`VALIDACION_126_REPLICA.md`. Las propiedades de las operaciones se leen por reflexión (`ArbaMcp.Nucleo.OperacionesSuperficie`):
+si una no existe, el campo queda vacío y no falla. Ningún miembro nuevo con enlace directo: los sustitutos de
+`CompilarSinCivil` no cambian.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| propiedad | `Surface.Operations` (`SurfaceOperationCollection.Count` e indexador `Item[int]`) en todas las superficies, también de corredor y de volumen | 2027 | `inventario_dibujo` (definición) | en catálogo; por verificar en superficies de volumen y de corredor |
+| propiedad | `SurfaceOperation.Enabled` (lectura) | 2027 | `inventario_dibujo` | en catálogo; por verificar |
+| propiedad | `SurfaceOperationAddDEMFile.DEMFileName` y `SurfaceOperationAddPointFile.PointFileName` (lectura) | 2027 | `inventario_dibujo` (`archivo`, `ruta`) | en catálogo; por verificar |
+| propiedad | `SurfaceOperationPasteSurface.SurfaceId` (lectura; el nombre con `DBObject`) | 2027 | `inventario_dibujo` (`superficie` pegada) | en catálogo; por verificar |
+| propiedad | `SurfaceOperationRaise.DeltaElevation` (lectura) | 2027 | `inventario_dibujo` (`delta`) | en catálogo; por verificar |
+| propiedad | `SurfaceOperationAddBoundary.Name` y `BoundaryType` (lectura) | 2027 | `inventario_dibujo` (`nombre`, `tipo_contorno`) | en catálogo; por verificar |
+| método | `Profile.ElevationAt(double)` en un perfil de superficie (EG), en progresivas repartidas | 2027 | `inventario_dibujo` (`muestras`) | ya usado en `pk_a_punto`; por verificar en EG |
+| método | `TinVolumeSurface.GetVolumeProperties()` y `CutFactor`/`FillFactor` (lectura) | 2027 | `inventario_dibujo` (`volumen`) | ya usados en `calcular_volumenes` (validados con la 1.14.0) |
