@@ -404,6 +404,8 @@ namespace Autodesk.Civil.DatabaseServices
         public double FindElevationAtXY(double x, double y) => 0;
         public GeneralSurfaceProperties GetGeneralProperties() => new GeneralSurfaceProperties();
         public SurfaceOperationCollection Operations => new SurfaceOperationCollection();   // en la API real está en Surface
+        // 1.26.0 (B-8.1): en la API real BoundariesDefinition está en Surface (catálogo); TinSurface y GridSurface la repiten aquí
+        public SurfaceDefinitionBoundaries BoundariesDefinition => new SurfaceDefinitionBoundaries();
     }
     public class DefinicionConCuenta : IEnumerable { public int Count => 0; public IEnumerator GetEnumerator() => new List<object>().GetEnumerator(); }
     public class SurfaceOperationAddBreakline { }
@@ -415,7 +417,12 @@ namespace Autodesk.Civil.DatabaseServices
     // 1.25.0 (corrección del uso real, 30/11/2026): como en la API real (catálogo e InspectC3D), SurfaceDefinitionBase<T>
     // y SurfaceOperationCollection NO son enumerables: solo Count, el indexador y RemoveAt. Antes los sustitutos lo eran
     // y foreach compilaba aquí, pero en Civil 3D daba una lista vacía. AddBoundaries se sigue llamando por reflexión.
-    public class SurfaceOperation : IDisposable { public bool Enabled { get; set; } public Guid Guid => Guid.Empty; public void Dispose() { } }
+    public class SurfaceOperation : IDisposable
+    {
+        public bool Enabled { get; set; } public Guid Guid => Guid.Empty; public void Dispose() { }
+        // 1.26.0 (superficie reemplazar_datos con quitar_y_anadir): catálogo, por verificar
+        public void MoveUp() { } public void MoveDown() { } public void MoveToTop() { } public void MoveToBottom() { }
+    }
     public class SurfaceBoundary { public SurfaceBoundaryType BoundaryType => SurfaceBoundaryType.Outer; public Point3dCollection Vertices => new Point3dCollection(); }
     public class SurfaceOperationAddBoundary : SurfaceOperation, IEnumerable<SurfaceBoundary>
     {
@@ -427,7 +434,29 @@ namespace Autodesk.Civil.DatabaseServices
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
     public class SurfaceDefinitionBase<T> { public int Count => 0; public T this[int i] => default; public void RemoveAt(int i) { } }
-    public class SurfaceDefinitionBoundaries : SurfaceDefinitionBase<SurfaceOperationAddBoundary> { }
+    public class SurfaceDefinitionBoundaries : SurfaceDefinitionBase<SurfaceOperationAddBoundary>
+    {
+        // Sobrecargas del catálogo; el plugin llama a AddBoundaries por reflexión (1.25.0) y desde 1.26.0 también con Point2dCollection (B-5.2)
+        public SurfaceOperationAddBoundary AddBoundaries(ObjectIdCollection boundaryEntities, double midOrdinateDistance, Autodesk.Civil.SurfaceBoundaryType boundaryType, bool useNonDestructiveBreakline) => new SurfaceOperationAddBoundary();
+        public SurfaceOperationAddBoundary AddBoundaries(Point2dCollection points, double midOrdinateDistance, Autodesk.Civil.SurfaceBoundaryType boundaryType, bool useNonDestructiveBreakline) => new SurfaceOperationAddBoundary();
+        public SurfaceOperationAddBoundary AddBoundaries(Point3dCollection points, double midOrdinateDistance, Autodesk.Civil.SurfaceBoundaryType boundaryType, bool useNonDestructiveBreakline) => new SurfaceOperationAddBoundary();
+    }
+    // ---- 1.26.0 (superficie dem, reemplazar_datos y elevar; B-1.1, B-1.2 y B-8.2): catálogo de memoria-firma, por verificar en Civil 3D
+    public class SurfaceOperationAddDEMFile : SurfaceOperation
+    {
+        public string DEMFileName { get; set; }
+        public string CoordinateSystemCode => "";
+        public bool UseCustomNullElevation => false;
+        public double CustomeNullElevation => 0;
+        public double FileSize => 0;
+    }
+    public class SurfaceDefinitionDEMFiles : SurfaceDefinitionBase<SurfaceOperationAddDEMFile>
+    {
+        public SurfaceOperationAddDEMFile AddDEMFile(string filename) => new SurfaceOperationAddDEMFile();
+        public SurfaceOperationAddDEMFile AddDEMFile(string filename, bool useCustomNullElevation, double customeNullElevation) => new SurfaceOperationAddDEMFile();
+        public SurfaceOperationAddDEMFile AddDEMFile(string filename, string coordinateSystemCode, bool useCustomNullElevation, double customeNullElevation) => new SurfaceOperationAddDEMFile();
+    }
+    public class SurfaceOperationRaise : SurfaceOperation { public double DeltaElevation => 0; }
     public class SurfaceOperationCollection
     {
         public int Count => 0;
@@ -446,10 +475,21 @@ namespace Autodesk.Civil.DatabaseServices
         public SurfaceDefinitionPointFiles PointFilesDefinition => new SurfaceDefinitionPointFiles();
         public SurfaceDefinitionPointGroups PointGroupsDefinition => new SurfaceDefinitionPointGroups();
         public TinSurfaceProperties GetTinProperties() => new TinSurfaceProperties();
+        // 1.26.0 (superficie dem y elevar)
+        public SurfaceDefinitionDEMFiles DEMFilesDefinition => new SurfaceDefinitionDEMFiles();
+        public SurfaceOperationRaise RaiseSurface(double deltaElevation) => new SurfaceOperationRaise();
     }
     // ---- 1.7.0 (crear_superficie_tin): archivos de puntos, grupos de puntos y propiedades TIN
     public class TinSurfaceProperties { public int NumberOfTriangles => 0; }
-    public class SurfaceOperationAddPointFile { }
+    public class SurfaceOperationAddPointFile : SurfaceOperation
+    {
+        // 1.26.0 (superficie reemplazar_datos): catálogo, por verificar
+        public string PointFileName { get; set; }
+        public PointFileFormat FileFormat => new PointFileFormat();
+        public bool UseAdjustedElevation => false;
+        public bool ShouldTransformPointCoordinates => false;
+        public bool ShouldExpandCoordinateData => false;
+    }
     public class SurfaceOperationAddPointGroup { }
     public class PointFileFormat : IDisposable
     {
@@ -466,7 +506,12 @@ namespace Autodesk.Civil.DatabaseServices
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
         public void Dispose() { }
     }
-    public class SurfaceDefinitionPointFiles : DefinicionConCuenta { public SurfaceOperationAddPointFile AddPointFile(string ruta, PointFileFormat formato) => new SurfaceOperationAddPointFile(); }
+    public class SurfaceDefinitionPointFiles : DefinicionConCuenta
+    {
+        public SurfaceOperationAddPointFile AddPointFile(string ruta, PointFileFormat formato) => new SurfaceOperationAddPointFile();
+        // 1.26.0 (superficie reemplazar_datos con quitar_y_anadir): catálogo, por verificar
+        public SurfaceOperationAddPointFile AddPointFile(string pointFilename, PointFileFormat pointFileFormat, bool useAdjustedElevation, bool shouldTransformPointCoordinate, bool shouldExpandCoordinateData) => new SurfaceOperationAddPointFile();
+    }
     public class SurfaceDefinitionPointGroups : DefinicionConCuenta { public SurfaceOperationAddPointGroup AddPointGroup(ObjectId idGrupo) => new SurfaceOperationAddPointGroup(); }
     public class PointGroup : DBObject { public string Name { get; set; } public uint PointsCount => 0; }
     public class PointGroupCollection : IEnumerable<ObjectId>
