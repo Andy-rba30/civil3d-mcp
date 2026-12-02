@@ -147,7 +147,7 @@ Tracking, mejor: paso R.8.
      editar_rasante no lo toca. ...».
 
 **R.8** ★ **Bordillo de retorno de una intersección** (si el dibujo la tiene; si no, márcalo «no aplica»). Con
-   `listar_alineamientos` busca el eje de un retorno y con `listar_perfiles` su perfil; anota el `tipo` literal (¿`CurbReturn`?).
+   `listar_alineamientos` busca el eje de un retorno y con `listar_perfiles` su perfil; anota el `tipo` literal (en 2027 el enumerado tiene `CurbReturnProfile`).
    - 8a. `{"accion": "reemplazar", "alineamiento": "<eje del retorno>", "perfil": "<su perfil>", "pvis": <lista>,
      "simular": true}` **sin** `mismo_objeto` → «El perfil '<su perfil>' es de tipo <tipo> (no es una rasante FG):
      editar_rasante no crea otro perfil en su lugar, porque se perderían su tipo y los objetivos que apuntan a él. Repite
@@ -391,6 +391,137 @@ real, la simulación; después, la línea literal de `mcp_log.jsonl` con `Get-Co
 **P.10** ★ **Deshacer.** Sin zoom entre medias, `_.UNDO 1` después del paso 6: la polilínea desaparece (`ID`/`LIST` sobre su handle ya no la encuentra; `polilinea` no tiene lectura propia: usa `inventario_dibujo` o `_.SELECT` en la capa). Una sola entrada de Deshacer por llamada.
 **P.11** **Errores sin tocar nada.** `{"accion":"desde_eje","eje":"Eje 1","cota":"constante","valor_cota":1,"paso":0.05}` → «'paso' es 0.05 m; el mínimo es 0.1 m.»; `{"accion":"vertices","vertices":"[[0,0],[1,1]]","capa":"A*B"}` → «… lleva '*', que AutoCAD no admite …»; peralte en un eje sin peralte → «El eje 'Eje 2' no tiene peralte …». Ninguno deja copia ni entrada en Deshacer.
 
+### E. Ejes con clotoides y LandXML (B-3.1, B-3.2 y B-3.3)
+
+**Qué abrir**: Civil 3D 2027 con un dibujo **nuevo y genérico** en metros (plantilla de Civil 3D, sin datos de obra),
+guardado como `C:\Proyectos\prueba_clotoides.dwg` (para que `backups\` y `mcp_log.jsonl` queden a su lado), el plugin de
+la rama compilado e instalado y el agente con el MCP conectado. Los valores esperados salen del núcleo (los mismos que
+las pruebas xUnit) y se redondean a 4 decimales. Los pasos decisivos llevan ★.
+
+**E.1** ★ **Simular un eje con clotoides.**
+   Qué escribir: `crear_alineamiento_desde_polilinea` con
+   `{"nombre": "Eje 1", "vertices": [[1000,2000],[1300,2000],[1300,2300]], "radio": 100, "longitud_espiral": 40, "simular": true}`.
+   Qué debería ver: `ok: true`, `simulado: true`, `avisos` vacío; `despues.longitud: 555.8015`, `numero_curvas: 1` y en
+   `despues.pis[0]`: `progresiva: 300`, `x: 1300`, `y: 2000`, `deflexion_grados: 90`, `giro: "izquierda"`,
+   `radio_aplicado: 100`, `tangente: 120.6391`, `tangente_salida: 120.6391`, `longitud_curva: 197.0796`,
+   `progresiva_pc: 179.3609`, `progresiva_pt: 376.4406`, `radio_maximo: 279.765`, `deflexion_circular_grados: 67.0817`,
+   `longitud_circular: 117.0796`, `espiral_entrada: {longitud: 40, parametro_a: 63.2456, theta_grados: 11.4592,
+   xs: 39.8403, ys: 2.6591, p: 0.6657, k: 19.9734, progresiva_ts: 179.3609, progresiva_sc: 219.3609}` y `espiral_salida`
+   igual con `progresiva_cs: 336.4406`, `progresiva_st: 376.4406`. Ni entrada nueva en el menú Deshacer ni archivo nuevo en
+   `backups\`. Si sale «El enumerado … SpiralParamType … no tiene …» o «… SpiralType …», copiar la lista de valores
+   del error: es lo que hay que anotar (el paso 2 no se puede hacer hasta corregir el nombre).
+
+**E.2** ★ **Crear el eje con clotoides (AddFreeSCS).**
+   Qué escribir: lo mismo sin `simular`.
+   Qué debería ver: `ok: true`, `despues.existe: true`, `despues.longitud: 555.8015` (±0,01), `numero_curvas: 1`,
+   `datos.curvas_con_espirales: 1`, `datos.curvas[0]` con `radio: 100`, `longitud: 197.0796`, `espiral_entrada: 40`,
+   `espiral_salida: 40`, `progresiva_pc: 179.3609`, `progresiva_pt: 376.4406`; ningún aviso «Relectura del eje». Una
+   entrada `Executefunction` («Grupo de comandos» en español) en el menú Deshacer y un archivo nuevo en `backups\` (o el
+   reutilizado si el `.dwg` no cambió). Si responde «No se pudo crear la curva con espirales del PI 1 (…
+   AddFreeSCS: …)», copiar el mensaje literal: es el fallo de `AddFreeSCS` (nada debe quedar escrito: `listar_alineamientos`
+   sin `Eje 1`).
+
+**E.3** ★ **Releer con `listar_pis`.**
+   Qué escribir: `listar_pis` con `{"alineamiento": "Eje 1"}`.
+   Qué debería ver: `numero_pi: 1`, `numero_curvas: 1`, `longitud: 555.8015`; en `pis[0]`: `radio: 100`,
+   `longitud_curva: 117.0796` (solo el arco), `deflexion_grados: 67.0817` (el arco), `deflexion_total_grados: 90`,
+   `progresiva_pc: 219.3609` (SC) y `progresiva_pt: 336.4406` (CS), `espiral_entrada: {progresiva_ts: 179.3609,
+   progresiva_sc: 219.3609, longitud: 40, parametro_a: 63.2456}`, `espiral_salida: {progresiva_cs: 336.4406,
+   progresiva_st: 376.4406, longitud: 40, parametro_a: 63.2456}`. En Civil 3D, Propiedades de alineación → Entidades: una
+   «Espiral-Curva-Espiral» (SCS) con L1 = L2 = 40 y R = 100. Comprobar en el informe de Civil 3D que la espiral es
+   **clotoide** (si fuera otro tipo, anotar el nombre de `SpiralType` usado).
+
+**E.4** **`parametro_a`.**
+   Qué escribir: `crear_alineamiento_desde_polilinea` con
+   `{"nombre": "Eje 2", "vertices": [[1000,2400],[1300,2400],[1300,2700]], "radio": 100, "parametro_a": 60}`.
+   Qué debería ver: `ok: true`, `despues.longitud: 556.0397`, `pis[0].espiral_entrada.longitud: 36`,
+   `parametro_a: 60`, `tangente: 118.52`; en `listar_pis` de `Eje 2`: espirales de 36 m y `parametro_a: 60`. Una
+   entrada de Deshacer.
+
+**E.5** ★ **Espirales distintas por PI (asimétricas).**
+   Qué escribir: `crear_alineamiento_desde_polilinea` con
+   `{"nombre": "Eje 3", "vertices": [[1000,2800],[1300,2800],[1300,3100]], "radio": 100, "radios_por_pi": "[{\"pi\":1,\"espiral_entrada\":50,\"espiral_salida\":30}]"}`.
+   Qué debería ver: `ok: true`, `pis[0].tangente: 125.3227`, `tangente_salida: 116.0281`, `progresiva_pc: 174.6773`,
+   `progresiva_pt: 371.7569`, `despues.longitud: 555.7288`; en `listar_pis`: espiral de entrada 50 (`parametro_a: 70.7107`)
+   y de salida 30 (`parametro_a: 54.7723`), `progresiva_ts: 174.6773`, `progresiva_st: 371.7569`. Es la prueba de que
+   `spiral1Param` es la espiral de **entrada**: si salen al revés (30 y 50), la relectura da error «espiral de entrada
+   de 30 m y se pidió 50 m».
+
+**E.6** ★ **Una espiral solo de un lado.**
+   Qué escribir: `crear_alineamiento_desde_polilinea` con
+   `{"nombre": "Eje 4", "vertices": [[1000,3200],[1300,3200],[1300,3500]], "radio": 100, "radios_por_pi": "[{\"pi\":1,\"espiral_entrada\":0,\"espiral_salida\":40}]"}`.
+   Qué debería ver (si Civil 3D acepta un parámetro 0 en `AddFreeSCS`): `ok: true`, `tangente: 100.6657`,
+   `tangente_salida: 119.9734`, `despues.longitud: 556.4406`, y en `listar_pis` solo `espiral_salida` (40). Si responde
+   «No se pudo crear la curva con espirales del PI 1 (… AddFreeSCS: …) … Civil 3D puede no aceptar una espiral de
+   longitud 0 …», anotarlo con el mensaje literal: nada escrito, sin entrada de Deshacer nueva.
+
+**E.7** **Curva que no cabe.**
+   Qué escribir: `crear_alineamiento_desde_polilinea` con
+   `{"nombre": "Eje 5", "vertices": [[1000,3600],[1300,3600],[1300,3900]], "radio": 300, "longitud_espiral": 40, "simular": true}`.
+   Qué debería ver: `ok: true`, `numero_curvas: 0`, `pis[0].radio_aplicado: null`, `radio_maximo: 279.765` y en `avisos`
+   «PI 1: la curva de radio 300 con espirales de 40 y 40 m no cabe (tangente de entrada 320.219 m y quedan 300 m antes
+   del PI; tangente de salida 320.219 m y quedan 300 m después del PI); se deja sin curva. Radio máximo que cabría con
+   esas espirales: 279.765.»
+
+**E.8** **Errores sin tocar nada.**
+   Qué escribir: el paso 1 con `"longitud_espiral": 40, "parametro_a": 60` (sin `simular`).
+   Qué debería ver: `ok: false` con «Indica solo uno: 'longitud_espiral' … o 'parametro_a' …»; sin entrada de Deshacer, sin
+   copia, `Eje 6` no existe. Con `"longitud_espiral": 60, "radio": 50` (las espirales giran más de 90°), simulado:
+   `numero_curvas: 0` y aviso con «no queda arco circular».
+
+**E.9** ★ **`editar_alineamiento reemplazar` con clotoides.**
+   Qué escribir: `editar_alineamiento` con
+   `{"accion": "reemplazar", "alineamiento": "Eje 1", "vertices": [[1000,2000],[1300,2000],[1300,2300]], "radio": 120, "longitud_espiral": 30, "confirmar": "Eje 1"}`
+   (primero con `"simular": true`).
+   Qué debería ver: en la simulación `datos.pis[0].espiral_entrada.longitud: 30` y `radio_aplicado: 120`; en la real
+   `ok: true`, `despues.numero_curvas: 1` y `listar_pis` de `Eje 1` con radio 120 y espirales de 30. Una sola entrada de
+   Deshacer; un `_.UNDO 1` deja `Eje 1` como en el paso 2 (radio 100, espirales de 40).
+
+**E.10** ★ **Exportar sin cuadro (simulado).**
+    Qué escribir: `landxml` con `{"accion": "exportar", "ruta": "C:\\Proyectos\\ejes.xml", "simular": true}`.
+    Qué debería ver: `simulado: true`, `metodo: "api"`, `bytes_previstos` > 0, `alineamientos` con `Eje 1`…`Eje 4`, cada uno
+    con `elementos` (`Eje 2`: `{"Line": 2, "Spiral": 2, "Curve": 1}`) y `pis` (numero 1, x 1300, radio 100, espirales);
+    `C:\Proyectos\ejes.xml` **no** existe todavía; ningún cuadro de diálogo en Civil 3D; sin entrada de Deshacer ni copia.
+
+**E.11** ★ **Exportar sin cuadro (real).**
+    Qué escribir: lo mismo sin `simular`.
+    Qué debería ver: `existe: true`, `bytes` > 0, `superficies_exportadas: 0`, ningún cuadro de diálogo, ninguna entrada
+    nueva en Deshacer ni en `backups\`. Abrir `C:\Proyectos\ejes.xml` con el Bloc de notas: `<LandXML … version="1.2">`,
+    `<Metric … linearUnit="meter" …>`, por eje `<Alignment name="Eje 2" length="556.0397…" staStart="0">` y en su
+    `CoordGeom` `<Line>`, `<Spiral length="36" radiusStart="INF" radiusEnd="100" rot="ccw" spiType="clothoid">`,
+    `<Curve rot="ccw" crvType="arc" radius="100" …>`, `<Spiral … radiusStart="100" radiusEnd="INF" …>`, `<Line>`. Repetir
+    la llamada: `ok: false` con «Ya existe el archivo … Pasa sobrescribir=true …».
+
+**E.12** **Exportar con perfiles.**
+    Qué escribir: `crear_perfil_terreno_y_vista` no hace falta; crear una rasante con `crear_rasante` en `Eje 2`
+    (`{"alineamiento": "Eje 2", "nombre": "Rasante 1", "pvis": "[{\"progresiva\":0,\"cota\":100},{\"progresiva\":250,\"cota\":105,\"longitud_curva\":80},{\"progresiva\":556,\"cota\":102}]"}`)
+    y exportar con `{"accion": "exportar", "ruta": "C:\\Proyectos\\ejes2.xml", "alineamientos": "Eje 2"}`.
+    Qué debería ver: en el archivo, dentro de `Eje 2`, `<Profile name="Eje 2"><ProfAlign name="Rasante 1">` con
+    `<PVI>0 100</PVI>`, `<ParaCurve length="80">250 105</ParaCurve>` y `<PVI>556 102</PVI>`;
+    `alineamientos[0].perfiles: [{"nombre": "Rasante 1", "pvis": 3}]`.
+
+**E.13** ★ **Importar con espirales (ida y vuelta).**
+    Qué abrir: un dibujo nuevo genérico guardado como `C:\Proyectos\prueba_clotoides_2.dwg`.
+    Qué escribir: `landxml` con `{"accion": "importar", "ruta": "C:\\Proyectos\\ejes2.xml", "tipo_alineamiento": "eje", "simular": true}` y después sin `simular`.
+    Qué debería ver: simulación con `lista[0].pis[0]` (el plan: `x: 1300`, `y: 2400`, `radio_aplicado: 100`,
+    `espiral_entrada.longitud: 36`, `espiral_salida.longitud: 36`, `tangente: 118.52`), `longitud_calculada: 556.0397` y
+    `como_se_crea: "PI + radio + espirales (…)"`; la real con
+    `ok: true`, `despues.lista[0]` con `longitud` = `longitud_archivo` (±0,01), `curvas_y_pis_coinciden: true`, `perfiles:
+    ["Rasante 1"]`. `listar_pis` de `Eje 2` igual que en el dibujo de origen (paso 4). Una entrada de Deshacer y copia en
+    `backups\`; un `_.UNDO 1` quita el eje.
+
+**E.14** **Importar lo que no se puede.**
+    Qué escribir: `landxml importar` de un LandXML genérico con dos `Curve` seguidas entre dos `Line` y alguna `Spiral`
+    (o con una `Spiral spiType="bloss"`), con `simular: true`.
+    Qué debería ver: `avisos` con «'Eje X' no se importa: en el PI 1 (…): curvas compuestas o inversas sin recta entre
+    ellas. Las espirales se importan en la secuencia recta–espiral–curva–espiral–recta …» (o «… solo se importan
+    clotoides (clothoid)»); ese eje no aparece en `lista`; si no queda ninguno, `ok: false` con «No queda ningún
+    alineamiento que importar (mira 'avisos').».
+
+**E.15** **`metodo = cuadro` sigue como en la 1.25.**
+    Qué escribir: `landxml` con `{"accion": "exportar", "metodo": "cuadro", "ruta": "C:\\Proyectos\\ejes_cuadro.xml"}`.
+    Qué debería ver: se abre el cuadro de `LANDXMLOUT` como en la 1.25 (`estado`, `existe`, `nota`).
+
 ---
 
 # Parte B: réplica del diseño de referencia
@@ -439,7 +570,7 @@ real, la simulación; después, la línea literal de `mcp_log.jsonl` con `Get-Co
 
 | Paso | Qué se pide | Criterio |
 |---|---|---|
-| 2.1 | `Eje principal` con clotoides, desde vértices + radios + longitudes de espiral, o desde LandXML (B-3.1/3.2) | `listar_pis`: cada PI ±0,001 m; radio ±0,001 m; longitud de espiral ±0,001 m; longitud total ±0,01 m |
+| 2.1 | `Eje principal` con clotoides, desde vértices + radios + longitudes de espiral (`crear_alineamiento_desde_polilinea` con `longitud_espiral`/`parametro_a` o `espiral_entrada`/`espiral_salida` por PI) o desde LandXML (`landxml` `accion=importar`; el de la referencia con `accion=exportar`, sin cuadro) (B-3.1/3.2/3.3, pasos E) | `listar_pis`: cada PI ±0,001 m; radio ±0,001 m; longitud de espiral ±0,001 m; longitud total ±0,01 m |
 | 2.2 | Ejes secundarios y ejes auxiliares (bordes de isla, acuerdos) | Igual que 2.1 |
 | 2.3 | `comparar_con_ortofoto verificar` sobre el eje principal | Mismo resultado que en la referencia (desviaciones ±0,05 m) |
 

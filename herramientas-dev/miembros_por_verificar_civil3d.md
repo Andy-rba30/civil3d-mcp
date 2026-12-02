@@ -1282,7 +1282,7 @@ Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en
 | método | `ProfilePVICollection.RemoveAt(int index) → void` | sí (también hay `RemoveAt(double station, double elevation)`) | `editar_rasante` (`metodo` = `remove_at`, solo si quedan PVI) | por verificar |
 | propiedad | `ProfileEntityCollection.Count`, `ProfilePVICollection.Count` (`int`, lectura) | sí | `editar_rasante` (comprobar que el perfil quedó vacío) | por verificar |
 | método | `ProfilePVICollection.AddPVI(double station, double elevation)`, `ProfileEntityCollection.AddFreeSymmetricParabolaByPVIAndCurveLength(ProfilePVI, double)`, `AddFreeCircularCurveByPVIAndLength(ProfilePVI, double)` | sí | `editar_rasante` (`mismo_objeto`) | validados sobre un perfil **nuevo** (1.10.0); por verificar sobre un perfil **vaciado** que ya existía |
-| enumerado | `Autodesk.Civil.DatabaseServices.ProfileType` (texto de `ToString()`) | el tipo sí, los valores no | `editar_rasante` | por verificar: `EG` y `FG` ya vistos; el texto de un bordillo de retorno (¿`CurbReturn`?) y de los «Niveles ajustados» de Vehicle Tracking, sin ver. Solo se compara con `EG` (rechazo) y `FG` |
+| enumerado | `Autodesk.Civil.DatabaseServices.ProfileType` (texto de `ToString()`) | el tipo sí, los valores no | `editar_rasante` | valores leídos en `AeccDbMgd.dll` con `InspectC3D` (02/12/2026): `EG` = 0, `FG` = 1, `Superimposed` = 2, `File` = 3, `CorridorFeature` = 4, `OffsetProfile` = 6, `CurbReturnProfile` = 7. Se rechazan `EG` y los derivados (`Superimposed`, `CorridorFeature`, `OffsetProfile`); `FG` por el camino de la 1.25.0 o en el mismo objeto; los demás solo con `mismo_objeto`. El tipo de los «Niveles ajustados» de Vehicle Tracking, sin ver |
 | propiedad | `ObjectId.Handle` (AutoCAD) | — | `editar_rasante` (relectura del handle) | API estable, ya usada en el plugin |
 
 ## 1.26.0, bloque 7 (B-7.1): `crear_ensamblaje` con `accion=reemplazar_pieza` (escrita sin probar en Civil 3D)
@@ -1354,3 +1354,26 @@ Confirmados en el catálogo de `memoria-firma` el 02/12/2026; los nuevos, **por 
 
 Sustitutos añadidos en `herramientas-dev/CompilarSinCivil/Stubs/AutoCAD.cs`: `Polyline.Elevation`, `Polyline3d.Length` e
 `IEnumerable`, `Vertex` y `PolylineVertex3d.Position`.
+
+## 1.26.0, bloque 3 (B-3.1 a B-3.3): ejes con clotoides y LandXML con espirales y sin cuadro (escrita sin probar en Civil 3D)
+
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; todos **por verificar** en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos E). Los valores
+de los enumerados, que el catálogo no trae, se leyeron en la DLL real con `InspectC3D` (metadatos, sin ejecutar Civil 3D), como en la 1.25.0.
+
+| Tipo | Miembro (firma) | Confirmado en el catálogo | Dónde se usa | Estado |
+|---|---|---|---|---|
+| método | `AlignmentEntityCollection.AddFreeSCS(int previousEntityId, int nextEntityId, double spiral1Param, double spiral2Param, SpiralParamType spType, double radius, bool isGreaterThan180, SpiralType spiralDefinition) → AlignmentSCS` | sí | `crear_alineamiento_desde_polilinea`, `editar_alineamiento reemplazar`, `landxml importar` (`AnadirCurvasDelPlan`) | por verificar; ¿acepta un parámetro 0 (espiral solo de un lado)? |
+| enumerado | `Autodesk.Civil.DatabaseServices.SpiralParamType`: se busca `Length` (luego `SpiralLength`, `LengthValue`) | sí el tipo; **los valores no** (el catálogo no los trae) | ídem | `Length` = 1 y `AValue` = 0 leídos en `AeccDbMgd.dll` con `InspectC3D` (02/12/2026); comportamiento por verificar |
+| enumerado | `Autodesk.Civil.SpiralType`: se busca `Clothoid` (luego `Clotoid`, `Euler`) | sí el tipo; los valores no | ídem | `Clothoid` = 256 leído en `AeccDbMgd.dll` con `InspectC3D` (02/12/2026; también `SineHalfWave`, `JapaneseCubic`, `Bloss`, `CubicParabola`, `Sinusoidal`, `BiQuadratic`, `NSWCubic` y los `Offset…`); comportamiento por verificar |
+| clase | `AlignmentSCS` (solo como tipo devuelto por `AddFreeSCS`) | sí | — | por verificar |
+| propiedad | `AlignmentSubEntity.StartPoint`, `EndPoint` (`Point2d`), `EndStation` (`double`) | sí | `landxml exportar`; `EndStation` también en `CurvasDelAlineamiento` (SCS) | por verificar (`EndStation` se leía antes por reflexión en `listar_pis`) |
+| propiedad | `AlignmentSubEntityArc.CenterPoint` (`Point2d`) | sí | `landxml exportar` | por verificar |
+| propiedad | `AlignmentSubEntitySpiral.SPIPoint` (`Point2d`), `SpiralDefinition` (`SpiralType`) | sí | `landxml exportar` (PI y sentido de la espiral, `spiType`) | por verificar |
+| clase | `AlignmentSubEntityLine` | sí | `landxml exportar` (antes `listar_pis` la reconocía por el nombre de la clase) | por verificar |
+| propiedad | `AlignmentCurve.StartPoint`, `EndPoint`; `AlignmentArc.CenterPoint`; `AlignmentSpiral.RadiusIn`, `RadiusOut`, `SPIPoint`, `SpiralDefinition` | sí | `landxml exportar`, solo si una entidad no tiene subentidades | por verificar |
+| ya usados | `AddFixedLine(Point3d, Point3d)` (1.25.0), `AddFreeCurve`, `SubEntityCount` e indexador, `ProfilePVI.RawStation`, `ProfileCircular.Radius`, `CivilDocument.GetSurfaceIds` | sí | `landxml importar` con espirales (rectas PI a PI) y `exportar` | los de 1.8.0 y 1.15.0 validados; el resto como estaban |
+
+Sustitutos añadidos en `herramientas-dev/CompilarSinCivil/Stubs/Civil3D.cs`: `AddFreeSCS`, `AlignmentSCS`,
+`AlignmentSpiral`, `AlignmentSubEntityLine`, `SpiralParamType` y `Autodesk.Civil.SpiralType` (vacíos), puntos y
+`EndStation`/`Length` de `AlignmentSubEntity`, `CenterPoint`, `SPIPoint`, `SpiralDefinition` y `StartPoint`/`EndPoint`
+de `AlignmentCurve`.
