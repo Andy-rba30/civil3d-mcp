@@ -136,13 +136,20 @@ namespace Autodesk.AutoCAD.DatabaseServices
         // 1.8.0 (crear_alineamiento_desde_polilinea): arcos (bulge) y plano de la polilínea
         public double GetBulgeAt(int i) => 0;
         public Vector3d Normal { get; set; }
+        public double Elevation { get; set; }   // 1.26.0 (polilinea): elevación de la polilínea 2D
     }
     public class Polyline2d : Curve { }
-    public class Polyline3d : Curve
+    public class Polyline3d : Curve, IEnumerable
     {
         public Polyline3d() { }
         public Polyline3d(Poly3dType tipo, Point3dCollection puntos, bool cerrada) { }
+        // 1.26.0 (polilinea): relectura (ids de los vértices y longitud)
+        public double Length => 0;
+        public IEnumerator GetEnumerator() => new List<ObjectId>().GetEnumerator();
     }
+    // 1.26.0 (polilinea): vértice de una polilínea 3D (relectura del primer y el último punto)
+    public class Vertex : Entity { }
+    public class PolylineVertex3d : Vertex { public Point3d Position { get; set; } }
     public enum Poly3dType { SimplePoly }
     public class SymbolTable : DBObject, IEnumerable
     {

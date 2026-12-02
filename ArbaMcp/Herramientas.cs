@@ -497,6 +497,7 @@ namespace ArbaMcp
             RegistrarLandXml();         // 1.25.0: landxml (Herramientas.LandXml.cs)
             RegistrarEnsamblajes();     // 1.23.0: listar_paleta_subensamblajes, crear_ensamblaje y cambiar_parametros_subensamblaje (Herramientas.Ensamblajes.cs)
             RegistrarInventario();      // 1.26.0: inventario_dibujo (Herramientas.Inventario.cs)
+            RegistrarPolilinea();      // 1.26.0: polilinea (Herramientas.Polilinea.cs)
         }
 
         // ------------------------------------------------------------------ herramientas genéricas adicionales
