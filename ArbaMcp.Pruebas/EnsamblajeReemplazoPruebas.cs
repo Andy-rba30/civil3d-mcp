@@ -115,6 +115,11 @@ namespace ArbaMcp.Pruebas
             Assert.True(ReemplazoPieza.MismoPkt("/datos/Bordillo.pkt", "Bordillo.PKT"));
             Assert.True(ReemplazoPieza.MismoPkt(@"C:\Proyectos\Piezas\Bordillo.pkt", "C:/Proyectos/Piezas/bordillo.pkt"));
             Assert.False(ReemplazoPieza.MismoPkt(@"C:\Proyectos\Viejas\Bordillo.pkt", @"C:\Proyectos\Piezas\Bordillo.pkt"));   // con ruta, la ruta entera
+
+            var dePkt = Pieza("1", "a", "Bordillo", proyecto: @"C:\Proyectos\Piezas\Bordillo.pkt");
+            Assert.Equal("a (Bordillo, derecha, grupo 'Derecha', PKT Bordillo.pkt)", dePkt.Describir());
+            Assert.Equal(@"a (Bordillo, derecha, grupo 'Derecha', origen: C:\Proyectos\Piezas\Bordillo.pkt)", dePkt.Describir(true));
+            Assert.Equal("b (Bordillo, derecha, grupo 'Derecha', PKT sin ruta)", new PiezaEnsamblaje { Nombre = "b", Clase = "Bordillo", Lado = "derecha", Grupo = "Derecha", DeComposer = true }.Describir());
         }
 
         [Fact]
@@ -145,7 +150,7 @@ namespace ArbaMcp.Pruebas
             var ninguno = PedidoReemplazo.Leer(J("{\"ensamblaje\":\"todos\",\"pkt_actual\":\"Otro.pkt\",\"clase\":\"X\"}"));
             var ex = Assert.Throws<ArgumentException>(() => ReemplazoPieza.Seleccionar(ninguno, new[] { e1, e2 }));
             Assert.Contains("Ningún ensamblaje del dibujo tiene piezas del PKT 'Otro.pkt'", ex.Message);
-            Assert.Contains("Ensamblaje 2: Carril 2", ex.Message);
+            Assert.Contains("Ensamblaje 2: Carril 2 (Ejemplo.Carril, derecha, grupo 'Derecha', origen: vacío)", ex.Message);   // qué trae ProjectOrAssemblyName
             Assert.Contains("'pieza' o 'clase_actual'", ex.Message);
         }
 

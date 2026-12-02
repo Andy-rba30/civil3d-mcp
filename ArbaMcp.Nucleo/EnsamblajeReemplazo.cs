@@ -37,8 +37,11 @@ namespace ArbaMcp.Nucleo
         public string MadreId;
         public Dictionary<string, object> Parametros = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
-        public string Describir() => Nombre + " (" + (Clase ?? "clase desconocida") + ", " + Lado + ", grupo '" + Grupo + "'"
-            + (DeComposer || EsPkt(Proyecto) ? ", PKT " + ReemplazoPieza.NombreArchivo(Proyecto) : "") + ")";
+        /// <summary>Para los errores: nombre, clase, lado y grupo; con 'conOrigen' (búsqueda por PKT), también ProjectOrAssemblyName tal cual.</summary>
+        public string Describir(bool conOrigen = false) => Nombre + " (" + (Clase ?? "clase desconocida") + ", " + Lado + ", grupo '" + Grupo + "'"
+            + (conOrigen ? ", origen: " + (string.IsNullOrWhiteSpace(Proyecto) ? "vacío" : Proyecto.Trim()) + (DeComposer ? ", de Subassembly Composer" : "")
+               : DeComposer || EsPkt(Proyecto) ? ", PKT " + (string.IsNullOrWhiteSpace(Proyecto) ? "sin ruta" : ReemplazoPieza.NombreArchivo(Proyecto)) : "")
+            + ")";
 
         internal static bool EsPkt(string ruta) => (ruta ?? "").Trim().EndsWith(".pkt", StringComparison.OrdinalIgnoreCase);
     }
@@ -292,7 +295,8 @@ namespace ArbaMcp.Nucleo
                 if (elegidas.Count > 0) r.Add((nombre, elegidas));
                 else sin.Add((nombre, piezas));
             }
-            string Piezas(List<PiezaEnsamblaje> l) => l.Count == 0 ? "ninguna" : string.Join("; ", l.Select(x => x.Describir()));
+            bool porPkt = pedido.Seleccion == SeleccionPieza.Pkt;
+            string Piezas(List<PiezaEnsamblaje> l) => l.Count == 0 ? "ninguna" : string.Join("; ", l.Select(x => x.Describir(porPkt)));
             string ayuda = pedido.Seleccion == SeleccionPieza.Pkt
                 ? " Usa listar_ensamblajes ('nombre' y 'clase' de cada pieza) o elige la pieza con 'pieza' o 'clase_actual'."
                 : " Usa listar_ensamblajes.";
