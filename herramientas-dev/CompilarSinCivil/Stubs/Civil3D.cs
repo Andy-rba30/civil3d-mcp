@@ -188,6 +188,10 @@ namespace Autodesk.Civil.DatabaseServices
         public ProfileCircular AddFreeCircularCurveByPVIAndLength(ProfilePVI pvi, double longitud) => new ProfileCircular();
         public ProfileCircular AddFreeCircularCurveByPVIAndRadius(ProfilePVI pvi, double radio) => new ProfileCircular();
         public ProfileEntity EntityAtId(uint id) => new ProfileEntity();
+        // 1.26.0 (editar_rasante mismo_objeto, B-4.1): vaciar el perfil antes de reescribirlo; confirmados en el catálogo, por verificar
+        public void Clear() { }
+        public void Remove(ProfileEntity entity) { }
+        public void RemoveAt(int index) { }
     }
     public class ProfilePVI
     {
@@ -207,6 +211,8 @@ namespace Autodesk.Civil.DatabaseServices
         public ProfilePVI AddPVISymParabola(double progresiva, double cota, double longitud) => new ProfilePVI();
         public ProfilePVI AddPVIArc(double progresiva, double cota, double radio) => new ProfilePVI();
         public ProfilePVI GetPVIAt(double progresiva, double cota) => new ProfilePVI();
+        // 1.26.0 (editar_rasante mismo_objeto, metodo remove_at): PVI que queden tras quitar las entidades; confirmado en el catálogo, por verificar
+        public void RemoveAt(int index) { }
     }
     public class Profile : Entity
     {

@@ -64,24 +64,7 @@ namespace ArbaMcp
         {
             ObjectId id = CivProfile.CreateByLayout(nombre, idAl, idCapa, idEstilo, idEtiquetas);
             if (id.IsNull) throw new InvalidOperationException("Profile.CreateByLayout no devolvió la rasante '" + nombre + "'. Nada queda escrito.");
-            var pr = (CivProfile)tr.GetObject(id, OpenMode.ForWrite);
-            var pvisApi = new List<Civ.ProfilePVI>();
-            foreach (var p in plan.Pvis)
-            {
-                try { pvisApi.Add(pr.PVIs.AddPVI(p.Progresiva, p.Cota)); }
-                catch (Exception ex) { throw new InvalidOperationException("No se pudo añadir el PVI " + p.Numero + " (progresiva " + Math.Round(p.Progresiva, 4) + "): " + Raiz(ex).Message + ". Nada queda escrito."); }
-            }
-            for (int i = 0; i < plan.Pvis.Count; i++)
-            {
-                var p = plan.Pvis[i];
-                if (!p.LongitudAplicada.HasValue) continue;
-                try
-                {
-                    if (tipoCurva == Rasante.Circular) pr.Entities.AddFreeCircularCurveByPVIAndLength(pvisApi[i], p.LongitudAplicada.Value);
-                    else pr.Entities.AddFreeSymmetricParabolaByPVIAndCurveLength(pvisApi[i], p.LongitudAplicada.Value);
-                }
-                catch (Exception ex) { throw new InvalidOperationException("No se pudo crear la curva vertical del PVI " + p.Numero + ": " + Raiz(ex).Message + ". Nada queda escrito."); }
-            }
+            RellenarRasante((CivProfile)tr.GetObject(id, OpenMode.ForWrite), plan, tipoCurva);   // 1.26.0: el relleno, común con mismo_objeto
             return id;
         }
 
@@ -188,7 +171,7 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = HerramientaEditarRasante,
-                Descripcion = "Edita una rasante (perfil de diseño) existente (1.25.0) sin tocar sus PVI en su sitio: calcula la lista nueva, crea otra rasante con ella (el mismo cálculo que crear_rasante: pendientes, A, K, si cada curva cabe), copia estilo y capa, pasa a la nueva las líneas base de corredor que usaban la vieja (Baseline.SetAlignmentAndProfile), borra la vieja y la nueva toma su nombre, en UNA entrada de Deshacer (nunca escribe ProfilePVI.Station). accion = 'anadir_pvi' (progresiva, cota, longitud_curva), 'quitar_pvi' (progresiva; no los extremos), 'mover_pvi' (progresiva; nueva_progresiva y/o cota), 'longitud_curva' (progresiva, longitud; 0 = quiebre), 'reemplazar' (pvis: la lista entera, como en crear_rasante), 'reproyectar' (alineamiento_nuevo: pasa los PVI al eje nuevo por su posición en planta; la vieja se queda en su eje; avisa de los PVI que caen fuera y de los tramos nuevos sin PVI) y 'renombrar' (nombre). Con simular=true devuelve los PVI antes y después, tramos y curvas.",
+                Descripcion = "Edita una rasante (perfil de diseño) existente (1.25.0) sin tocar sus PVI en su sitio: calcula la lista nueva, crea otra rasante con ella (el mismo cálculo que crear_rasante: pendientes, A, K, si cada curva cabe), copia estilo y capa, pasa a la nueva las líneas base de corredor que usaban la vieja (Baseline.SetAlignmentAndProfile), borra la vieja y la nueva toma su nombre, en UNA entrada de Deshacer (nunca escribe ProfilePVI.Station). accion = 'anadir_pvi' (progresiva, cota, longitud_curva), 'quitar_pvi' (progresiva; no los extremos), 'mover_pvi' (progresiva; nueva_progresiva y/o cota), 'longitud_curva' (progresiva, longitud; 0 = quiebre), 'reemplazar' (pvis: la lista entera, como en crear_rasante), 'reproyectar' (alineamiento_nuevo: pasa los PVI al eje nuevo por su posición en planta; la vieja se queda en su eje; avisa de los PVI que caen fuera y de los tramos nuevos sin PVI) y 'renombrar' (nombre). Con simular=true devuelve los PVI antes y después, tramos y curvas. Desde 1.26.0, mismo_objeto=true (en anadir_pvi, quitar_pvi, mover_pvi, longitud_curva y reemplazar) reescribe el MISMO perfil en vez de crear otro: vacía sus entidades (ProfileEntityCollection.Clear; metodo='remove_at' las quita una a una) y pone los PVI y las curvas como crear_rasante; el handle no cambia, así que los objetivos de elevación y las líneas base siguen apuntando a él. Úsalo cuando el perfil es objetivo de un corredor y para los perfiles de diseño que no son FG (bordillo de retorno de una intersección, niveles ajustados de una glorieta), que sin él dan error; los de terreno (EG) nunca se editan. Admite muchos PVI sin curva (una tangente cada 1 m). La relectura exige el mismo handle, los PVI ±0,001 y las curvas ±0,01.",
                 Parametros =
                 {
                     P("accion", "string", "anadir_pvi, quitar_pvi, mover_pvi, longitud_curva, reemplazar, reproyectar o renombrar", true),
@@ -204,6 +187,8 @@ namespace ArbaMcp
                     P("alineamiento_nuevo", "string", "reproyectar: eje al que se pasa la rasante (con el mismo nombre; no debe tener ya un perfil así)"),
                     P("desplazamiento_maximo", "number", "reproyectar: aviso si un PVI queda a más de estos metros del eje nuevo (por defecto 10)"),
                     P("nombre", "string", "renombrar: nombre nuevo"),
+                    P("mismo_objeto", "boolean", "anadir_pvi, quitar_pvi, mover_pvi, longitud_curva y reemplazar: con true reescribe el mismo perfil (mismo handle; los objetivos y las líneas base siguen apuntando a él) en vez de crear otro. Obligatorio en los perfiles de diseño que no son FG (bordillo de retorno, niveles ajustados). Por defecto false"),
+                    P("metodo", "string", "mismo_objeto: cómo se vacía el perfil antes de reescribirlo: 'clear' (ProfileEntityCollection.Clear, por defecto) o 'remove_at' (quita las entidades una a una desde la última; plan B si clear falla)"),
                     P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
                 },
                 Ejecutar = a =>
@@ -241,6 +226,11 @@ namespace ArbaMcp
                 });
             }
 
+            // 1.26.0 (B-4.1): con mismo_objeto se reescribe el mismo perfil (Herramientas.Rasantes.MismoObjeto.cs)
+            bool mismoObjeto = Bool(a, "mismo_objeto", false);
+            string metodo = RasanteMismoObjeto.ValidarParametros(accion, mismoObjeto, Str(a, "metodo"));
+            if (mismoObjeto) return EditarRasanteMismoObjeto(ctx, a, accion, metodo);
+
             ObjectId idAlOrigen = ObjectId.Null, idAlDestino = ObjectId.Null, idViejo = ObjectId.Null, idCapa = ObjectId.Null, idEstilo = ObjectId.Null, idEtiquetas = ObjectId.Null;
             List<PviEditable> antesPvis = null, nuevosPvis = null;
             PlanRasante plan = null;
@@ -258,7 +248,7 @@ namespace ArbaMcp
                     var alO = (CivAlignment)tr.GetObject(idAlOrigen, OpenMode.ForRead);
                     idViejo = BuscarPerfil(tr, idAlOrigen, nombrePerfil);
                     var viejo = (CivProfile)tr.GetObject(idViejo, OpenMode.ForRead);
-                    if (Seguro(() => viejo.ProfileType.ToString(), "FG") != "FG") throw new ArgumentException("El perfil '" + viejo.Name + "' es de tipo " + viejo.ProfileType + ": editar_rasante solo edita rasantes (perfiles de diseño FG).");
+                    RasanteMismoObjeto.ComprobarTipo(accion, Seguro(() => viejo.ProfileType.ToString(), "FG"), viejo.Name, false);   // 1.26.0: EG nunca; otro tipo pide mismo_objeto
                     antesPvis = PvisEditables(viejo);
                     idCapa = Seguro(() => viejo.LayerId, ObjectId.Null);
                     idEstilo = Seguro(() => ((Civ.Entity)viejo).StyleId, ObjectId.Null);
@@ -293,7 +283,7 @@ namespace ArbaMcp
                         lineasBase = LineasBaseQueUsan(tr, idAlOrigen, idViejo);
                         // revisión: una rasante usada como objetivo de elevación quedaría apuntando a la borrada
                         var comoObjetivo = CorredoresQueApuntanA(tr, new List<ObjectId> { idViejo });
-                        if (comoObjetivo.Count > 0) ctx.Avisos.Add("La rasante es objetivo (de elevación) en los corredores " + string.Join(", ", comoObjetivo) + ": la nueva es otro objeto y esos objetivos se pierden. Reasígnalos con asignar_objetivos (tipo elevacion) y reconstruye.");
+                        if (comoObjetivo.Count > 0) ctx.Avisos.Add("La rasante es objetivo (de elevación) en los corredores " + string.Join(", ", comoObjetivo) + ": la nueva es otro objeto y esos objetivos se pierden. Repite con mismo_objeto: true para que sigan apuntando a ella (1.26.0), o reasígnalos con asignar_objetivos (tipo elevacion) y reconstruye.");
                         if (Seguro(() => viejo.Entities.Cast<Civ.ProfileEntity>().Any(x => Rasante.CurvaQueSeRehace(x.EntityType.ToString())), false) && string.IsNullOrWhiteSpace(Str(a, "tipo_curva")))
                             ctx.Avisos.Add("La rasante tiene curvas circulares o asimétricas: se rehacen todas como parábola simétrica (pasa tipo_curva para cambiarlo).");
                         if (lineasBase.Count > 0) ctx.Avisos.Add("Las líneas base " + string.Join(", ", lineasBase) + " usan esta rasante: pasan a la nueva (Baseline.SetAlignmentAndProfile). Reconstruye esos corredores después.");
