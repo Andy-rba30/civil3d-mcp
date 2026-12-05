@@ -28,7 +28,7 @@ import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velo
 import ortofoto  # 1.25.0: comparar_con_ortofoto (herramienta local del puente, con Pillow)
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
 
-__version__ = "1.25.0"
+__version__ = "1.27.0"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
