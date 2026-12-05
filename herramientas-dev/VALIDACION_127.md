@@ -26,8 +26,11 @@ reales de Civil 3D 2027.
   - una familia rectangular con la medida **4000 × 3250 mm** (no está en el catálogo de serie: se añade con Part Builder,
     por ejemplo en una familia «Rectangular Culvert»);
   - una **estructura nula** (*Null Structure*) y, si se quiere probar el paso 9, un cabezal de *Inlet-Outlets*.
-- `herramientas-dev\datos_prueba\obras_red_tuberias.csv` y `obras_red_tuberias_medida_ausente.csv` copiados a
-  `C:\Proyectos\prueba\`.
+- `herramientas-dev\datos_prueba\obras_red_tuberias.csv` y `obras_red_tuberias_medida_ausente.csv` (4,50 × 0,90, que no
+  está en el catálogo) copiados a `C:\Proyectos\prueba\`.
+- Para editar la lista de piezas con el puntero: el menú contextual del Espacio de herramientas no se abre con clics
+  simulados; el comando `AeccEditNetworkPartsList` abre el mismo editor (lista → lápiz → pestaña Tuberías → clic
+  derecho en la familia → «Añadir tamaño de pieza»).
 
 ## Reglas
 
@@ -54,8 +57,8 @@ respuesta literal y la última línea de `mcp_log.jsonl` (`Get-Content -Encoding
 4. **DECISIVO.** Lo mismo con un marco: `"nombre": "M1", "forma": "rectangular", "ancho": 4, "alto": 3.25`,
    `x_ent 1050, y_ent 2010, z_ent 99.8, x_sal 1050, y_sal 1985, z_sal 99.55` → `cota_fondo` 99.8 y 99.55,
    `alto_interior: 3.25`, `cota_eje` 101.425 y 101.175, diferencias 0.
-5. **DECISIVO.** Medida ausente: `"nombre": "M2", "forma": "rectangular", "ancho": 4, "alto": 0.9, ...` → `ok: false`,
-   error «La medida marco rectangular 4 × 0.9 no está en la lista de piezas de la red: medidas rectangular
+5. **DECISIVO.** Medida ausente: `"nombre": "M2", "forma": "rectangular", "ancho": 4.5, "alto": 0.9, ...` → `ok: false`,
+   error «La medida marco rectangular 4.5 × 0.9 no está en la lista de piezas de la red: medidas rectangular
    disponibles: ... No se inventa: ...». Sin entrada nueva en Deshacer ni copia nueva.
 6. **DECISIVO.** `{"accion": "leer", "red": "Prueba 127", "comprobar_solido": true}` → dos tubos con las cotas de los
    pasos 3 y 4, `largo_2d` 13.1244 (A1) y 25 (M1), `pendiente_fondo` 0.0095 y 0.01, y `fondo_minimo_por_solido` igual a

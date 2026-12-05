@@ -561,6 +561,7 @@ namespace ArbaMcp
             var informe = new List<Dictionary<string, object>>();
             PiezaLista estructura = null;
             var creados = new List<(ObraTubo o, ObjectId id)>();
+            var esperado = new Dictionary<string, object>();   // se rellena en Antes, cuando ya se sabe cuántas obras se crean
             return Escritura.CrearObjeto(ctx, new Escritura.Creacion
             {
                 Accion = "Crear las obras de " + Path.GetFileName(ruta) + " en la red '" + red + "'",
@@ -603,6 +604,7 @@ namespace ArbaMcp
                         throw new ArgumentException("No se crea ninguna obra: " + errores.Count + " con error. " + string.Join(" | ", errores) + " (omitir_errores=true crea las demás).");
                     if (errores.Count > 0) ctx.Avisos.Add(errores.Count + " obras con error no se crean (omitir_errores): " + string.Join(" | ", errores));
                     if (plan.Count == 0) throw new ArgumentException("No queda ninguna obra que crear (mira el informe).");
+                    esperado["tubos_creados"] = plan.Count;
                     return new Dictionary<string, object> { ["red"] = red, ["red_existe"] = !redNueva, ["tubos_creados"] = 0 };
                 },
                 Prevision = tr => new Dictionary<string, object>
@@ -616,7 +618,7 @@ namespace ArbaMcp
                     }).ToList(),
                     ["no_se_crean"] = informe
                 },
-                Esperado = new Dictionary<string, object> { ["tubos_creados"] = plan.Count },
+                Esperado = esperado,
                 Crear = tr =>
                 {
                     creados.Clear();
