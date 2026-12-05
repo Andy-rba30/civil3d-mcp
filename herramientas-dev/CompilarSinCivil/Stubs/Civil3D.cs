@@ -26,6 +26,8 @@ namespace Autodesk.Civil.ApplicationServices
         public ObjectIdCollection GetSitelessAlignmentIds() => new ObjectIdCollection();
         // 1.23.0 (crear_ensamblaje): subensamblajes del dibujo
         public SubassemblyCollection SubassemblyCollection => new SubassemblyCollection();
+        // 1.27.0 (red_tuberias): redes de tuberías
+        public ObjectIdCollection GetPipeNetworkIds() => new ObjectIdCollection();
     }
     public static class CivilApplication { public static CivilDocument ActiveDocument => new CivilDocument(); }
 }
@@ -801,7 +803,28 @@ namespace Autodesk.Civil.DatabaseServices.Styles
         public SectionViewStyleCollection SectionViewStyles => new SectionViewStyleCollection();   // 1.13.0
         public SurfaceStyleCollection ShapeStyles => new SurfaceStyleCollection();   // 1.24.0
         public SurfaceStyleCollection LinkStyles => new SurfaceStyleCollection();    // 1.24.0
+        public PartsListCollection PartsListSet => new PartsListCollection();       // 1.27.0
     }
+    // ---- 1.27.0 (red_tuberias): listas de piezas de redes de tuberías. PartsList y PartFamily NO son enumerables en la DLL
+    // (Count y el indexador): aquí tampoco, para que un foreach no compile (L-029)
+    public class PartsListCollection : SurfaceStyleCollection { }
+    public class PartsList : StyleBase
+    {
+        public int PartFamilyCount => 0;
+        public ObjectId this[int i] => ObjectId.Null;
+        public ObjectId this[string nombre] => ObjectId.Null;
+    }
+    public class PartFamily : DBObject
+    {
+        public new string Description => "";
+        public Autodesk.Civil.DatabaseServices.DomainType Domain => Autodesk.Civil.DatabaseServices.DomainType.Pipe;
+        public Autodesk.Civil.DatabaseServices.PartType PartType => Autodesk.Civil.DatabaseServices.PartType.Pipe;
+        public Autodesk.Civil.DatabaseServices.SweptShapeType SweptShape => Autodesk.Civil.DatabaseServices.SweptShapeType.Circular;
+        public int PartSizeCount => 0;
+        public ObjectId this[int i] => ObjectId.Null;
+        public ObjectId this[string nombre] => ObjectId.Null;
+    }
+    public class PartSize : DBObject { public Autodesk.Civil.DatabaseServices.PartDataRecord SizeDataRecord { get; set; } }
 }
 
 namespace Autodesk.Civil.Runtime
@@ -818,4 +841,63 @@ namespace Autodesk.Civil.Runtime
     public class ParamDouble { public string Key => ""; public string DisplayName { get; set; } public double Value { get; set; } }
     public class ParamString { public string Key => ""; public string DisplayName { get; set; } public string Value { get; set; } }
     public class ParamBool { public string Key => ""; public string DisplayName { get; set; } public bool Value { get; set; } }
+}
+
+namespace Autodesk.Civil.DatabaseServices
+{
+    // ---- 1.27.0 (red_tuberias): redes de tuberías por gravedad
+    public enum DomainType { Pipe = 1, Structure = 2 }
+    public enum PartType { UndefinedPartType = 0, Pipe = 10, StructNull = 101, StructJunction = 102, StructInletOutlet = 103, StructGeneral = 104 }
+    public enum SweptShapeType { Undefined = 0, CustomShape = 1, Circular = 2, Rectangular = 3, Elliptical = 4, EggShaped = 5 }
+    public enum ConnectorPositionType { Start = 1, End = 2 }
+    public enum PartContextType { PipeInnerDiameter = 401, PipeInnerHeight = 402, PipeInnerWidth = 403 }
+    public class PartDataField { public object Value { get; set; } public string Units => ""; }
+    public class PartDataRecord { public PartDataField GetDataFieldBy(PartContextType contexto) => null; public void Dispose() { } }
+    public class GeoEntity : Entity { }
+    public class Network : GeoEntity
+    {
+        public static ObjectId Create(Autodesk.Civil.ApplicationServices.CivilDocument doc, ref string nombre) => ObjectId.Null;
+        public ObjectId PartsListId { get; set; }
+        public ObjectId PipePlanLayerId { get; set; }
+        public ObjectId StructurePlanLayerId { get; set; }
+        public ObjectId ReferenceSurfaceId { get; set; }
+        public ObjectId ReferenceAlignmentId { get; set; }
+        public ObjectIdCollection GetPipeIds() => new ObjectIdCollection();
+        public ObjectIdCollection GetStructureIds() => new ObjectIdCollection();
+        public void AddLinePipe(ObjectId familia, ObjectId tamano, LineSegment3d linea, ref ObjectId nuevo, bool aplicarReglas) { }
+        public void AddStructure(ObjectId familia, ObjectId tamano, Point3d ubicacion, double giro, ref ObjectId nuevo, bool aplicarReglas) { }
+    }
+    // Part vuelve a declarar Name solo de lectura (así está en la DLL): el nombre se escribe por Civil.Entity.Name
+    public class Part : GeoEntity
+    {
+        public new string Name => "";
+        public string PartFamilyName => "";
+        public string PartSizeName => "";
+        public PartType PartType => PartType.Pipe;
+        public double WallThickness => 0;
+        public Autodesk.AutoCAD.DatabaseServices.Solid3d Solid3dBody => new Autodesk.AutoCAD.DatabaseServices.Solid3d();
+    }
+    public class Pipe : Part
+    {
+        public SweptShapeType CrossSectionalShape => SweptShapeType.Circular;
+        public double InnerDiameterOrWidth => 0;
+        public double InnerHeight => 0;
+        public Point3d StartPoint { get; set; }
+        public Point3d EndPoint { get; set; }
+        public double Length2D => 0;
+        public double Length3D => 0;
+        public double Length2DCenterToCenter => 0;
+        public double Slope => 0;
+        public ObjectId StartStructureId => ObjectId.Null;
+        public ObjectId EndStructureId => ObjectId.Null;
+        public void ConnectToStructure(ConnectorPositionType posicion, ObjectId estructura, bool forzar) { }
+    }
+    public class Structure : Part
+    {
+        public Point3d Location { get; set; }
+        public double Rotation { get; set; }
+        public double RimElevation { get; set; }
+        public double SumpElevation { get; set; }
+        public string[] GetConnectedPipeNames() => new string[0];
+    }
 }

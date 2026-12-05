@@ -1251,3 +1251,26 @@ los sustitutos de `CompilarSinCivil` no cambian.
 | comportamiento | Cada recorrido de `Baseline.BaselineRegions` devuelve objetos `BaselineRegion` nuevos (`ReferenceEquals` nunca coincide) | 2027 | `regiones` (renombrar, borrar) | observado en Civil 3D (validación 1.25.0, pasos 4 y preparación): por eso la región se reconoce por nombre y rango. `BaselineRegionCollection.Remove(BaselineRegion)` **existe y funciona** (borrar pasó de 3 a 2 regiones) |
 | comportamiento | Línea de comandos con una expresión LISP larga (`Document.SendStringToExecute`) | AutoCAD 2027 | `ejecutar_comando` (lisp) | 2066 caracteres (unos 2370 envuelta) no terminaron en 60 s; por partes de menos de ~800, bien. El límite de 2048 de `Comando.LimiteLineaLisp` está **por verificar** |
 
+
+## 1.27.0 (`red_tuberias`: redes de tuberías por gravedad para alcantarillas), compilado contra las DLL reales
+
+Firmas leídas en `AeccDbMgd.dll` de Civil 3D 2027 con `InspectC3D` (metadatos, 05/12/2026). Compila contra las DLL
+reales; el comportamiento, **por verificar** con `VALIDACION_127.md`.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `CivilDocument.GetPipeNetworkIds()` | 2027 | `red_tuberias` | por verificar |
+| método | `Network.Create(CivilDocument, ref string)` (estático) | 2027 | `red_tuberias` (crear, crear_obras_desde_csv) | por verificar; si cambia el nombre, aviso |
+| propiedad | `Network.PartsListId`, `PipePlanLayerId`, `StructurePlanLayerId`, `ReferenceSurfaceId`, `ReferenceAlignmentId` (escritura) | 2027 | `red_tuberias` (crear) | por verificar |
+| método | `Network.AddLinePipe(ObjectId familia, ObjectId tamaño, LineSegment3d, ref ObjectId, bool applyRules)` | 2027 | `red_tuberias` (agregar_tubo) | por verificar: con `applyRules = false` las cotas no deben moverse |
+| método | `Network.AddStructure(ObjectId familia, ObjectId tamaño, Point3d, double giro, ref ObjectId, bool applyRules)` | 2027 | `red_tuberias` (agregar_estructura) | por verificar |
+| método | `Pipe.ConnectToStructure(ConnectorPositionType, ObjectId, bool force)` | 2027 | `red_tuberias` (agregar_estructura) | por verificar: el tubo no debe moverse al conectar (se comprueba) |
+| propiedad | `Pipe.StartPoint`/`EndPoint` = puntos del **eje** del tubo (fondo = eje − alto interior / 2) | 2027 | `red_tuberias` | supuesto por verificar con `comprobar_solido` (fondo medido en `Part.Solid3dBody`) |
+| propiedad | `Pipe.InnerDiameterOrWidth`, `InnerHeight`, `CrossSectionalShape`, `Length2D`, `Length3D`, `Length2DCenterToCenter`, `Slope`, `StartStructureId`, `EndStructureId` | 2027 | `red_tuberias` (leer) | por verificar (unidades del dibujo) |
+| propiedad | `Part.Name` (Part la vuelve a declarar **solo de lectura**); se escribe por `Civil.Entity.Name` | 2027 | `red_tuberias` | por verificar; si falla, aviso con el nombre que puso Civil 3D |
+| propiedad | `PartsList.PartFamilyCount` + `PartsList[int]`, `PartFamily.PartSizeCount` + `PartFamily[int]` (no enumerables, L-029) | 2027 | `red_tuberias` | por verificar |
+| propiedad | `PartFamily.Description`, `Domain`, `PartType`, `SweptShape`; `PartSize.SizeDataRecord` | 2027 | `red_tuberias` | por verificar |
+| método | `PartDataRecord.GetDataFieldBy(PartContextType)` con `PipeInnerDiameter` (401), `PipeInnerHeight` (402), `PipeInnerWidth` (403); `PartDataField.Value` y `Units` | 2027 | `red_tuberias` | por verificar: el catálogo métrico declara `unit="mm"` |
+| propiedad | `StylesRoot.PartsListSet` (`PartsListCollection`, enumerable como las demás colecciones de estilos; si no, Count e indexador) | 2027 | `red_tuberias` | por verificar |
+| propiedad | `Structure.Location`, `Rotation`, `RimElevation`, `SumpElevation`, `GetConnectedPipeNames()` | 2027 | `red_tuberias` (leer) | por verificar |
+| enumerado | `DomainType`: Pipe = 1, Structure = 2; `PartType`: Pipe = 10, StructNull = 101, StructJunction = 102, StructInletOutlet = 103; `SweptShapeType`: Circular = 2, Rectangular = 3; `ConnectorPositionType`: Start = 1, End = 2 | 2027 | `red_tuberias` | valores leídos en la DLL |
