@@ -1,0 +1,3 @@
+id;forma;ancho;alto;diametro;x_ent;y_ent;z_ent;x_sal;y_sal;z_sal;material
+A1;tubo;;;0.90;1000.000;2000.000;100.500;1012.500;1996.000;100.375;concreto
+M1;marco;4.00;3.25;;1050.000;2010.000;99.800;1050.000;1985.000;99.550;

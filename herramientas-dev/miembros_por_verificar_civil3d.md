@@ -1251,3 +1251,29 @@ los sustitutos de `CompilarSinCivil` no cambian.
 | comportamiento | Cada recorrido de `Baseline.BaselineRegions` devuelve objetos `BaselineRegion` nuevos (`ReferenceEquals` nunca coincide) | 2027 | `regiones` (renombrar, borrar) | observado en Civil 3D (validación 1.25.0, pasos 4 y preparación): por eso la región se reconoce por nombre y rango. `BaselineRegionCollection.Remove(BaselineRegion)` **existe y funciona** (borrar pasó de 3 a 2 regiones) |
 | comportamiento | Línea de comandos con una expresión LISP larga (`Document.SendStringToExecute`) | AutoCAD 2027 | `ejecutar_comando` (lisp) | 2066 caracteres (unos 2370 envuelta) no terminaron en 60 s; por partes de menos de ~800, bien. El límite de 2048 de `Comando.LimiteLineaLisp` está **por verificar** |
 
+
+## 1.27.0 (`red_tuberias`: redes de tuberías por gravedad para alcantarillas), compilado contra las DLL reales
+
+Firmas leídas en `AeccDbMgd.dll` de Civil 3D 2027 con `InspectC3D` (metadatos, 05/12/2026). Compila contra las DLL
+reales. Verificados en Civil 3D 2027 el 05/12/2026 con la 1.27.0 (`informes/informe_validacion_127_20261205.md`) salvo lo que
+se indica.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `CivilDocument.GetPipeNetworkIds()` | 2027 | `red_tuberias` | verificado (05/12/2026) |
+| método | `Network.Create(CivilDocument, ref string)` (estático) | 2027 | `red_tuberias` (crear, crear_obras_desde_csv) | verificado (05/12/2026): conserva el nombre |
+| propiedad | `Network.PartsListId`, `PipePlanLayerId`, `StructurePlanLayerId`, `ReferenceSurfaceId`, `ReferenceAlignmentId` (escritura) | 2027 | `red_tuberias` (crear) | verificado (05/12/2026) |
+| método | `Network.AddLinePipe(ObjectId familia, ObjectId tamaño, LineSegment3d, ref ObjectId, bool applyRules)` | 2027 | `red_tuberias` (agregar_tubo) | verificado (05/12/2026): con `applyRules = false` el tubo queda con las cotas pedidas (diferencia 0) |
+| método | `Network.AddStructure(ObjectId familia, ObjectId tamaño, Point3d, double giro, ref ObjectId, bool applyRules)` | 2027 | `red_tuberias` (agregar_estructura) | verificado (05/12/2026) |
+| método | `Pipe.ConnectToStructure(ConnectorPositionType, ObjectId, bool force)` | 2027 | `red_tuberias` (agregar_estructura) | verificado (05/12/2026): sin forzar, estructura nula y cabezal; el tubo no se mueve |
+| propiedad | `Pipe.StartPoint`/`EndPoint` = puntos del **eje** del tubo (fondo = eje − alto interior / 2) | 2027 | `red_tuberias` | verificado (05/12/2026): el fondo medido en `Part.Solid3dBody` + `WallThickness` da 100,375 = 100,375 (Ø 0,90) y 99,5501 frente a 99,55 (marco 4,00 × 3,25 con pendiente 1 %: la cara extrema está inclinada) |
+| propiedad | `Pipe.InnerDiameterOrWidth`, `InnerHeight`, `CrossSectionalShape`, `Length2D`, `Length3D`, `Length2DCenterToCenter`, `Slope`, `StartStructureId`, `EndStructureId` | 2027 | `red_tuberias` (leer) | verificado (05/12/2026), en unidades del dibujo (m); `Slope` en tanto por uno |
+| propiedad | `Part.Name` (Part la vuelve a declarar **solo de lectura**); se escribe por `Civil.Entity.Name` | 2027 | `red_tuberias` | verificado (05/12/2026): los tubos y estructuras quedan con el nombre pedido |
+| propiedad | `PartsList.PartFamilyCount` + `PartsList[int]`, `PartFamily.PartSizeCount` + `PartFamily[int]` (no enumerables, L-029) | 2027 | `red_tuberias` | verificado (05/12/2026) |
+| propiedad | `PartFamily.Description`, `Domain`, `PartType`, `SweptShape`; `PartSize.SizeDataRecord` | 2027 | `red_tuberias` | verificado (05/12/2026) |
+| método | `PartDataRecord.GetDataFieldBy(PartContextType)` con `PipeInnerDiameter` (401), `PipeInnerHeight` (402), `PipeInnerWidth` (403); `PartDataField.Value` y `Units` | 2027 | `red_tuberias` | verificado (05/12/2026): `Units` = mm en el catálogo métrico; se convierte a m |
+| propiedad | `StylesRoot.PartsListSet` (`PartsListCollection`, enumerable como las demás colecciones de estilos; si no, Count e indexador) | 2027 | `red_tuberias` | verificado (05/12/2026) |
+| propiedad | `Structure.Location`, `Rotation`, `RimElevation`, `SumpElevation`, `GetConnectedPipeNames()` | 2027 | `red_tuberias` (leer) | verificado (05/12/2026) |
+| enumerado | `DomainType`: Pipe = 1, Structure = 2; `PartType`: Pipe = 10, StructNull = 101, StructJunction = 102, StructInletOutlet = 103; `SweptShapeType`: Circular = 2, Rectangular = 3; `ConnectorPositionType`: Start = 1, End = 2 | 2027 | `red_tuberias` | valores leídos en la DLL |
+| comportamiento | `PartSize` leído como `Civil.DBObject.Name` da el nombre en inglés («900 mm Concrete Pipe») y `Part.PartSizeName` del tubo creado, el del catálogo en español («900 mm Tubería de hormigón») | 2027 | `red_tuberias` | observado (05/12/2026); por eso la simulación y la escritura pueden nombrar distinto el mismo tamaño |
+| comportamiento | `Structure.Location.Z` de una estructura nula o de un cabezal: Civil 3D la recalcula (borde) al conectar; no se usa para las cotas | 2027 | `red_tuberias` | observado (05/12/2026) |
