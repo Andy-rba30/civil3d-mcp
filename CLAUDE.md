@@ -197,7 +197,13 @@ Civil 3D, y esa prueba la hace Claude Code después en una sesión en local, sob
   ni rutas de la PC con nombres de proyectos, ni contenido de `memoria-firma`. Los informes de validación tampoco:
   solo dibujos de prueba genéricos.
 - **i) `memoria-firma` es un repositorio privado aparte.** Si la tarea lo necesita y no está en la PC
-  (`MEMORIA_FIRMA_DIR`), se dice antes de empezar.
+  (`MEMORIA_FIRMA_DIR`), se dice antes de empezar. Si está pero no al día, **cualquier sesión lo actualiza** sin
+  preguntar (`git pull` en la carpeta de `MEMORIA_FIRMA_DIR`; autorizado por Andy el 06/12/2026) y anota en el informe
+  el commit que quedó. Solo se actualiza: no se edita ni se sube nada a `memoria-firma` sin que Andy lo pida.
+- **j) `ARBA_MCP_CODIGO=1`**: cualquier sesión puede activarlo cuando la tarea lo necesite (por ejemplo, el paso 0 de un
+  `VALIDACION_*.md` con `ejecutar_codigo`), sin preguntar (autorizado por Andy el 06/12/2026). Hay que reiniciar
+  Civil 3D para que lo lea. Las reglas de `ejecutar_codigo` no cambian: `solo_lectura` siempre que baste, y nunca en un
+  dibujo de obra.
 
 **El ciclo de cada tarea:**
 
