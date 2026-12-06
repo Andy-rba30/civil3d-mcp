@@ -8,7 +8,7 @@ using Xunit;
 namespace ArbaMcp.Pruebas
 {
     /// <summary>
-    /// B-7.1 (1.26.0): crear_ensamblaje con accion=reemplazar_pieza, la parte sin Civil 3D: argumentos, elección de piezas,
+    /// B-7.1 (1.30.0): crear_ensamblaje con accion=reemplazar_pieza, la parte sin Civil 3D: argumentos, elección de piezas,
     /// nombre de la pieza nueva, qué parámetros se conservan y comprobación del ensamblaje releído. Nombres y clases
     /// genéricos o inventados (el repositorio es público).
     /// </summary>

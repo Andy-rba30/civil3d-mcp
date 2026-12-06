@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Comparar dos inventarios de `inventario_dibujo` (1.26.0, B-14.1): herramienta del puente `comparar_inventarios`.
+"""Comparar dos inventarios de `inventario_dibujo` (1.30.0, B-14.1): herramienta del puente `comparar_inventarios`.
 
-Es la base de la prueba de réplica (`herramientas-dev/VALIDACION_126_REPLICA.md`, fase 9): se inventaría el dibujo de
+Es la base de la prueba de réplica (`herramientas-dev/VALIDACION_130.md`, fase 9): se inventaría el dibujo de
 referencia y su réplica, y esta comparación da, por tipo de objeto (ejes, ensamblajes, corredores, superficies, líneas
 de muestreo, intersecciones), cuántos son iguales, cuáles son distintos (con la diferencia máxima), cuáles faltan en la
 réplica y cuáles sobran.
@@ -28,7 +28,7 @@ import os
 FORMATO = "arbamcp.inventario/1"
 SECCIONES = ("ejes", "ensamblajes", "corredores", "superficies", "lineas_muestreo", "intersecciones")
 
-# Tolerancias por defecto (VALIDACION_126_REPLICA.md). Todas absolutas, en unidades del dibujo o en %, salvo 'volumen',
+# Tolerancias por defecto (VALIDACION_130.md). Todas absolutas, en unidades del dibujo o en %, salvo 'volumen',
 # que es relativa (0,005 = 0,5 % del valor de la referencia).
 TOLERANCIAS = {
     "progresiva": 0.001,

@@ -22,7 +22,7 @@ namespace ArbaMcp
     /// alineamiento con Alignment.Create + AddFixedLine/AddFixedCurve y, si se pide, sus perfiles como rasantes (como
     /// crear_rasante), en una sola entrada de Deshacer; relee la longitud de cada eje contra la del archivo (±0,01). Las
     /// superficies solo se listan (crear_superficie_tin o LANDXMLIN).
-    /// 1.26.0 (B-3.2 y B-3.3): importar crea los ejes con espirales pasándolos a PI + radio + espirales (núcleo:
+    /// 1.30.0 (B-3.2 y B-3.3): importar crea los ejes con espirales pasándolos a PI + radio + espirales (núcleo:
     /// LandXml.ConvertirAPis y PlanDesdePis) con las curvas de crear_alineamiento_desde_polilinea (AnadirCurvasDelPlan:
     /// AddFreeSCS o AddFreeCurve) y relee radios, espirales y PI (±0,001); exportar con metodo=api escribe el LandXML desde
     /// las lecturas del dibujo (LandXml.Escribir), sin el cuadro de LANDXMLOUT, que queda como metodo=cuadro.
@@ -71,7 +71,7 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = HerramientaLandXml,
-                Descripcion = "LandXML (1.25.0; absorbe exportar_landxml). accion = 'exportar' o 'importar'. exportar (1.26.0): con metodo='api' (por defecto) lee del dibujo los ejes pedidos ('alineamientos', por defecto todos) recorriendo sus entidades y subentidades (rectas, arcos y espirales con sus puntos, radio, longitud y giro) y sus perfiles de diseño (PVI con RawStation, cota y curva) y escribe un LandXML 1.2 (CoordGeom con Line, Curve y Spiral spiType=\"clothoid\"; Profile/ProfAlign con PVI, ParaCurve, CircCurve y UnsymParaCurve) sin ningún cuadro de diálogo; lo relee con el lector de importar y compara los elementos; las superficies no se exportan (aviso); es lectura del dibujo más un archivo: sin copia ni entrada de Deshacer; error si el archivo ya existe salvo sobrescribir=true; simular=true devuelve lo que escribiría sin escribirlo. Con metodo='cuadro', lo de la 1.25 (envía LANDXMLOUT; el usuario completa el cuadro en Civil 3D; devuelve si el archivo apareció). importar (ruta de un .xml LandXML): crea sus alineamientos sin el cuadro de LANDXMLIN: los que no tienen espirales con Alignment.Create + AddFixedLine/AddFixedCurve (como en la 1.25) y, desde 1.26.0, los que tienen espirales (recta–espiral–curva–espiral–recta o recta–curva–recta) pasándolos a PI + radio + espirales (el PI es el corte de las dos rectas) y creándolos como crear_alineamiento_desde_polilinea (rectas PI a PI con AddFixedLine y AddFreeSCS o AddFreeCurve en cada PI); un eje con curvas compuestas o inversas sin recta entre ellas, espirales que no son clotoides o una geometría que no cuadra no se crea (aviso); filtro de nombres (contiene, o comodines * ?), tipo_alineamiento (miscelaneo por defecto, eje, desplazado, acuerdo), estilo, capa, sitio, si_existe (error por defecto, renombrar u omitir) y perfiles (true: sus ProfAlign como rasantes, como crear_rasante). simular=true lista lo que traería (alineamientos con longitud, extensión, elementos, perfiles y, con espirales, sus PI; superficies) sin tocar el dibujo. Una entrada de Deshacer; relee la longitud de cada eje contra la del archivo (±0,01) y, en los de espirales, el radio y las espirales de cada curva y la posición de cada PI (±0,001).",
+                Descripcion = "LandXML (1.25.0; absorbe exportar_landxml). accion = 'exportar' o 'importar'. exportar (1.30.0): con metodo='api' (por defecto) lee del dibujo los ejes pedidos ('alineamientos', por defecto todos) recorriendo sus entidades y subentidades (rectas, arcos y espirales con sus puntos, radio, longitud y giro) y sus perfiles de diseño (PVI con RawStation, cota y curva) y escribe un LandXML 1.2 (CoordGeom con Line, Curve y Spiral spiType=\"clothoid\"; Profile/ProfAlign con PVI, ParaCurve, CircCurve y UnsymParaCurve) sin ningún cuadro de diálogo; lo relee con el lector de importar y compara los elementos; las superficies no se exportan (aviso); es lectura del dibujo más un archivo: sin copia ni entrada de Deshacer; error si el archivo ya existe salvo sobrescribir=true; simular=true devuelve lo que escribiría sin escribirlo. Con metodo='cuadro', lo de la 1.25 (envía LANDXMLOUT; el usuario completa el cuadro en Civil 3D; devuelve si el archivo apareció). importar (ruta de un .xml LandXML): crea sus alineamientos sin el cuadro de LANDXMLIN: los que no tienen espirales con Alignment.Create + AddFixedLine/AddFixedCurve (como en la 1.25) y, desde 1.30.0, los que tienen espirales (recta–espiral–curva–espiral–recta o recta–curva–recta) pasándolos a PI + radio + espirales (el PI es el corte de las dos rectas) y creándolos como crear_alineamiento_desde_polilinea (rectas PI a PI con AddFixedLine y AddFreeSCS o AddFreeCurve en cada PI); un eje con curvas compuestas o inversas sin recta entre ellas, espirales que no son clotoides o una geometría que no cuadra no se crea (aviso); filtro de nombres (contiene, o comodines * ?), tipo_alineamiento (miscelaneo por defecto, eje, desplazado, acuerdo), estilo, capa, sitio, si_existe (error por defecto, renombrar u omitir) y perfiles (true: sus ProfAlign como rasantes, como crear_rasante). simular=true lista lo que traería (alineamientos con longitud, extensión, elementos, perfiles y, con espirales, sus PI; superficies) sin tocar el dibujo. Una entrada de Deshacer; relee la longitud de cada eje contra la del archivo (±0,01) y, en los de espirales, el radio y las espirales de cada curva y la posición de cada PI (±0,001).",
                 Parametros =
                 {
                     P("accion", "string", "importar o exportar", true),
@@ -83,10 +83,10 @@ namespace ArbaMcp
                     P("sitio", "string", "importar: sitio (por defecto sin sitio)"),
                     P("si_existe", "string", "importar: si ya hay un alineamiento con ese nombre: error (por defecto), renombrar u omitir"),
                     P("perfiles", "boolean", "importar: crear también sus perfiles (ProfAlign) como rasantes (por defecto true); exportar con metodo=api: escribir los perfiles de diseño de cada eje (por defecto true)"),
-                    P("metodo", "string", "exportar (1.26.0): 'api' (por defecto: el plugin escribe el LandXML, sin cuadro) o 'cuadro' (LANDXMLOUT con su cuadro de diálogo, como en la 1.25)"),
+                    P("metodo", "string", "exportar (1.30.0): 'api' (por defecto: el plugin escribe el LandXML, sin cuadro) o 'cuadro' (LANDXMLOUT con su cuadro de diálogo, como en la 1.25)"),
                     P("alineamientos", "string", "exportar: nombres separados por ';'. Con metodo=api son los que se exportan (por defecto todos); con metodo=cuadro, informativo"),
                     P("superficies", "string", "exportar: nombres separados por ';' (informativo; con metodo=api las superficies no se exportan y se avisa)"),
-                    P("sobrescribir", "boolean", "exportar con metodo=api (1.26.0): con true reemplaza el archivo si ya existe (por defecto false: error)"),
+                    P("sobrescribir", "boolean", "exportar con metodo=api (1.30.0): con true reemplaza el archivo si ya existe (por defecto false: error)"),
                     P("timeout_s", "number", "exportar con metodo=cuadro: segundos máximos de espera (por defecto 300)"),
                     P("simular", "boolean", "Con true devuelve lo que haría sin tocar nada")
                 },
@@ -95,7 +95,7 @@ namespace ArbaMcp
                     string accion = (Requerido(a, "accion") ?? "").Trim().ToLowerInvariant();
                     if (accion == "exportar")
                     {
-                        // 1.26.0 (B-3.3): por defecto sin cuadro de diálogo; 'cuadro' es lo de la 1.25 (LANDXMLOUT)
+                        // 1.30.0 (B-3.3): por defecto sin cuadro de diálogo; 'cuadro' es lo de la 1.25 (LANDXMLOUT)
                         string metodo = (Str(a, "metodo", "api") ?? "api").Trim().ToLowerInvariant();
                         if (metodo == "cuadro" || metodo == "comando") return await ExportarPorComando(HerramientaLandXml, a, "LANDXMLOUT");
                         if (metodo != "api") throw new ArgumentException("'metodo' debe ser 'api' (por defecto: sin cuadro de diálogo) o 'cuadro' (LANDXMLOUT).");
@@ -123,7 +123,7 @@ namespace ArbaMcp
             var db = ctx.Db;
             var elegidos = archivo.Alineamientos.Where(x => LandXml.PasaFiltro(x.Nombre, filtro)).ToList();
             if (elegidos.Count == 0) throw new ArgumentException("El archivo no tiene alineamientos" + (string.IsNullOrWhiteSpace(filtro) ? "" : " que pasen el filtro '" + filtro + "'") + ". Alineamientos del archivo: " + string.Join(", ", archivo.Alineamientos.Select(x => x.Nombre)) + ".");
-            // 1.26.0 (B-3.2): 'pis' es el plan de crear_alineamiento_desde_polilinea de los ejes con espirales (null en los demás)
+            // 1.30.0 (B-3.2): 'pis' es el plan de crear_alineamiento_desde_polilinea de los ejes con espirales (null en los demás)
             var plan = new List<(AlineamientoLandXml al, string nombre, PlanAlineamiento pis)>();
             ObjectId idEstilo = ObjectId.Null, idEtiquetas = ObjectId.Null, idSitio = ObjectId.Null, idCapa = ObjectId.Null, idEtiquetasPerfil = ObjectId.Null, idEstiloPerfil = ObjectId.Null, idCapaPerfil = ObjectId.Null;
             var creados = new List<(string nombre, ObjectId id, double longitud, PlanAlineamiento pis)>();
@@ -141,7 +141,7 @@ namespace ArbaMcp
                         PlanAlineamiento pis = null;
                         if (x.TieneEspirales)
                         {
-                            // 1.26.0 (B-3.2): a PI + radio + espirales y el plan de crear_alineamiento_desde_polilinea
+                            // 1.30.0 (B-3.2): a PI + radio + espirales y el plan de crear_alineamiento_desde_polilinea
                             if (x.Elementos.Any(e => e.Tipo != "Line" && e.Tipo != "Curve" && e.Tipo != "Spiral") || x.EnPis == null || x.EnPis.Motivo != null) { ctx.Avisos.AddRange(x.Avisos); continue; }
                             pis = LandXml.PlanDesdePis(x, out string motivo);
                             if (pis == null) { ctx.Avisos.AddRange(x.Avisos); ctx.Avisos.Add("'" + x.Nombre + "' no se importa: " + motivo + "."); continue; }
@@ -200,7 +200,7 @@ namespace ArbaMcp
                         var al = (CivAlignment)tr.GetObject(id, OpenMode.ForWrite);
                         if (pis != null)
                         {
-                            // 1.26.0 (B-3.2): las rectas de PI a PI y la curva de cada PI, como crear_alineamiento_desde_polilinea
+                            // 1.30.0 (B-3.2): las rectas de PI a PI y la curva de cada PI, como crear_alineamiento_desde_polilinea
                             var idsTangentes = new List<int>();
                             for (int k = 0; k + 1 < pis.Vertices.Count; k++)
                             {
@@ -262,7 +262,7 @@ namespace ArbaMcp
                         };
                         if (c.pis != null)
                         {
-                            // 1.26.0 (B-3.2): radio y espirales de cada curva y posición de cada PI ±0,001, como listar_pis
+                            // 1.30.0 (B-3.2): radio y espirales de cada curva y posición de cada PI ±0,001, como listar_pis
                             var (motivoCurvas, motivoPis) = ReleerCurvasDelPlan(al, c.pis);
                             d["curvas"] = CurvasDelAlineamiento(al);
                             d["curvas_y_pis_coinciden"] = motivoCurvas == null && motivoPis == null;
@@ -285,7 +285,7 @@ namespace ArbaMcp
             });
         }
 
-        // ------------------------------------------------------------------ 1.26.0 (B-3.3): exportar sin cuadro de diálogo
+        // ------------------------------------------------------------------ 1.30.0 (B-3.3): exportar sin cuadro de diálogo
         /// <summary>
         /// landxml exportar con metodo=api: lee los ejes y sus perfiles de diseño (contexto de aplicación con bloqueo de
         /// lectura: sin copia ni entrada de Deshacer), escribe el LandXML 1.2 con ArbaMcp.Nucleo.LandXml.Escribir y lo

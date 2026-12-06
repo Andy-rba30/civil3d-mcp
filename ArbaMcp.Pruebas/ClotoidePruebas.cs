@@ -8,7 +8,7 @@ using Xunit;
 namespace ArbaMcp.Pruebas
 {
     /// <summary>
-    /// 1.26.0 (B-3.1): geometría de la clotoide y de la curva espiral–círculo–espiral (ArbaMcp.Nucleo.Clotoide) y su uso
+    /// 1.30.0 (B-3.1): geometría de la clotoide y de la curva espiral–círculo–espiral (ArbaMcp.Nucleo.Clotoide) y su uso
     /// en el plan de crear_alineamiento_desde_polilinea. Los valores no se copian de ninguna tabla: se comprueban con la
     /// integración numérica (regla de Simpson) del rumbo de la clotoide dentro de la propia prueba. Coordenadas genéricas.
     /// </summary>

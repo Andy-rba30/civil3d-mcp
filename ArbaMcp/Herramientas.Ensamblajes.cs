@@ -387,7 +387,7 @@ namespace ArbaMcp
                     P("tipo", "string", "Tipo de ensamblaje (AssemblyType): UndividedCrownedRoad (por defecto), DividedCrownedRoad u Other"),
                     P("estilo", "string", "Estilo del ensamblaje; por defecto el del comando Crear ensamblaje del dibujo"),
                     P("estilo_codigos", "string", "Estilo de conjunto de códigos (colores y rellenos de las piezas); por defecto el del comando Crear ensamblaje del dibujo. Para copiar un ensamblaje, el 'estilo_codigos' que da listar_ensamblajes"),
-                    // 1.26.0 (B-7.1): accion=reemplazar_pieza
+                    // 1.30.0 (B-7.1): accion=reemplazar_pieza
                     P("ensamblaje", "string", "Con accion=reemplazar_pieza (obligatorio): ensamblaje donde se cambia la pieza (ver listar_ensamblajes), una lista JSON [\"Ensamblaje 1\", \"Ensamblaje 2\"] o todos (los del dibujo que tengan esa pieza)"),
                     P("pieza", "string", "Con accion=reemplazar_pieza: la pieza que se cambia, por su nombre de subensamblaje (el 'nombre' de listar_ensamblajes). Pasa solo uno de pieza, clase_actual o pkt_actual"),
                     P("clase_actual", "string", "Con accion=reemplazar_pieza: cambia todas las piezas de esta clase (la 'clase' de listar_ensamblajes, como Subassembly.BasicCurb)"),
@@ -403,7 +403,7 @@ namespace ArbaMcp
                     bool enDocumento = HiloPrincipal.EnTrabajoDeDocumento;
                     if (PedidoReemplazo.LeerAccion(a) == PedidoReemplazo.AccionReemplazar)
                         return Escritura.Ejecutar(HerramientaCrearEnsamblaje, a, ctx => ReemplazarPieza(ctx, a, enDocumento), copiaAlSimular: enDocumento);
-                    PedidoReemplazo.ComprobarCrear(a);   // 1.26.0: un parámetro de reemplazar_pieza sin accion=reemplazar_pieza es error
+                    PedidoReemplazo.ComprobarCrear(a);   // 1.30.0: un parámetro de reemplazar_pieza sin accion=reemplazar_pieza es error
                     return Escritura.Ejecutar(HerramientaCrearEnsamblaje, a, ctx => CrearEnsamblaje(ctx, a, enDocumento), copiaAlSimular: enDocumento);
                 }
             });

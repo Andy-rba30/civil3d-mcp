@@ -10,7 +10,7 @@ using Civ = Autodesk.Civil.DatabaseServices;
 namespace ArbaMcp
 {
     /// <summary>
-    /// 1.26.0 (B-3.1 y B-3.2): ejes con clotoides. Lo común de crear_alineamiento_desde_polilinea, editar_alineamiento
+    /// 1.30.0 (B-3.1 y B-3.2): ejes con clotoides. Lo común de crear_alineamiento_desde_polilinea, editar_alineamiento
     /// (reemplazar) y landxml (importar): leer las espirales pedidas, añadir la curva de cada PI del plan entre sus dos
     /// tangentes (AddFreeCurve si es circular, como desde la 1.8.0; AddFreeSCS si lleva espirales) y releer las curvas
     /// como listar_pis (radio y longitud de cada espiral ±0,001) y los PI como corte de las tangentes (±0,001). La
@@ -59,7 +59,7 @@ namespace ArbaMcp
         /// Añade la curva de cada PI del plan entre su tangente de entrada y la de salida (idsTangentes[n − 1] e
         /// idsTangentes[n] para el PI n): AddFreeCurve(anterior, siguiente, radio, Radius, false, Compound) si es circular
         /// (validado en 1.8.0) o AddFreeSCS(anterior, siguiente, L1, L2, Length, radio, false, Clothoid) si lleva
-        /// espirales (1.26.0, por verificar). Si Civil 3D rechaza una curva, error sin reintentar: la transacción se
+        /// espirales (1.30.0, por verificar). Si Civil 3D rechaza una curva, error sin reintentar: la transacción se
         /// descarta y nada queda escrito.
         /// </summary>
         private static void AnadirCurvasDelPlan(Civ.AlignmentEntityCollection entidades, List<int> idsTangentes, PlanAlineamiento plan)
@@ -104,7 +104,7 @@ namespace ArbaMcp
         }
 
         /// <summary>
-        /// 1.26.0: una curva con espirales del eje (AlignmentSCS u otra entidad con un único arco entre espirales), leída
+        /// 1.30.0: una curva con espirales del eje (AlignmentSCS u otra entidad con un único arco entre espirales), leída
         /// por sus subentidades (AlignmentEntity.SubEntityCount y su índice, validados en 1.15.0), como las curvas de
         /// CurvasDelAlineamiento; null si la entidad no es eso o no se puede leer.
         /// </summary>

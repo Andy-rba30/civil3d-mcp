@@ -55,6 +55,19 @@ CREATE VIEW velocidad_diseno_rango AS
     FROM velocidad_diseno GROUP BY clasificacion, orografia ORDER BY MIN(orden);
 CREATE TABLE visibilidad_parada (ref TEXT, pagina_pdf INTEGER, orden INTEGER, velocidad_kmh INTEGER,
     dist_percepcion_reaccion_m REAL, dist_frenado_m REAL, dp_calculada_m REAL, dp_redondeada_m REAL);
+CREATE TABLE visibilidad_adelantamiento (ref TEXT, pagina_pdf INTEGER, orden INTEGER, velocidad_kmh INTEGER,
+    v_adelantado_kmh INTEGER, v_adelanta_kmh INTEGER, da_calculada_m REAL, da_redondeada_m REAL);
+CREATE TABLE longitud_max_sin_adelantamiento (ref TEXT, pagina_pdf INTEGER, orden INTEGER, categoria TEXT,
+    longitud_m REAL);
+CREATE TABLE radios_interseccion_sin_canalizar (ref TEXT, pagina_pdf INTEGER, orden INTEGER, vehiculo_tipo TEXT,
+    angulo_giro_grados REAL, radio_circular_m REAL, radio_extremo_m REAL, radio_central_m REAL, desplazamiento_m REAL,
+    texto_pdf TEXT);
+CREATE TABLE radios_interseccion_canalizada (ref TEXT, pagina_pdf INTEGER, orden INTEGER, velocidad_kmh INTEGER,
+    f_max REAL, radio_min_p0_m REAL, radio_min_p8_m REAL, nota TEXT);
+CREATE TABLE clotoide_interseccion (ref TEXT, pagina_pdf INTEGER, orden INTEGER, velocidad_kmh INTEGER,
+    radio_minimo_m REAL, a_adoptado_m REAL);
+CREATE TABLE porcentaje_visibilidad_adelantar (ref TEXT, pagina_pdf INTEGER, orden INTEGER, condicion TEXT,
+    pct_minimo REAL, pct_deseable_texto TEXT, pct_deseable_operador TEXT, pct_deseable_valor REAL);
 """
 
 RURAL_PLANO = "Área rural (plano u ondulada)"
@@ -300,6 +313,54 @@ def crear_base(carpeta_memoria: str, sin_tablas: tuple = ()) -> str:
         for i, op, num in (("R302.09.02-1", "=", 40), ("R302.09.03-1", "=", None), ("R302.09.03-2", "≥", 0.4),
                            ("R302.09.03-3", "≤", 80), ("R302.09.03-4", ">", 80))
     ])
+
+    # 1.28.0 (optimizar_geometria): adelantamiento, T205.03 a 60 km/h, T205.05 y la K de paso de la T303.02 a 60 km/h
+    # (DG-2018)
+    ins("visibilidad_adelantamiento", [("T205.03", 110, 1, 60, None, None, 410.0, 410.0),
+                                       ("T205.03", 110, 2, 70, None, None, 485.0, 485.0)])   # V + 10 (205.03)
+    ins("longitud_max_sin_adelantamiento", [("T205.04", 111, 1, "Autopistas de primera y segunda clase", 1500.0),
+                                            ("T205.04", 111, 2, "Carretera de Primera clase", 2000.0),
+                                            ("T205.04", 111, 3, "Carretera de Segunda clase", 2500.0)])
+    ins("porcentaje_visibilidad_adelantar", [
+        ("T205.05", 111, 1, "Terreno plano Tipo 1", 50.0, "> 70", ">", 70.0),
+        ("T205.05", 111, 2, "Terreno ondulado Tipo 2", 33.0, "> 50", ">", 50.0),
+        ("T205.05", 111, 3, "Terreno accidentado Tipo 3", 25.0, "> 35", ">", 35.0),
+        ("T205.05", 111, 4, "Terreno escarpado Tipo 4", 15.0, "> 25", ">", 25.0),
+    ])
+    ins("indice_k", [("T303.02", 181, 2, "convexa", "paso", 60, 410.0, 195.0)])
+    ins("referencias", [("T205.03", "tabla", None, "Distancia de visibilidad de adelantamiento", "205.03", None, "110",
+                         "109", None, None, 0, None),
+                        ("T205.04", "tabla", None, "Máximas longitudes sin visibilidad de paso o adelantamiento", "205.03",
+                         None, "111", "110", None, None, 0, None),
+                        ("T205.05", "tabla", None, "Porcentaje de la carretera con visibilidad para adelantar", "205.03",
+                         None, "111", "110", None, None, 0, None)])
+
+    # 1.29.0 (interseccion): filas de las Tablas 502.02, 502.04 y 502.05 (DG-2018, subconjunto) y las reglas de la 502
+    ins("radios_interseccion_sin_canalizar", [
+        ("T502.02", 222, o, veh, ang, rc, r1, r2, p, None) for o, (veh, ang, rc, r1, r2, p) in enumerate((
+            ("VL", 25.0, 18.0, None, None, None), ("VP", 25.0, 30.0, None, None, None), ("VA", 25.0, 60.0, None, None, None),
+            ("VA", 45.0, 50.0, 60.0, 30.0, 0.9),
+            ("VL", 60.0, 12.0, None, None, None), ("VP", 60.0, 18.0, None, None, None), ("VA", 60.0, None, 60.0, 22.5, 1.65),
+            ("VL", 75.0, 10.5, 30.0, 7.5, 0.6), ("VP", 75.0, 16.5, 36.0, 13.5, 0.6), ("VA", 75.0, None, 45.0, 15.0, 1.8),
+            ("VL", 90.0, 9.0, 30.0, 6.0, 0.75), ("VP", 90.0, 15.0, 36.0, 12.0, 0.6), ("VA", 90.0, None, 55.0, 18.0, 1.8),
+            ("VL", 105.0, None, 30.0, 6.0, 0.75), ("VP", 105.0, None, 30.0, 10.5, 0.9), ("VA", 105.0, None, 55.0, 13.5, 2.4),
+            ("VL", 120.0, None, 30.0, 6.0, 0.6), ("VP", 120.0, None, 30.0, 9.0, 0.9), ("VA", 120.0, None, 55.0, 12.0, 2.55),
+        ), start=1)])
+    ins("radios_interseccion_canalizada", [
+        ("T502.04", 227, 1, 25, 0.31, 15.0, None, "(*) ejemplo de nota"), ("T502.04", 227, 2, 30, 0.28, 25.0, 20.0, None),
+        ("T502.04", 227, 3, 35, 0.25, 40.0, 30.0, None), ("T502.04", 227, 4, 40, 0.23, 55.0, 40.0, None)])
+    ins("clotoide_interseccion", [("T502.05", 232, 1, 30, 25.0, 20.0), ("T502.05", 232, 2, 35, 35.0, 30.0),
+                                  ("T502.05", 232, 7, 60, 120.0, 70.0)])
+    con.executemany("INSERT INTO reglas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+        (i, s_, None, None, None, None, None, op, None, num, None, "permiso", None, "ejemplo", None, None, None, None)
+        for i, s_, op, num in (("R502.03.02-1", "502.03.02", "=", None), ("R502.05-1", "502.05", "≤", 15.0),
+                               ("R502.07-1", "502.07", "≥", 30.0), ("R502.12-1", "502.12", "≤", 4.0),
+                               ("R502.12-2", "502.12", "≤", 0.5))
+    ])
+    ins("referencias", [(t, "tabla", None, titulo, "502", None, pag, None, None, None, 0, None) for t, titulo, pag in (
+        ("T502.02", "Radios mínimos en intersecciones sin canalizar", "222"),
+        ("T502.04", "Radios mínimos en intersecciones canalizadas", "227"),
+        ("T502.05", "Valores mínimos del parámetro A de la clotoide", "232"))])
 
     ins("metadatos", [("documento", "DG-2018 (tabla pequeña de ejemplo para pruebas)"), ("script_version", "ejemplo")])
     for tabla in sin_tablas:

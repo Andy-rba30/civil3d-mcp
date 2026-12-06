@@ -98,7 +98,7 @@ Se usaron en obra y funcionaron. El 02/12, por ejemplo, la región de un puente 
 | 12.2 | **Operaciones largas** (reconstruir un VOL contra un terreno de 7,6 M de puntos) | El cliente cortó por tiempo (httpx `ReadTimeout`) aunque Civil 3D terminó | `timeout_s` por herramienta en el puente para `reconstruir_*`, o respuesta «en curso» con consulta posterior | B |
 | 12.3 | **`ejecutar_codigo` desactivada** en el uso real | Todo lo de arriba se rodeó con LISP o cuadros | Mantenerla desactivada, pero que lo que se hizo con ella o con LISP tenga herramienta (es lo que pide esta lista) | — |
 | 13.1 | **Cuadros y tablas** (curvas verticales, elementos de curva, peralte) para planos | Pendiente en el proyecto | Fuera del alcance de la 1.26; anotar para después | C |
-| 14.1 | **Inventario y comparación de dibujos** | No existe: para comparar hubo que leer herramienta por herramienta | `inventario_dibujo` (lectura que vuelca a JSON ejes, PI, perfiles, PVI, peralte, bordes, ensamblajes, corredores, regiones, objetivos, superficies con su definición, VOL con volúmenes, líneas de muestreo) y `comparar_inventarios` en el puente, con tolerancias. **Es la base de la prueba de réplica** (ver `VALIDACION_126_REPLICA.md`) | A |
+| 14.1 | **Inventario y comparación de dibujos** | No existe: para comparar hubo que leer herramienta por herramienta | `inventario_dibujo` (lectura que vuelca a JSON ejes, PI, perfiles, PVI, peralte, bordes, ensamblajes, corredores, regiones, objetivos, superficies con su definición, VOL con volúmenes, líneas de muestreo) y `comparar_inventarios` en el puente, con tolerancias. **Es la base de la prueba de réplica** (ver `VALIDACION_130.md`) | A |
 
 ---
 
@@ -128,11 +128,11 @@ en la nube.
 
 ---
 
-## 4. Estado tras la 1.26.0 (02/12/2026)
+## 4. Estado tras la 1.30.0 (02/12/2026)
 
 Hecho en la rama `tarea/1.26-replica-diseno` (sin probar en Civil 3D: compilado contra sustitutos y contra las DLL reales
 de Civil 3D 2027 sin instalar, con las pruebas del núcleo, del puente y del evaluador). Cada fila tiene sus pasos en la
-parte A de `VALIDACION_126_REPLICA.md` (letra entre paréntesis).
+parte A de `VALIDACION_130.md` (letra entre paréntesis).
 
 | # | Prior. | Estado | Herramienta o acción |
 |---|---|---|---|
@@ -164,7 +164,7 @@ Herramientas: 69 del plugin (dos nuevas: `inventario_dibujo` y `polilinea`) y 7 
 - **B**: 1.4, 2.1, 4.2, 6.1, 8.4, 8.5, 9.1, 11.1, 12.1 y 12.2 (`timeout_s` por llamada en el puente).
 - **C**: 1.3, 7.2, 7.3, 8.6, 9.2, 9.3 y 13.1.
 
-## 5. Riesgos de la 1.26.0 que decide la validación en Civil 3D
+## 5. Riesgos de la 1.30.0 que decide la validación en Civil 3D
 
 Lo que los agentes que escribieron cada bloque no pudieron comprobar sin Civil 3D. Si un paso ★ de la parte A falla,
 empezar por aquí.

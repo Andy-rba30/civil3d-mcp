@@ -7,7 +7,7 @@ using Xunit;
 
 namespace ArbaMcp.Pruebas
 {
-    /// <summary>Herramienta polilinea (1.26.0, B-5.1): lógica sin Civil 3D de ArbaMcp.Nucleo.PolilineaEje.</summary>
+    /// <summary>Herramienta polilinea (1.30.0, B-5.1): lógica sin Civil 3D de ArbaMcp.Nucleo.PolilineaEje.</summary>
     public class PolilineaEjePruebas
     {
         private static JsonElement J(string json)

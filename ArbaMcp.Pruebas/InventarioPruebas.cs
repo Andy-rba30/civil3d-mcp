@@ -19,7 +19,7 @@ namespace ArbaMcp.Pruebas
     public class IdFalso { public string Handle; }
 
     /// <summary>
-    /// 1.26.0 (B-14.1, B-8.3, B-1.2): lectura de la definición de una superficie (OperacionesSuperficie) y lo que
+    /// 1.30.0 (B-14.1, B-8.3, B-1.2): lectura de la definición de una superficie (OperacionesSuperficie) y lo que
     /// inventario_dibujo decide sin Civil 3D (Inventario, RecuentoInventario). Nombres genéricos; ningún dato real.
     /// </summary>
     public class InventarioPruebas
@@ -191,7 +191,7 @@ namespace ArbaMcp.Pruebas
         [Fact]
         public void CabeceraSinCarpetaDelDibujo()
         {
-            var c = Inventario.Cabecera("1.26.0", new DateTime(2026, 12, 2, 10, 0, 0), @"C:\Proyectos\prueba.dwg");
+            var c = Inventario.Cabecera("1.30.0", new DateTime(2026, 12, 2, 10, 0, 0), @"C:\Proyectos\prueba.dwg");
             Assert.Equal(Inventario.Formato, c["formato"]);
             Assert.Equal("prueba.dwg", c["dibujo"]);
             Assert.Equal("2026-12-02 10:00:00", c["fecha"]);

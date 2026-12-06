@@ -60,7 +60,7 @@ namespace ArbaMcp.Nucleo
     }
 
     /// <summary>
-    /// 1.26.0 (B-3.1): geometría de la clotoide y de la curva espiral–círculo–espiral, sin Civil 3D.
+    /// 1.30.0 (B-3.1): geometría de la clotoide y de la curva espiral–círculo–espiral, sin Civil 3D.
     /// - θs = L/(2R); A = √(R·L) (y L = A²/R).
     /// - Xs = L·Σ (−1)ⁿ θ²ⁿ / ((4n+1)·(2n)!), Ys = L·Σ (−1)ⁿ θ²ⁿ⁺¹ / ((4n+3)·(2n+1)!) (las integrales de Fresnel en serie).
     /// - p = Ys − R·(1 − cos θs), k = Xs − R·sen θs.

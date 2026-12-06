@@ -15,7 +15,7 @@ using Civ = Autodesk.Civil.DatabaseServices;
 namespace ArbaMcp
 {
     /// <summary>
-    /// 1.26.0 (B-14.1): inventario_dibujo. Vuelca a un JSON todo lo que hace falta para comparar dos dibujos (el de
+    /// 1.30.0 (B-14.1): inventario_dibujo. Vuelca a un JSON todo lo que hace falta para comparar dos dibujos (el de
     /// referencia y su réplica): ejes con sus PI, peralte, bordes y perfiles (PVI, o muestras de cota en los de
     /// superficie), ensamblajes, corredores con sus regiones y objetivos, superficies con su definición en orden
     /// (OperacionesSuperficie) y, en las de volumen, corte, relleno y neto; líneas de muestreo e intersecciones. Lo que
@@ -33,7 +33,7 @@ namespace ArbaMcp
             {
                 Nombre = HerramientaInventario,
                 Contexto = ContextoEjecucion.Aplicacion,   // solo lectura: sin entrada en el menú Deshacer
-                Descripcion = "Inventario del dibujo activo en un archivo JSON (1.26.0), para comparar dos dibujos con comparar_inventarios (del puente). Secciones: ejes (listar_alineamientos + listar_pis, listar_peralte, listar_bordes_calzada y cada perfil: los de diseño con sus PVI de listar_pvis; los de superficie (EG) con muestras de cota en progresivas repartidas, Profile.ElevationAt), ensamblajes (listar_ensamblajes), corredores (listar_corredores + listar_regiones y listar_objetivos de cada región), superficies (listar_superficies + su definición en orden, Surface.Operations: tipo (dem, archivo_puntos, pegar, rotura, contorno, elevar...), activa, archivo, superficie pegada, delta, nombre; puntos y extensión; en las de volumen, corte, relleno y neto con la convención del plugin), lineas_muestreo e intersecciones. Un objeto que no se puede leer va a 'errores' y no corta el inventario. Devuelve la ruta, el tamaño, el recuento por tipo y los errores. Solo lee: no hace copia ni deja entrada en Deshacer.",
+                Descripcion = "Inventario del dibujo activo en un archivo JSON (1.30.0), para comparar dos dibujos con comparar_inventarios (del puente). Secciones: ejes (listar_alineamientos + listar_pis, listar_peralte, listar_bordes_calzada y cada perfil: los de diseño con sus PVI de listar_pvis; los de superficie (EG) con muestras de cota en progresivas repartidas, Profile.ElevationAt), ensamblajes (listar_ensamblajes), corredores (listar_corredores + listar_regiones y listar_objetivos de cada región), superficies (listar_superficies + su definición en orden, Surface.Operations: tipo (dem, archivo_puntos, pegar, rotura, contorno, elevar...), activa, archivo, superficie pegada, delta, nombre; puntos y extensión; en las de volumen, corte, relleno y neto con la convención del plugin), lineas_muestreo e intersecciones. Un objeto que no se puede leer va a 'errores' y no corta el inventario. Devuelve la ruta, el tamaño, el recuento por tipo y los errores. Solo lee: no hace copia ni deja entrada en Deshacer.",
                 Parametros =
                 {
                     P("ruta_salida", "string", "Ruta del .json (o una carpeta). Por defecto, en la carpeta del dibujo: inventario_<dibujo>_<AAAAMMDD_HHMMSS>.json"),

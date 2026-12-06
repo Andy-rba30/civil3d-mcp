@@ -44,7 +44,7 @@ namespace ArbaMcp.Nucleo
         /// <summary>Explicación cuando el PI queda sin la curva pedida; null si la curva se aplica o no se pidió.</summary>
         public string Aviso;
         /// <summary>
-        /// 1.26.0 (B-3.1): espirales pedidas en este PI (longitudes; 0 = sin espiral) y la curva espiral–círculo–espiral
+        /// 1.30.0 (B-3.1): espirales pedidas en este PI (longitudes; 0 = sin espiral) y la curva espiral–círculo–espiral
         /// aplicada (null sin curva). Con espirales, Tangente es T1 (TS → PI), TangenteSalida T2 (PI → ST), LongitudCurva la
         /// total (L1 + R·Δc + L2) y ProgresivaPc y ProgresivaPt son el TS y el ST. En una curva circular TangenteSalida = Tangente.
         /// </summary>
@@ -107,7 +107,7 @@ namespace ArbaMcp.Nucleo
     }
 
     /// <summary>
-    /// 1.26.0 (B-3.1): espirales pedidas en un PI. Entrada y Salida son longitudes (0 = sin espiral); con
+    /// 1.30.0 (B-3.1): espirales pedidas en un PI. Entrada y Salida son longitudes (0 = sin espiral); con
     /// ParametroAEntrada/ParametroASalida (parametro_a) la longitud depende del radio: L = A²/R.
     /// </summary>
     public sealed class EspiralesPedidas
@@ -244,7 +244,7 @@ namespace ArbaMcp.Nucleo
                 {
                     if (!e.TryGetProperty("pi", out var jp) || !LeerEntero(jp, out pi))
                         throw new ArgumentException("El elemento " + posicion + " de 'radios_por_pi' no tiene un 'pi' entero: " + e.GetRawText());
-                    // 1.26.0: un objeto con solo espirales ({"pi": 2, "espiral_entrada": 30}) conserva el radio por defecto
+                    // 1.30.0: un objeto con solo espirales ({"pi": 2, "espiral_entrada": 30}) conserva el radio por defecto
                     bool soloEspirales = e.TryGetProperty("espiral_entrada", out _) || e.TryGetProperty("espiral_salida", out _);
                     radio = e.TryGetProperty("radio", out var jr) ? LeerRadio(jr, "el PI " + pi) : soloEspirales ? radioDefecto : 0;
                 }
@@ -261,7 +261,7 @@ namespace ArbaMcp.Nucleo
         }
 
         /// <summary>
-        /// 1.26.0 (B-3.1): espirales por PI a partir de 'longitud_espiral' (la misma en la entrada y la salida de todas las
+        /// 1.30.0 (B-3.1): espirales por PI a partir de 'longitud_espiral' (la misma en la entrada y la salida de todas las
         /// curvas) o 'parametro_a' (A de las dos clotoides: L = A²/R con el radio de cada PI), excluyentes, y de los
         /// objetos de 'radios_por_pi' con 'espiral_entrada' y 'espiral_salida' (longitudes; 0 = sin espiral), que mandan
         /// sobre los dos anteriores en su PI. Null si no se pidió ninguna espiral (la creación es la de siempre).
@@ -333,7 +333,7 @@ namespace ArbaMcp.Nucleo
         /// <summary>
         /// Calcula el alineamiento previsto: un PI por vértice intermedio con su deflexión, la curva del radio que le
         /// toca si cabe (si no, sin curva y aviso con el radio máximo), las progresivas (PC, PI, PT) y la longitud total.
-        /// 'radios' trae un radio por PI (0 = sin curva); si es null, todos usan 'radioDefecto'. Desde 1.26.0, 'espirales'
+        /// 'radios' trae un radio por PI (0 = sin curva); si es null, todos usan 'radioDefecto'. Desde 1.30.0, 'espirales'
         /// (uno por PI, o null) pide clotoides de entrada y salida: la curva es espiral–círculo–espiral (Clotoide.Curva),
         /// con tangentes T1 y T2 que tienen que caber como las de una curva circular.
         /// </summary>
@@ -373,7 +373,7 @@ namespace ArbaMcp.Nucleo
                 }
                 else if (espirales != null && espirales[k - 1] != null && espirales[k - 1].Alguna)
                 {
-                    // 1.26.0 (B-3.1): curva espiral–círculo–espiral
+                    // 1.30.0 (B-3.1): curva espiral–círculo–espiral
                     var pedidas = espirales[k - 1];
                     var (l1, l2) = pedidas.Longitudes(pi.RadioPedido);
                     pi.EspiralEntradaPedida = l1; pi.EspiralSalidaPedida = l2;
@@ -412,7 +412,7 @@ namespace ArbaMcp.Nucleo
                         pi.Tangente = t;
                         pi.TangenteSalida = t;
                         pi.LongitudCurva = LongitudCurva(pi.RadioPedido, delta);
-                        pi.Curva = Clotoide.Curva(delta, pi.RadioPedido, 0, 0);   // 1.26.0: la misma geometría, sin espirales
+                        pi.Curva = Clotoide.Curva(delta, pi.RadioPedido, 0, 0);   // 1.30.0: la misma geometría, sin espirales
                     }
                     else
                     {
@@ -422,7 +422,7 @@ namespace ArbaMcp.Nucleo
                 }
                 if (pi.Aviso != null) plan.Avisos.Add(pi.Aviso);
                 plan.Pis.Add(pi);
-                tangenteAnterior = pi.TangenteSalida ?? pi.Tangente ?? 0;   // 1.26.0: con espirales, T2
+                tangenteAnterior = pi.TangenteSalida ?? pi.Tangente ?? 0;   // 1.30.0: con espirales, T2
             }
 
             // Progresivas: se recorre el eje con las curvas ya decididas
@@ -438,7 +438,7 @@ namespace ArbaMcp.Nucleo
                     pi.Progresiva = pi.ProgresivaPc.Value + pi.Tangente.Value;
                     pi.ProgresivaPt = pi.ProgresivaPc.Value + pi.LongitudCurva.Value;
                     s = pi.ProgresivaPt.Value;
-                    consumidaAntes = pi.TangenteSalida ?? pi.Tangente.Value;   // 1.26.0: con espirales, T2
+                    consumidaAntes = pi.TangenteSalida ?? pi.Tangente.Value;   // 1.30.0: con espirales, T2
                 }
                 else
                 {

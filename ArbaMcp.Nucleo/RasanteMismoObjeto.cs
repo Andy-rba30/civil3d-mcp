@@ -6,7 +6,7 @@ using System.Linq;
 namespace ArbaMcp.Nucleo
 {
     /// <summary>
-    /// 1.26.0 (B-4.1): lógica sin Civil 3D de editar_rasante con mismo_objeto. En vez de crear otra rasante con la lista
+    /// 1.30.0 (B-4.1): lógica sin Civil 3D de editar_rasante con mismo_objeto. En vez de crear otra rasante con la lista
     /// de PVI nueva (el camino de la 1.25.0, que rompe los objetivos de elevación que apuntan al perfil y no sirve para
     /// perfiles que no son FG), el plugin vacía las entidades del MISMO perfil (ProfileEntityCollection.Clear o, como plan
     /// B, RemoveAt desde la última) y vuelve a poner los PVI y las curvas como crear_rasante. Así sirve para los perfiles

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""comparar_inventarios (1.26.0, B-14.1): comparación de dos inventarios de inventario_dibujo con las tolerancias de
+"""comparar_inventarios (1.30.0, B-14.1): comparación de dos inventarios de inventario_dibujo con las tolerancias de
 la prueba de réplica. Inventarios inventados con nombres genéricos (Eje 1, Corredor 1, Terreno); ningún dato real."""
 import copy
 import json
@@ -11,7 +11,7 @@ import inventario
 
 def _inventario():
     return {
-        "formato": inventario.FORMATO, "version_plugin": "1.26.0", "fecha": "2026-12-02 10:00:00", "dibujo": "prueba.dwg",
+        "formato": inventario.FORMATO, "version_plugin": "1.30.0", "fecha": "2026-12-02 10:00:00", "dibujo": "prueba.dwg",
         "secciones": list(inventario.SECCIONES),
         "ejes": [{
             "nombre": "Eje 1", "inicio": 0.0, "fin": 831.3274, "longitud": 831.3274,

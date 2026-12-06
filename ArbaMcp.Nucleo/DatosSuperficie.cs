@@ -38,7 +38,7 @@ namespace ArbaMcp.Nucleo
     }
 
     /// <summary>
-    /// 1.26.0 (B-1.1, B-1.2, B-8.2 y B-8.3): lo que se decide sin Civil 3D en las acciones dem, reemplazar_datos, elevar,
+    /// 1.30.0 (B-1.1, B-1.2, B-8.2 y B-8.3): lo que se decide sin Civil 3D en las acciones dem, reemplazar_datos, elevar,
     /// quitar_operacion y activar_operacion de la herramienta 'superficie': el archivo (existe, tamaño, extensión), la
     /// sobrecarga de AddDEMFile, el método de reemplazo, cuántas veces subir la operación añadida, el delta de elevar y la
     /// comprobación de las cotas tras elevar.

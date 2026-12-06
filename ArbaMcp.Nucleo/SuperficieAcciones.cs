@@ -23,7 +23,7 @@ namespace ArbaMcp.Nucleo
 
     /// <summary>
     /// 1.25.0 (bloque C): acciones de la herramienta 'superficie' y lo que se decide sin Civil 3D (nombres de acción, tipos
-    /// de contorno de una TIN y de una superficie de corredor, el contorno que se quita). Desde la 1.26.0 (B-1.1, B-1.2,
+    /// de contorno de una TIN y de una superficie de corredor, el contorno que se quita). Desde la 1.30.0 (B-1.1, B-1.2,
     /// B-8.1 a B-8.3 y B-5.2): dem, reemplazar_datos, elevar, operaciones (solo lectura), quitar_operacion y
     /// activar_operacion; lo que se decide sin Civil 3D para ellas está en DatosSuperficie y ContornoVertices.
     /// </summary>
@@ -61,7 +61,7 @@ namespace ArbaMcp.Nucleo
         }
 
         /// <summary>
-        /// 1.26.0: true si la llamada solo lee (accion = operaciones). El servidor la lleva al contexto de aplicación, sin
+        /// 1.30.0: true si la llamada solo lee (accion = operaciones). El servidor la lleva al contexto de aplicación, sin
         /// copia ni entrada de Deshacer, como regiones verificar. No lanza con una acción desconocida (devuelve false).
         /// </summary>
         public static bool EsLectura(string accion) => Alias(accion) == Operaciones;

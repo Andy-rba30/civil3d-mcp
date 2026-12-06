@@ -1,4 +1,4 @@
-# Validación 1.26: replicar un diseño geométrico completo solo con el MCP
+# Validación 1.30: replicar un diseño geométrico completo solo con el MCP
 
 Prompt para el **agente instalador** en la PC del dueño (Civil 3D 2027 con el MCP `civil3d` conectado). Prueba si el
 MCP puede **rehacer desde cero un diseño real ya terminado** y si el resultado coincide con el original.
@@ -17,24 +17,24 @@ En este documento todo va con nombres genéricos: `Terreno`, `Eje principal`, `E
 
 El documento tiene dos partes:
 
-- **Parte A: pasos por herramienta (1.26.0).** Un paso por cada herramienta, acción o parámetro nuevo de la 1.26.0,
+- **Parte A: pasos por herramienta (1.30.0).** Un paso por cada herramienta, acción o parámetro nuevo de la 1.30.0,
   sobre un **dibujo genérico de prueba**, con la respuesta esperada literal y los pasos decisivos marcados con ★. Se
   corre primero: si un paso ★ falla, la parte B no tiene sentido.
 - **Parte B: réplica del diseño de referencia.** Las fases 0 a 9, con los criterios de «pasa» de la prueba de réplica.
 
-Nada de la 1.26.0 se probó en Civil 3D: se escribió y se compiló sin ejecutar Civil 3D (las pruebas del núcleo, del
+Nada de la 1.30.0 se probó en Civil 3D: se escribió y se compiló sin ejecutar Civil 3D (las pruebas del núcleo, del
 puente y del evaluador, y la compilación contra sustitutos y contra las DLL reales, sin instalar). Los miembros nuevos de
-la API están como «por verificar» en `miembros_por_verificar_civil3d.md` (secciones 1.26.0).
+la API están como «por verificar» en `miembros_por_verificar_civil3d.md` (secciones 1.30.0).
 
 ---
 
-# Parte A: pasos por herramienta (1.26.0)
+# Parte A: pasos por herramienta (1.30.0)
 
 ## Requisitos
 
-- Plugin 1.26.0 instalado (`ArbaMcp\instalar.ps1` con Civil 3D cerrado) y el puente reiniciado. `ping` debe responder
-  `"version": "1.26.0"`.
-- Una **copia** de un dibujo de prueba genérico (nunca uno de obra), por ejemplo `C:\Proyectos\prueba_126.dwg`, con
+- Plugin 1.30.0 instalado (`ArbaMcp\instalar.ps1` con Civil 3D cerrado) y el puente reiniciado. `ping` debe responder
+  `"version": "1.30.0"`.
+- Una **copia** de un dibujo de prueba genérico (nunca uno de obra), por ejemplo `C:\Proyectos\prueba_130.dwg`, con
   `Terreno` (TIN), `Eje 1` (dos curvas) con su `Rasante 1`, el ensamblaje del flujo vial, `Corredor 1` sobre `Eje 1`,
   sus superficies `Corredor 1 - Top` y `Corredor 1 - Datum` y una superficie de volumen `VOL 1` (`calcular_volumenes`).
 - `MEMORIA_FIRMA_DIR` apuntando a `memoria-firma`.
@@ -54,7 +54,7 @@ dibujo genérico necesita; los decisivos llevan ★.
 
 ### 0. Versión y herramientas
 
-`ping`. Esperado: `"version": "1.26.0"`. `tools/list` del puente: aparecen `inventario_dibujo`, `polilinea` y `comparar_inventarios` (69 herramientas del plugin y 76 en total).
+`ping`. Esperado: `"version": "1.30.0"`. `tools/list` del puente: aparecen `inventario_dibujo`, `polilinea` y `comparar_inventarios` (71 herramientas del plugin y 79 en total).
 
 ### I. Inventario y comparación (B-14.1)
 
@@ -402,7 +402,7 @@ Tracking, mejor: paso R.8.
    `result.datos.mismo_objeto: true`, `handle_antes` = `handle_despues` = H, `tipo: "FG"`, `tipo_despues: "FG"`,
    `vaciado: "ProfileEntityCollection.Clear"`, `entidades_quitadas: 3`, `objetivo_en_antes` y `objetivo_en_despues`
    = `["Corredor 1"]`, `siguiente_paso: "reconstruir_corredor en Corredor 1"`; `result.despues.numero_pvis: 4`,
-   `numero_curvas: 2`; `result.copia.ruta` en `backups\` (archivo `prueba_126_<fecha>_editar_rasante.dwg`); una línea
+   `numero_curvas: 2`; `result.copia.ruta` en `backups\` (archivo `prueba_130_<fecha>_editar_rasante.dwg`); una línea
    nueva en `mcp_log.jsonl` con `"ok":true`; **una** entrada nueva «Grupo de comandos» en el menú Deshacer.
 
 **R.3** ★ **Relectura con otras herramientas.** `listar_pvis` `{"alineamiento": "Eje 1", "perfil": "Rasante objetivo"}`:
@@ -422,7 +422,7 @@ Tracking, mejor: paso R.8.
 **R.6** **Sin `mismo_objeto` sobre una rasante objetivo.** `editar_rasante` `{"accion": "mover_pvi", "alineamiento": "Eje 1",
    "perfil": "Rasante objetivo", "progresiva": 400, "cota": 110.5, "simular": true}`. Qué debería ver: la simulación de la
    1.25.0 (otra rasante), con el aviso «La rasante es objetivo (de elevación) en los corredores Corredor 1: la nueva es
-   otro objeto y esos objetivos se pierden. Repite con mismo_objeto: true para que sigan apuntando a ella (1.26.0)...».
+   otro objeto y esos objetivos se pierden. Repite con mismo_objeto: true para que sigan apuntando a ella (1.30.0)...».
    No escribas.
 
 **R.7** **Errores sin tocar nada** (ninguno deja copia ni entrada de Deshacer):
@@ -528,7 +528,7 @@ con ese nombre, usa la que dé el paso N.1 y anótalo.
 
 ### Informe de la parte A
 
-Archivo: `herramientas-dev/informes/informe_validacion_126_<AAAAMMDD>.md`, sin nombres ni coordenadas de obra. Por cada
+Archivo: `herramientas-dev/informes/informe_validacion_130_<AAAAMMDD>.md`, sin nombres ni coordenadas de obra. Por cada
 paso: pasa / no pasa, la respuesta literal de los pasos ★ y la línea de `mcp_log.jsonl` de los que fallen. Anota además
 lo que la parte A deja por saber de la API (`BRECHAS_REPLICA_DISENO_126.md`, sección 5): si `DEMFileName` se puede
 cambiar, hacia dónde mueve `MoveUp`, si `AddFreeSCS` acepta una espiral de un solo lado, si `Clear()` vacía un perfil de
@@ -547,7 +547,7 @@ bordillo de retorno, qué hace `ReplaceSubassembly` con la pieza vieja y qué tr
    inventario.
 2. **Solo herramientas del MCP de escritura.** No se usan `ejecutar_comando` para escribir, `ejecutar_codigo`, el
    puntero ni cuadros de diálogo.
-   - **Excepción**: las glorietas de Vehicle Tracking, mientras la 1.26 no tenga su herramienta. Se hacen con la
+   - **Excepción**: las glorietas de Vehicle Tracking, mientras la 1.30 no tenga su herramienta. Se hacen con la
      receta `docs/receta_glorietas.md` y se anotan aparte.
    - `ejecutar_comando` solo se admite para **leer** (`lisp: true` sin efectos).
 3. **Cada vez que algo no se pueda hacer con una herramienta**: se anota como **brecha abierta**, con el paso, lo que
@@ -560,7 +560,7 @@ bordillo de retorno, qué hace `ReplaceSubassembly` con la pieza vieja y qué tr
 ## Fase 0: inventario de la referencia (solo lectura)
 
 1. **Qué abrir:** la referencia con `abrir_dibujo`, en solo lectura si la herramienta lo permite; si no, una copia.
-2. **Qué escribir:** `inventario_dibujo` con `ruta_salida` en la carpeta de la prueba (desde la 1.26.0; paso I.1 de la
+2. **Qué escribir:** `inventario_dibujo` con `ruta_salida` en la carpeta de la prueba (desde la 1.30.0; paso I.1 de la
    parte A). Llama por dentro a `listar_alineamientos`, `listar_perfiles`, `listar_pis`, `listar_peralte`,
    `listar_bordes_calzada`, `listar_pvis`, `listar_corredores`, `listar_regiones`, `listar_objetivos`,
    `listar_ensamblajes`, `listar_superficies`, `listar_lineas_muestreo` y `listar_intersecciones`.
@@ -655,7 +655,7 @@ bordillo de retorno, qué hace `ReplaceSubassembly` con la pieza vieja y qué tr
 
 ## Informe
 
-Archivo: `herramientas-dev/informes/informe_validacion_126_replica_<fecha>.md`. Va **sin nombres ni coordenadas del
+Archivo: `herramientas-dev/informes/informe_validacion_130_replica_<fecha>.md`. Va **sin nombres ni coordenadas del
 proyecto**: solo los nombres genéricos de arriba y las diferencias numéricas. Contenido:
 
 - por fase: pasa / no pasa / rodeo / brecha, con el `id_log`;

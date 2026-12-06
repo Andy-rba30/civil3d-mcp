@@ -18,7 +18,7 @@ namespace ArbaMcp
     /// con SurfaceDefinitionBoundaries.AddBoundaries de la API .NET: por COM, Boundaries.Add con un safearray dio un error de
     /// tipo; en una superficie de corredor, absorbe agregar_contorno_superficie_corredor) y quitar_contorno. La lógica sin
     /// Civil 3D (tipos de contorno, nombres) está en ArbaMcp.Nucleo.SuperficieAcciones.
-    /// 1.26.0 (BRECHAS_REPLICA_DISENO_126): dem (B-1.1, TinSurface.DEMFilesDefinition.AddDEMFile), reemplazar_datos (B-1.2,
+    /// 1.30.0 (BRECHAS_REPLICA_DISENO_126): dem (B-1.1, TinSurface.DEMFilesDefinition.AddDEMFile), reemplazar_datos (B-1.2,
     /// cambia el archivo de una operación DEM o de puntos sin recrear la superficie), elevar (B-8.2, TinSurface.RaiseSurface),
     /// operaciones (B-8.3, solo lectura), quitar_operacion y activar_operacion (B-8.3, Surface.Operations), contorno y
     /// quitar_contorno también en superficies de volumen TIN (B-8.1: BoundariesDefinition está en Surface) y contorno con
@@ -30,13 +30,13 @@ namespace ArbaMcp
         private const string HerramientaSuperficie = "superficie";
 
         /// <summary>
-        /// 1.26.0 (B-8.1): superficies cuyos contornos cambia esta herramienta: TIN y de volumen TIN. Las dos heredan
+        /// 1.30.0 (B-8.1): superficies cuyos contornos cambia esta herramienta: TIN y de volumen TIN. Las dos heredan
         /// Surface.BoundariesDefinition (catálogo de memoria-firma).
         /// </summary>
         private static bool AdmiteContornos(CivSurface su) => su is Civ.TinSurface || su is Civ.TinVolumeSurface;
 
         /// <summary>
-        /// Contornos de la definición de una superficie (Surface.BoundariesDefinition; desde la 1.26.0 cualquier Surface,
+        /// Contornos de la definición de una superficie (Surface.BoundariesDefinition; desde la 1.30.0 cualquier Surface,
         /// antes solo TIN), con su nombre, tipo y vértices (cada lectura en su try). En Civil 3D 2027 BoundariesDefinition
         /// (SurfaceDefinitionBase&lt;SurfaceOperationAddBoundary&gt;) no es enumerable: recorrerla con foreach daba una lista
         /// vacía (uso real de la 1.25.0, 30/11/2026). Se lee con Count y el indexador, como listar_superficies. Un contorno
@@ -111,9 +111,9 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = HerramientaSuperficie,
-                // 1.26.0: 'operaciones' solo lee: va al contexto de aplicación, sin copia ni entrada de Deshacer (como regiones verificar)
+                // 1.30.0: 'operaciones' solo lee: va al contexto de aplicación, sin copia ni entrada de Deshacer (como regiones verificar)
                 EsLectura = a => SuperficieAcciones.EsLectura(Argumentos.Str(a, "accion")),
-                Descripcion = "Acciones sobre superficies (1.25.0, ampliada en 1.26.0; absorbe pegar_superficie, agregar_linea_rotura_superficie y agregar_contorno_superficie_corredor). accion = 'crear' (superficie, estilo: TIN VACÍA, TinSurface.Create sin datos, para pegarle otras, añadirle roturas o un DEM con accion=dem; error si el nombre existe), 'pegar' (superficie = destino TIN, origen: TinSurface.PasteSurface y reconstruir; si ya estaba pegada, solo reconstruye; el pegado se reconoce leyendo cada operación entera; confirma con cota_superficie), 'rotura' (superficie TIN; polilineas: handles de polilíneas 3D, o lineas_caracteristicas: nombres; o corredor con codigo o superficie_corredor, como antes: BreaklinesDefinition.AddStandardBreaklines), 'contorno' (superficie; en una TIN o una superficie de volumen TIN: poligono = handle de una polilínea cerrada o nombre de una línea característica, o vertices = [[x, y], ...] sin dibujar nada (excluyentes), tipo exterior (por defecto), ocultar o mostrar, BoundariesDefinition.AddBoundaries; en una superficie de corredor: tipo extension_corredor, talud_por_linea_base o exterior_poligono), 'quitar_contorno' (superficie TIN o de volumen, contorno = nombre o índice de la lista), 'dem' (superficie TIN, archivo = ruta del DEM (GeoTIFF...), sistema_coordenadas y cota_nula opcionales: DEMFilesDefinition.AddDEMFile y reconstruir; relee el número de DEM, los puntos y la extensión; un terreno nuevo desde un DEM son dos llamadas: crear y luego dem), 'reemplazar_datos' (superficie TIN, archivo nuevo, operacion = índice o nombre del archivo actual (opcional si solo hay una con archivo), metodo nombre (por defecto) o quitar_y_anadir: cambia el archivo de una operación DEM o de puntos sin recrear la superficie, así los corredores y superficies de volumen que la usan no se rompen), 'elevar' (superficie TIN, delta en m distinto de 0, negativo baja: TinSurface.RaiseSurface; verifica la operación nueva y las cotas mínima y máxima desplazadas ±0,001), 'operaciones' (solo lee, sin copia ni Deshacer: la definición en orden con índice, tipo, activa y archivo), 'quitar_operacion' (operacion = índice, tipo, nombre o archivo: Surface.Operations.RemoveAt) y 'activar_operacion' (operacion y activa = true o false: SurfaceOperation.Enabled). Las escrituras: simular, copia, una entrada de Deshacer, relectura y reconstrucción.",
+                Descripcion = "Acciones sobre superficies (1.25.0, ampliada en 1.30.0; absorbe pegar_superficie, agregar_linea_rotura_superficie y agregar_contorno_superficie_corredor). accion = 'crear' (superficie, estilo: TIN VACÍA, TinSurface.Create sin datos, para pegarle otras, añadirle roturas o un DEM con accion=dem; error si el nombre existe), 'pegar' (superficie = destino TIN, origen: TinSurface.PasteSurface y reconstruir; si ya estaba pegada, solo reconstruye; el pegado se reconoce leyendo cada operación entera; confirma con cota_superficie), 'rotura' (superficie TIN; polilineas: handles de polilíneas 3D, o lineas_caracteristicas: nombres; o corredor con codigo o superficie_corredor, como antes: BreaklinesDefinition.AddStandardBreaklines), 'contorno' (superficie; en una TIN o una superficie de volumen TIN: poligono = handle de una polilínea cerrada o nombre de una línea característica, o vertices = [[x, y], ...] sin dibujar nada (excluyentes), tipo exterior (por defecto), ocultar o mostrar, BoundariesDefinition.AddBoundaries; en una superficie de corredor: tipo extension_corredor, talud_por_linea_base o exterior_poligono), 'quitar_contorno' (superficie TIN o de volumen, contorno = nombre o índice de la lista), 'dem' (superficie TIN, archivo = ruta del DEM (GeoTIFF...), sistema_coordenadas y cota_nula opcionales: DEMFilesDefinition.AddDEMFile y reconstruir; relee el número de DEM, los puntos y la extensión; un terreno nuevo desde un DEM son dos llamadas: crear y luego dem), 'reemplazar_datos' (superficie TIN, archivo nuevo, operacion = índice o nombre del archivo actual (opcional si solo hay una con archivo), metodo nombre (por defecto) o quitar_y_anadir: cambia el archivo de una operación DEM o de puntos sin recrear la superficie, así los corredores y superficies de volumen que la usan no se rompen), 'elevar' (superficie TIN, delta en m distinto de 0, negativo baja: TinSurface.RaiseSurface; verifica la operación nueva y las cotas mínima y máxima desplazadas ±0,001), 'operaciones' (solo lee, sin copia ni Deshacer: la definición en orden con índice, tipo, activa y archivo), 'quitar_operacion' (operacion = índice, tipo, nombre o archivo: Surface.Operations.RemoveAt) y 'activar_operacion' (operacion y activa = true o false: SurfaceOperation.Enabled). Las escrituras: simular, copia, una entrada de Deshacer, relectura y reconstrucción.",
                 Parametros =
                 {
                     P("accion", "string", "crear, pegar, rotura, contorno, quitar_contorno, dem, reemplazar_datos, elevar, operaciones, quitar_operacion o activar_operacion", true),
@@ -244,7 +244,7 @@ namespace ArbaMcp
                         return ContornoSuperficieCorredor(ctx, corredor, supCor, tipoCor, true, poligono, nombreContorno);
                     }
                     var tipo = SuperficieAcciones.TipoContornoTin(tipoPedido);
-                    // 1.26.0 (B-5.2): los vértices se validan en el núcleo (3 distintos, área no nula) antes de tocar nada
+                    // 1.30.0 (B-5.2): los vértices se validan en el núcleo (3 distintos, área no nula) antes de tocar nada
                     PoligonoContorno vertices = conVertices ? ContornoVertices.Leer(JsonArg(a, "vertices")) : null;
                     if (vertices == null && string.IsNullOrWhiteSpace(poligono))
                         throw new ArgumentException("contorno en una TIN o en una superficie de volumen necesita 'poligono' (el handle de una polilínea cerrada o el nombre de una línea característica) o 'vertices' ([[x, y], ...]).");
@@ -283,7 +283,7 @@ namespace ArbaMcp
                         {
                             // API .NET: AddBoundaries(entidades | Point2dCollection, mid-ordinate, tipo, no destructivo), por reflexión
                             // como desde la 1.25.0 (por COM falló con un error de tipo). Con 'vertices' se pasa el polígono cerrado
-                            // (el primer vértice repetido al final): la sobrecarga de Point2dCollection está en el catálogo (1.26.0).
+                            // (el primer vértice repetido al final): la sobrecarga de Point2dCollection está en el catálogo (1.30.0).
                             object fuente;
                             if (vertices != null)
                             {
@@ -366,7 +366,7 @@ namespace ArbaMcp
             throw new ArgumentException("accion '" + accion + "' no existe.");
         }
 
-        // ================================================================== 1.26.0: definición de la superficie (B-1.x, B-8.2, B-8.3)
+        // ================================================================== 1.30.0: definición de la superficie (B-1.x, B-8.2, B-8.3)
 
         /// <summary>Las operaciones de la definición o error si no se pueden leer (las acciones que eligen una operación las necesitan).</summary>
         private static List<OperacionSuperficie> OperacionesLegibles(Transaction tr, CivSurface su)

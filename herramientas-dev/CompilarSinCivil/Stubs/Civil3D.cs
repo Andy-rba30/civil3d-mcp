@@ -26,12 +26,17 @@ namespace Autodesk.Civil.ApplicationServices
         public ObjectIdCollection GetSitelessAlignmentIds() => new ObjectIdCollection();
         // 1.23.0 (crear_ensamblaje): subensamblajes del dibujo
         public SubassemblyCollection SubassemblyCollection => new SubassemblyCollection();
+        // 1.27.0 (red_tuberias): redes de tuberías
+        public ObjectIdCollection GetPipeNetworkIds() => new ObjectIdCollection();
     }
     public static class CivilApplication { public static CivilDocument ActiveDocument => new CivilDocument(); }
 }
 
 namespace Autodesk.Civil
 {
+    // 1.29.0 (interseccion): valores por verificar (VALIDACION_129, paso 0); el plugin los elige por nombre
+    public enum CurbReturnCurveGroupType { }
+
     public enum DrawingUnitType { Feet, Meters }
     // 1.21.0 (crear_bordes_calzada): tipo de transición de una región de ensanchamiento; sin valores (solo ToString())
     public enum TransitionType { }
@@ -47,7 +52,7 @@ namespace Autodesk.Civil
     public enum FeatureLinePointType { AllPoints, PIPoints, ElevationPoints }
     public enum SuperelevationTransitionRegionType { }
     public enum SurfaceBoundaryType { Outer, Hide, Show, DataClip }
-    // 1.26.0 (B-3.1, clotoides): definición de la espiral de AddFreeSCS (catálogo: Autodesk.Civil.SpiralType). Sin
+    // 1.30.0 (B-3.1, clotoides): definición de la espiral de AddFreeSCS (catálogo: Autodesk.Civil.SpiralType). Sin
     // valores: el plugin elige el nombre real (Clothoid) por reflexión al ejecutar; por verificar en Civil 3D
     public enum SpiralType { }
 }
@@ -191,7 +196,7 @@ namespace Autodesk.Civil.DatabaseServices
         public ProfileCircular AddFreeCircularCurveByPVIAndLength(ProfilePVI pvi, double longitud) => new ProfileCircular();
         public ProfileCircular AddFreeCircularCurveByPVIAndRadius(ProfilePVI pvi, double radio) => new ProfileCircular();
         public ProfileEntity EntityAtId(uint id) => new ProfileEntity();
-        // 1.26.0 (editar_rasante mismo_objeto, B-4.1): vaciar el perfil antes de reescribirlo; confirmados en el catálogo, por verificar
+        // 1.30.0 (editar_rasante mismo_objeto, B-4.1): vaciar el perfil antes de reescribirlo; confirmados en el catálogo, por verificar
         public void Clear() { }
         public void Remove(ProfileEntity entity) { }
         public void RemoveAt(int index) { }
@@ -214,7 +219,7 @@ namespace Autodesk.Civil.DatabaseServices
         public ProfilePVI AddPVISymParabola(double progresiva, double cota, double longitud) => new ProfilePVI();
         public ProfilePVI AddPVIArc(double progresiva, double cota, double radio) => new ProfilePVI();
         public ProfilePVI GetPVIAt(double progresiva, double cota) => new ProfilePVI();
-        // 1.26.0 (editar_rasante mismo_objeto, metodo remove_at): PVI que queden tras quitar las entidades; confirmado en el catálogo, por verificar
+        // 1.30.0 (editar_rasante mismo_objeto, metodo remove_at): PVI que queden tras quitar las entidades; confirmado en el catálogo, por verificar
         public void RemoveAt(int index) { }
     }
     public class Profile : Entity
@@ -286,6 +291,34 @@ namespace Autodesk.Civil.DatabaseServices
         public bool IsOffsetAlignment => false;
         public OffsetAlignmentInfo OffsetAlignmentInfo => new OffsetAlignmentInfo();
         public ObjectIdCollection GetChildOffsetAlignmentIds() => new ObjectIdCollection();
+        // 1.29.0 (interseccion): acuerdos de esquina (alineamientos conectados); firmas del catálogo, por verificar
+        public ObjectId SiteId => ObjectId.Null;
+        public static ObjectId CreateConnectedAlignment(string alignmentName, ObjectId siteId, ObjectId layerId, ObjectId styleId, ObjectId labelSetId, ConnectedAlignmentParams connectedAlignmentParams) => ObjectId.Null;
+        public bool IsConnectedAlignment => false;
+        public ConnectedAlignmentInfo ConnectedAlignmentInfo => null;
+    }
+    // ---- 1.29.0 (interseccion): firmas del catálogo (consulta del 30/11/2026), por verificar
+    public class ConnectedAlignmentParams
+    {
+        public ObjectId IncomingParentAlignmentId { get; set; } public double IncomingParentAlignmentStation { get; set; }
+        public ObjectId OutgoingParentAlignmentId { get; set; } public double OutgoingParentAlignmentStation { get; set; }
+        public double OffsetIn { get; set; } public double OffsetOut { get; set; }
+        public Autodesk.Civil.CurbReturnCurveGroupType CurveGroupType { get; set; }
+        public double CurveRadius { get; set; }
+        public double ArcInRadius { get; set; } public double ArcMiddleRadius { get; set; } public double ArcOutRadius { get; set; }
+        public double ArcInLength { get; set; } public double ArcOutLength { get; set; }
+    }
+    public class ConnectedAlignmentInfo
+    {
+        public ObjectId IncomingParentAlignmentId => ObjectId.Null; public ObjectId OutgoingParentAlignmentId => ObjectId.Null;
+        public double OffsetIn { get; set; } public double OffsetOut { get; set; }
+        public Autodesk.Civil.CurbReturnCurveGroupType CurveGroupType => default;
+    }
+    public class ConnectedAlignmentArcInfo : ConnectedAlignmentInfo { public double CurveRadius { get; set; } }
+    public class ConnectedAlignmentCCCInfo : ConnectedAlignmentInfo
+    {
+        public double ArcInRadius { get; set; } public double ArcMiddleRadius { get; set; } public double ArcOutRadius { get; set; }
+        public double ArcInLength { get; set; } public double ArcOutLength { get; set; }
     }
     // ---- 1.20.0 (listar_peralte, aplicar_peralte): peralte del eje; firmas del catálogo (consulta de la orquestadora, 17/11/2026), por verificar
     public enum SuperelevationType { }
@@ -372,7 +405,7 @@ namespace Autodesk.Civil.DatabaseServices
         public AlignmentSubEntity this[int i] => new AlignmentSubEntity();
     }
     // 1.24.1 (listar_pis con espirales): progresiva de inicio de cada subentidad, datos del arco y de la espiral
-    // 1.26.0 (B-3.1 a B-3.3, clotoides y landxml exportar): progresiva final, longitud y puntos de cada subentidad, centro
+    // 1.30.0 (B-3.1 a B-3.3, clotoides y landxml exportar): progresiva final, longitud y puntos de cada subentidad, centro
     // del arco, PI y definición de la espiral y la subentidad recta (catálogo; por verificar en Civil 3D)
     public class AlignmentSubEntity
     {
@@ -385,7 +418,7 @@ namespace Autodesk.Civil.DatabaseServices
     public class AlignmentCurve : AlignmentEntity { public double StartStation => 0; public double EndStation => 0; public double Length { get; set; } public Point2d StartPoint => new Point2d(); public Point2d EndPoint => new Point2d(); }
     public class AlignmentLine : AlignmentCurve { }
     public class AlignmentArc : AlignmentCurve { public double Radius { get; set; } public double Delta { get; set; } public double PIStation => 0; public bool Clockwise => false; public Point2d CenterPoint { get; set; } }
-    // 1.26.0 (B-3.1): la curva espiral–círculo–espiral que devuelve AddFreeSCS y el tipo de sus parámetros (Length o A).
+    // 1.30.0 (B-3.1): la curva espiral–círculo–espiral que devuelve AddFreeSCS y el tipo de sus parámetros (Length o A).
     // El enumerado va vacío: el plugin elige el nombre real por reflexión; por verificar en Civil 3D
     public class AlignmentSCS : AlignmentCurve { }
     public class AlignmentSpiral : AlignmentCurve { public double RadiusIn => 0; public double RadiusOut => 0; public Point2d SPIPoint => new Point2d(); public Autodesk.Civil.SpiralType SpiralDefinition => default; }
@@ -401,7 +434,7 @@ namespace Autodesk.Civil.DatabaseServices
         public AlignmentLine AddFixedLine(Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
         public AlignmentArc AddFixedCurve(Autodesk.AutoCAD.Geometry.Point3d passThroughPoint1, Autodesk.AutoCAD.Geometry.Point3d passThroughPoint2, double radius, bool isClockwise) => new AlignmentArc();
         public AlignmentLine AddFixedLine(int previousEntityId, Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
-        // 1.26.0 (B-3.1): curva espiral–círculo–espiral libre entre dos entidades (firma del catálogo; por verificar)
+        // 1.30.0 (B-3.1): curva espiral–círculo–espiral libre entre dos entidades (firma del catálogo; por verificar)
         public AlignmentSCS AddFreeSCS(int previousEntityId, int nextEntityId, double spiral1Param, double spiral2Param, SpiralParamType spType, double radius, bool isGreaterThan180, Autodesk.Civil.SpiralType spiralDefinition) => new AlignmentSCS();
     }
     public class Site : Entity { }
@@ -421,7 +454,7 @@ namespace Autodesk.Civil.DatabaseServices
         public double FindElevationAtXY(double x, double y) => 0;
         public GeneralSurfaceProperties GetGeneralProperties() => new GeneralSurfaceProperties();
         public SurfaceOperationCollection Operations => new SurfaceOperationCollection();   // en la API real está en Surface
-        // 1.26.0 (B-8.1): en la API real BoundariesDefinition está en Surface (catálogo); TinSurface y GridSurface la repiten aquí
+        // 1.30.0 (B-8.1): en la API real BoundariesDefinition está en Surface (catálogo); TinSurface y GridSurface la repiten aquí
         public SurfaceDefinitionBoundaries BoundariesDefinition => new SurfaceDefinitionBoundaries();
     }
     public class DefinicionConCuenta : IEnumerable { public int Count => 0; public IEnumerator GetEnumerator() => new List<object>().GetEnumerator(); }
@@ -437,7 +470,7 @@ namespace Autodesk.Civil.DatabaseServices
     public class SurfaceOperation : IDisposable
     {
         public bool Enabled { get; set; } public Guid Guid => Guid.Empty; public void Dispose() { }
-        // 1.26.0 (superficie reemplazar_datos con quitar_y_anadir): catálogo, por verificar
+        // 1.30.0 (superficie reemplazar_datos con quitar_y_anadir): catálogo, por verificar
         public void MoveUp() { } public void MoveDown() { } public void MoveToTop() { } public void MoveToBottom() { }
     }
     public class SurfaceBoundary { public SurfaceBoundaryType BoundaryType => SurfaceBoundaryType.Outer; public Point3dCollection Vertices => new Point3dCollection(); }
@@ -453,12 +486,12 @@ namespace Autodesk.Civil.DatabaseServices
     public class SurfaceDefinitionBase<T> { public int Count => 0; public T this[int i] => default; public void RemoveAt(int i) { } }
     public class SurfaceDefinitionBoundaries : SurfaceDefinitionBase<SurfaceOperationAddBoundary>
     {
-        // Sobrecargas del catálogo; el plugin llama a AddBoundaries por reflexión (1.25.0) y desde 1.26.0 también con Point2dCollection (B-5.2)
+        // Sobrecargas del catálogo; el plugin llama a AddBoundaries por reflexión (1.25.0) y desde 1.30.0 también con Point2dCollection (B-5.2)
         public SurfaceOperationAddBoundary AddBoundaries(ObjectIdCollection boundaryEntities, double midOrdinateDistance, Autodesk.Civil.SurfaceBoundaryType boundaryType, bool useNonDestructiveBreakline) => new SurfaceOperationAddBoundary();
         public SurfaceOperationAddBoundary AddBoundaries(Point2dCollection points, double midOrdinateDistance, Autodesk.Civil.SurfaceBoundaryType boundaryType, bool useNonDestructiveBreakline) => new SurfaceOperationAddBoundary();
         public SurfaceOperationAddBoundary AddBoundaries(Point3dCollection points, double midOrdinateDistance, Autodesk.Civil.SurfaceBoundaryType boundaryType, bool useNonDestructiveBreakline) => new SurfaceOperationAddBoundary();
     }
-    // ---- 1.26.0 (superficie dem, reemplazar_datos y elevar; B-1.1, B-1.2 y B-8.2): catálogo de memoria-firma, por verificar en Civil 3D
+    // ---- 1.30.0 (superficie dem, reemplazar_datos y elevar; B-1.1, B-1.2 y B-8.2): catálogo de memoria-firma, por verificar en Civil 3D
     public class SurfaceOperationAddDEMFile : SurfaceOperation
     {
         public string DEMFileName { get; set; }
@@ -492,7 +525,7 @@ namespace Autodesk.Civil.DatabaseServices
         public SurfaceDefinitionPointFiles PointFilesDefinition => new SurfaceDefinitionPointFiles();
         public SurfaceDefinitionPointGroups PointGroupsDefinition => new SurfaceDefinitionPointGroups();
         public TinSurfaceProperties GetTinProperties() => new TinSurfaceProperties();
-        // 1.26.0 (superficie dem y elevar)
+        // 1.30.0 (superficie dem y elevar)
         public SurfaceDefinitionDEMFiles DEMFilesDefinition => new SurfaceDefinitionDEMFiles();
         public SurfaceOperationRaise RaiseSurface(double deltaElevation) => new SurfaceOperationRaise();
     }
@@ -500,7 +533,7 @@ namespace Autodesk.Civil.DatabaseServices
     public class TinSurfaceProperties { public int NumberOfTriangles => 0; }
     public class SurfaceOperationAddPointFile : SurfaceOperation
     {
-        // 1.26.0 (superficie reemplazar_datos): catálogo, por verificar
+        // 1.30.0 (superficie reemplazar_datos): catálogo, por verificar
         public string PointFileName { get; set; }
         public PointFileFormat FileFormat => new PointFileFormat();
         public bool UseAdjustedElevation => false;
@@ -526,7 +559,7 @@ namespace Autodesk.Civil.DatabaseServices
     public class SurfaceDefinitionPointFiles : DefinicionConCuenta
     {
         public SurfaceOperationAddPointFile AddPointFile(string ruta, PointFileFormat formato) => new SurfaceOperationAddPointFile();
-        // 1.26.0 (superficie reemplazar_datos con quitar_y_anadir): catálogo, por verificar
+        // 1.30.0 (superficie reemplazar_datos con quitar_y_anadir): catálogo, por verificar
         public SurfaceOperationAddPointFile AddPointFile(string pointFilename, PointFileFormat pointFileFormat, bool useAdjustedElevation, bool shouldTransformPointCoordinate, bool shouldExpandCoordinateData) => new SurfaceOperationAddPointFile();
     }
     public class SurfaceDefinitionPointGroups : DefinicionConCuenta { public SurfaceOperationAddPointGroup AddPointGroup(ObjectId idGrupo) => new SurfaceOperationAddPointGroup(); }
@@ -701,14 +734,14 @@ namespace Autodesk.Civil.DatabaseServices
         public IEnumerable ParamsString => new List<object>(); public IEnumerable ParamsDouble => new List<object>();
         public IEnumerable ParamsLong => new List<object>(); public IEnumerable ParamsBool => new List<object>();
         public SubassemblyGenerator GeometryGenerator { get; set; }   // ronda E (tarea 7.3, seccion_corredor)
-        // 1.26.0 (B-7.1, crear_ensamblaje accion=reemplazar_pieza): confirmados en el catálogo
+        // 1.30.0 (B-7.1, crear_ensamblaje accion=reemplazar_pieza): confirmados en el catálogo
         public bool IsFromSubassemblyComposer => false;
         public bool HasParentAssembly => false;
     }
     public class SubassemblyGenerator
     {
         public string MacroOrClassName { get; set; }   // ronda E (tarea 7.3)
-        public string ProjectOrAssemblyName { get; set; }   // 1.26.0 (B-7.1): confirmado en el catálogo; qué trae en un PKT, por verificar
+        public string ProjectOrAssemblyName { get; set; }   // 1.30.0 (B-7.1): confirmado en el catálogo; qué trae en un PKT, por verificar
     }
     public class AssemblyGroup { public string Name { get; set; } public ObjectIdCollection GetSubassemblyIds() => new ObjectIdCollection(); }
     public class AssemblyGroupCollection : IEnumerable { public int Count => 0; public IEnumerator GetEnumerator() => new List<AssemblyGroup>().GetEnumerator(); }
@@ -718,7 +751,7 @@ namespace Autodesk.Civil.DatabaseServices
         // 1.23.0 (crear_ensamblaje): confirmado en el catálogo
         public AssemblyGroup AddSubassembly(ObjectId subassemblyId) => null;
         public void AddSubassembly(ObjectId subassemblyId, Point pointHookTo) { }
-        // 1.26.0 (B-7.1): confirmado en el catálogo; subassemblyId = la nueva y targetSubassemblyId = la sustituida, por verificar
+        // 1.30.0 (B-7.1): confirmado en el catálogo; subassemblyId = la nueva y targetSubassemblyId = la sustituida, por verificar
         public void ReplaceSubassembly(ObjectId subassemblyId, ObjectId targetSubassemblyId) { }
         public Point3d Location { get; set; }
         public ObjectId CodeSetStyleId { get; set; }
@@ -878,7 +911,28 @@ namespace Autodesk.Civil.DatabaseServices.Styles
         public SectionViewStyleCollection SectionViewStyles => new SectionViewStyleCollection();   // 1.13.0
         public SurfaceStyleCollection ShapeStyles => new SurfaceStyleCollection();   // 1.24.0
         public SurfaceStyleCollection LinkStyles => new SurfaceStyleCollection();    // 1.24.0
+        public PartsListCollection PartsListSet => new PartsListCollection();       // 1.27.0
     }
+    // ---- 1.27.0 (red_tuberias): listas de piezas de redes de tuberías. PartsList y PartFamily NO son enumerables en la DLL
+    // (Count y el indexador): aquí tampoco, para que un foreach no compile (L-029)
+    public class PartsListCollection : SurfaceStyleCollection { }
+    public class PartsList : StyleBase
+    {
+        public int PartFamilyCount => 0;
+        public ObjectId this[int i] => ObjectId.Null;
+        public ObjectId this[string nombre] => ObjectId.Null;
+    }
+    public class PartFamily : DBObject
+    {
+        public new string Description => "";
+        public Autodesk.Civil.DatabaseServices.DomainType Domain => Autodesk.Civil.DatabaseServices.DomainType.Pipe;
+        public Autodesk.Civil.DatabaseServices.PartType PartType => Autodesk.Civil.DatabaseServices.PartType.Pipe;
+        public Autodesk.Civil.DatabaseServices.SweptShapeType SweptShape => Autodesk.Civil.DatabaseServices.SweptShapeType.Circular;
+        public int PartSizeCount => 0;
+        public ObjectId this[int i] => ObjectId.Null;
+        public ObjectId this[string nombre] => ObjectId.Null;
+    }
+    public class PartSize : DBObject { public Autodesk.Civil.DatabaseServices.PartDataRecord SizeDataRecord { get; set; } }
 }
 
 namespace Autodesk.Civil.Runtime
@@ -895,4 +949,63 @@ namespace Autodesk.Civil.Runtime
     public class ParamDouble { public string Key => ""; public string DisplayName { get; set; } public double Value { get; set; } }
     public class ParamString { public string Key => ""; public string DisplayName { get; set; } public string Value { get; set; } }
     public class ParamBool { public string Key => ""; public string DisplayName { get; set; } public bool Value { get; set; } }
+}
+
+namespace Autodesk.Civil.DatabaseServices
+{
+    // ---- 1.27.0 (red_tuberias): redes de tuberías por gravedad
+    public enum DomainType { Pipe = 1, Structure = 2 }
+    public enum PartType { UndefinedPartType = 0, Pipe = 10, StructNull = 101, StructJunction = 102, StructInletOutlet = 103, StructGeneral = 104 }
+    public enum SweptShapeType { Undefined = 0, CustomShape = 1, Circular = 2, Rectangular = 3, Elliptical = 4, EggShaped = 5 }
+    public enum ConnectorPositionType { Start = 1, End = 2 }
+    public enum PartContextType { PipeInnerDiameter = 401, PipeInnerHeight = 402, PipeInnerWidth = 403 }
+    public class PartDataField { public object Value { get; set; } public string Units => ""; }
+    public class PartDataRecord { public PartDataField GetDataFieldBy(PartContextType contexto) => null; public void Dispose() { } }
+    public class GeoEntity : Entity { }
+    public class Network : GeoEntity
+    {
+        public static ObjectId Create(Autodesk.Civil.ApplicationServices.CivilDocument doc, ref string nombre) => ObjectId.Null;
+        public ObjectId PartsListId { get; set; }
+        public ObjectId PipePlanLayerId { get; set; }
+        public ObjectId StructurePlanLayerId { get; set; }
+        public ObjectId ReferenceSurfaceId { get; set; }
+        public ObjectId ReferenceAlignmentId { get; set; }
+        public ObjectIdCollection GetPipeIds() => new ObjectIdCollection();
+        public ObjectIdCollection GetStructureIds() => new ObjectIdCollection();
+        public void AddLinePipe(ObjectId familia, ObjectId tamano, LineSegment3d linea, ref ObjectId nuevo, bool aplicarReglas) { }
+        public void AddStructure(ObjectId familia, ObjectId tamano, Point3d ubicacion, double giro, ref ObjectId nuevo, bool aplicarReglas) { }
+    }
+    // Part vuelve a declarar Name solo de lectura (así está en la DLL): el nombre se escribe por Civil.Entity.Name
+    public class Part : GeoEntity
+    {
+        public new string Name => "";
+        public string PartFamilyName => "";
+        public string PartSizeName => "";
+        public PartType PartType => PartType.Pipe;
+        public double WallThickness => 0;
+        public Autodesk.AutoCAD.DatabaseServices.Solid3d Solid3dBody => new Autodesk.AutoCAD.DatabaseServices.Solid3d();
+    }
+    public class Pipe : Part
+    {
+        public SweptShapeType CrossSectionalShape => SweptShapeType.Circular;
+        public double InnerDiameterOrWidth => 0;
+        public double InnerHeight => 0;
+        public Point3d StartPoint { get; set; }
+        public Point3d EndPoint { get; set; }
+        public double Length2D => 0;
+        public double Length3D => 0;
+        public double Length2DCenterToCenter => 0;
+        public double Slope => 0;
+        public ObjectId StartStructureId => ObjectId.Null;
+        public ObjectId EndStructureId => ObjectId.Null;
+        public void ConnectToStructure(ConnectorPositionType posicion, ObjectId estructura, bool forzar) { }
+    }
+    public class Structure : Part
+    {
+        public Point3d Location { get; set; }
+        public double Rotation { get; set; }
+        public double RimElevation { get; set; }
+        public double SumpElevation { get; set; }
+        public string[] GetConnectedPipeNames() => new string[0];
+    }
 }

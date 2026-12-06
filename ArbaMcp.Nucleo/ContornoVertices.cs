@@ -28,7 +28,7 @@ namespace ArbaMcp.Nucleo
     }
 
     /// <summary>
-    /// 1.26.0 (B-5.2): 'vertices' de la acción contorno de 'superficie' ([[x, y], ...]), para pasar el contorno a
+    /// 1.30.0 (B-5.2): 'vertices' de la acción contorno de 'superficie' ([[x, y], ...]), para pasar el contorno a
     /// SurfaceDefinitionBoundaries.AddBoundaries(Point2dCollection, ...) sin dibujar la polilínea. Al menos 3 puntos
     /// distintos y finitos y área no nula. Excluyente con 'poligono' (lo comprueba el plugin).
     /// </summary>

@@ -7,7 +7,7 @@ using System.Text;
 namespace ArbaMcp.Nucleo
 {
     /// <summary>
-    /// 1.26.0 (B-14.1): lo que inventario_dibujo decide sin Civil 3D: secciones que se piden, nombre del archivo de
+    /// 1.30.0 (B-14.1): lo que inventario_dibujo decide sin Civil 3D: secciones que se piden, nombre del archivo de
     /// salida, qué perfiles llevan sus PVI, en qué progresivas se muestrea un perfil de superficie, el recuento por tipo y
     /// la cabecera del JSON. El plugin llena cada sección con lo que ya leen las herramientas listar_* (las llama por
     /// dentro) más la definición de las superficies (OperacionesSuperficie) y los volúmenes. La comparación de dos
@@ -28,7 +28,7 @@ namespace ArbaMcp.Nucleo
         /// <summary>Secciones del inventario, en el orden en que se escriben.</summary>
         public static readonly IReadOnlyList<string> Secciones = new[] { Ejes, Ensamblajes, Corredores, Superficies, LineasMuestreo, Intersecciones };
 
-        /// <summary>Muestras por defecto de un perfil de superficie (EG): VALIDACION_126_REPLICA, paso 3.1.</summary>
+        /// <summary>Muestras por defecto de un perfil de superficie (EG): VALIDACION_130, paso 3.1.</summary>
         public const int MuestrasPerfilSuperficie = 20;
 
         /// <summary>
@@ -99,7 +99,7 @@ namespace ArbaMcp.Nucleo
     }
 
     /// <summary>
-    /// 1.26.0: recuento de objetos por tipo del inventario (ejes, pis, perfiles, pvis, regiones...), en el orden en que
+    /// 1.30.0: recuento de objetos por tipo del inventario (ejes, pis, perfiles, pvis, regiones...), en el orden en que
     /// se suman, y errores de lectura (sección, objeto y texto). Un error no corta el inventario: queda en la lista.
     /// </summary>
     public sealed class RecuentoInventario

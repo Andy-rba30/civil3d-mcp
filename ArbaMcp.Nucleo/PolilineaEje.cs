@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace ArbaMcp.Nucleo
 {
-    /// <summary>Lo que pide la acción 'vertices' de la herramienta polilinea (1.26.0).</summary>
+    /// <summary>Lo que pide la acción 'vertices' de la herramienta polilinea (1.30.0).</summary>
     public sealed class OpcionesVertices
     {
         public List<Punto3> Puntos = new List<Punto3>();
@@ -19,7 +19,7 @@ namespace ArbaMcp.Nucleo
         public string Capa;
     }
 
-    /// <summary>Lo que pide la acción 'desde_eje' de la herramienta polilinea (1.26.0).</summary>
+    /// <summary>Lo que pide la acción 'desde_eje' de la herramienta polilinea (1.30.0).</summary>
     public sealed class OpcionesDesdeEje
     {
         public string Eje;
@@ -93,7 +93,7 @@ namespace ArbaMcp.Nucleo
     }
 
     /// <summary>
-    /// Lógica sin Civil 3D de la herramienta polilinea (1.26.0, brecha B-5.1): lectura y validación de los argumentos,
+    /// Lógica sin Civil 3D de la herramienta polilinea (1.30.0, brecha B-5.1): lectura y validación de los argumentos,
     /// vértices de la acción 'vertices' (2D → Polyline, 3D → Polyline3d), progresivas de 'desde_eje' (cada 'paso', los
     /// dos extremos, las extra y, con peralte, las progresivas críticas del eje dentro del rango, sin repetir y en orden),
     /// pendiente del peralte interpolada linealmente entre progresivas críticas, cota de cada vértice, longitud prevista

@@ -25,11 +25,13 @@ import norma as norma_vial  # herramienta local del puente (1.18.0): verificar_n
 import norma_alineamiento as norma_eje  # 1.19.0: crear_alineamiento_desde_polilinea con velocidad_diseno (DG-2018)
 import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
+import norma_interseccion  # 1.29.0: interseccion con vehiculo_diseno (radios de las Tablas 502.02 y 502.04, DG-2018)
 import ortofoto  # 1.25.0: comparar_con_ortofoto (herramienta local del puente, con Pillow)
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
-import inventario  # 1.26.0: comparar_inventarios (compara dos inventarios de inventario_dibujo, sin Civil 3D)
+import optimizacion_herramienta  # 1.28.0: optimizar_geometria (rasante y planta que mueven menos tierra, con la DG-2018)
+import inventario  # 1.30.0: comparar_inventarios (compara dos inventarios de inventario_dibujo, sin Civil 3D)
 
-__version__ = "1.26.0"
+__version__ = "1.30.0"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
@@ -73,10 +75,11 @@ def ruta_token() -> str:
 TIMEOUT_LECTURA = 30
 TIMEOUT_ESCRITURA = 120
 TIMEOUT_LARGO = 300
-# 1.26.0: inventario_dibujo (lee todo el dibujo), superficie (un DEM de millones de puntos con dem o reemplazar_datos) y
-# polilinea (desde_eje con decenas de miles de vértices, calculados dos veces: comprobación previa y escritura)
+# 1.28.0: cota_superficie con malla o alineamiento lee hasta 250000 puntos. 1.30.0 (réplica): inventario_dibujo (lee
+# todo el dibujo), superficie (un DEM de millones de puntos con dem o reemplazar_datos) y polilinea (desde_eje con
+# decenas de miles de vértices, calculados dos veces: comprobación previa y escritura)
 HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx",
-                       "inventario_dibujo", "superficie", "polilinea"}
+                       "cota_superficie", "inventario_dibujo", "superficie", "polilinea"}
 HERRAMIENTAS_ESCRITURA_SIN_SIMULAR = {"ejecutar_comando", "abrir_dibujo"}
 
 
@@ -249,7 +252,7 @@ def type_to_python(t: str):
 # Herramientas que viven en el puente y no en el plugin: se registran al arrancar, están disponibles aunque Civil 3D
 # esté cerrado y la sincronización con GET /tools nunca las quita (no están en known_tools).
 HERRAMIENTAS_LOCALES = {"buscar_api", "guardar_receta", "ejecutar_receta", "verificar_norma", "comprobar_pkt",
-                        "comparar_con_ortofoto", "comparar_inventarios"}
+                        "comparar_con_ortofoto", "optimizar_geometria", "comparar_inventarios"}
 
 
 async def buscar_api(consulta: str, limite: int = memoria_firma.LIMITE_POR_DEFECTO) -> str:
@@ -396,6 +399,59 @@ async def verificar_norma(norma: str, tipo_elemento: str, nombre: str, alineamie
 mcp.add_tool(verificar_norma)
 
 
+JsonOpcional = typing.Optional[typing.Union[list, dict, str]]
+
+
+async def optimizar_geometria(modo: str, superficie: str, velocidad_diseno: typing.Optional[float] = None,
+                              clasificacion: typing.Optional[str] = None, orografia: typing.Optional[str] = None,
+                              ubicacion: typing.Optional[str] = None, peralte_maximo: typing.Optional[float] = None,
+                              pavimentada: typing.Optional[bool] = None, altitud_msnm: typing.Optional[float] = None,
+                              cotas_msnm: typing.Optional[bool] = None, alineamiento: typing.Optional[str] = None,
+                              paso: typing.Optional[float] = None, desde: typing.Optional[float] = None,
+                              hasta: typing.Optional[float] = None, cota_inicio: typing.Optional[float] = None,
+                              cota_fin: typing.Optional[float] = None, controles: JsonOpcional = None,
+                              pendiente_maxima: typing.Optional[float] = None, puntos_paso: JsonOpcional = None,
+                              ruta: JsonOpcional = None, ruta_alineamiento: typing.Optional[str] = None,
+                              paso_malla: typing.Optional[float] = None, corredor_m: typing.Optional[float] = None,
+                              desvio_max_m: typing.Optional[float] = None, tolerancia_paso_m: typing.Optional[float] = None,
+                              despeje_lateral_m: typing.Optional[float] = None,
+                              ancho_plataforma: typing.Optional[float] = None, talud_corte: typing.Optional[float] = None,
+                              talud_relleno: typing.Optional[float] = None, costo_corte: typing.Optional[float] = None,
+                              costo_relleno: typing.Optional[float] = None, peso_balance: typing.Optional[float] = None,
+                              costo_por_metro: typing.Optional[float] = None, peso_guia: typing.Optional[float] = None,
+                              peso_incumplimiento: typing.Optional[float] = None,
+                              ahorro_minimo_pct: typing.Optional[float] = None, altura_max_m: typing.Optional[float] = None,
+                              esfuerzo: typing.Optional[str] = None, semilla: typing.Optional[int] = None,
+                              tiempo_max_s: typing.Optional[float] = None, pedido: typing.Optional[str] = None) -> str:
+    """Propone la geometría que MUEVE MENOS TIERRA con la DG-2018 (desde 1.28.0). SOLO LEE el dibujo: no crea nada.
+    modo='rasante': la rasante de un eje que ya existe ('alineamiento'; 'desde'/'hasta' opcionales), con la pendiente
+    máxima (T303.01), la K de visibilidad de parada (T303.02/T303.03 o F26-F31) y la visibilidad de adelantamiento
+    (T205.03 a T205.05); 'cota_inicio'/'cota_fin' (si no, en el terreno ±0,5 m) y 'controles' ([{pk, cota, tolerancia}]
+    o [{pk, cota_min, cota_max}]: un puente, un río, un cruce). Devuelve los PVI para crear_rasante.
+    modo='planta': el eje y su rasante desde UNA guía: 'puntos_paso' ([[x, y], ...], dos o más: el camino de menor costo
+    sobre el terreno, como una línea de ceros), 'ruta' ([[x, y], ...]: la ruta que traza el usuario, una vía existente o
+    una línea de ceros) o 'ruta_alineamiento' (un eje del dibujo con esa ruta); 'desvio_max_m' acota cuánto se aleja cada
+    PI de la ruta. Radios, tangentes y longitudes de la norma (como crear_alineamiento_desde_polilinea con
+    velocidad_diseno). Devuelve 'vertices' y 'radios_por_pi' para crear_alineamiento_desde_polilinea y los PVI.
+    Datos del proyecto (los de verificar_norma): velocidad_diseno, clasificacion, orografia, ubicacion, peralte_maximo,
+    pavimentada, altitud_msnm o cotas_msnm. SI FALTA UNO responde 'faltan' sin leer el dibujo: pregúntaselo al usuario.
+    La norma es BLANDA: 'alternativas.cumple' es la mejor que cumple todo lo que se puede cumplir; si otra que incumple
+    algo ahorra al menos 'ahorro_minimo_pct' % (15 por defecto), sale en 'alternativas.con_incumplimientos' con
+    'comparacion.incumplimientos_nuevos' y su referencia: díselo al usuario y que DECIDA él; nunca la apliques sin su
+    confirmación. Costos en m³ equivalentes: corte + relleno + 'peso_balance' × |corte − relleno| (+ 'costo_por_metro'
+    × longitud y el desvío de la ruta en planta), con la sección simplificada 'ancho_plataforma', 'talud_corte' y
+    'talud_relleno' (los supuestos usados salen en 'supuestos': díselos). 'esfuerzo' rapido, normal (por defecto) o alto.
+    Puede tardar hasta 'tiempo_max_s' (120 s por defecto). Argumentos directos (no dentro de 'args'); responde JSON.
+    Envía pedido con las palabras del usuario."""
+    inicio = time.perf_counter()
+    datos = {k: v for k, v in dict(locals()).items() if k != "inicio"}
+    salida = await optimizacion_herramienta.ejecutar_herramienta(_ejecutar, datos)
+    salida["ms_puente"] = int((time.perf_counter() - inicio) * 1000)
+    return _a_texto(salida)
+
+mcp.add_tool(optimizar_geometria)
+
+
 async def comprobar_pkt(ruta: str, lado: str = "ambos") -> dict:
     """Comprueba un subensamblaje de Subassembly Composer (.pkt, por ejemplo el que escribe generar_pkt) ejecutándolo
     con el motor de Composer, sin abrir su ventana: en los lados derecho e izquierdo (lado: ambos, derecha o izquierda)
@@ -477,7 +533,7 @@ async def comparar_con_ortofoto(modo: str, alineamiento: str, carpeta: str, desd
 mcp.add_tool(comparar_con_ortofoto)
 
 
-# ---------------------------------------------------------------------------------------------- inventarios (1.26.0)
+# ---------------------------------------------------------------------------------------------- inventarios (1.30.0)
 async def comparar_inventarios(referencia: str, replica: str, tolerancias: typing.Union[dict, str, None] = None,
                                ignorar: typing.Union[list, str, None] = None, ruta_salida: typing.Optional[str] = None,
                                max_diferencias: int = 50, pedido: typing.Optional[str] = None) -> str:
@@ -803,6 +859,94 @@ async def _crear_bordes_con_norma(nombre: str, parametros: list, datos: dict) ->
             base.cerrar()
 
 
+async def _interseccion_con_norma(nombre: str, parametros: list, datos: dict) -> dict:
+    """interseccion con vehiculo_diseno (1.29.0): valida los datos del proyecto (sin llamar al plugin si falta alguno),
+    lee la geometría con accion=proponer, elige los radios de cada esquina con las Tablas 502.02 o 502.04 de la DG-2018 y
+    vuelve a llamar al plugin con ellos: proponer (otra lectura) o crear (la única escritura, con sus reglas)."""
+    inicio = time.perf_counter()
+
+    def con_ms(salida: dict) -> dict:
+        salida["ms_puente"] = int((time.perf_counter() - inicio) * 1000)
+        return salida
+
+    args, proyecto = norma_interseccion.separar(datos)
+    if args.get("radio") is not None or args.get("esquinas") is not None:
+        return con_ms({"ok": False, "error": "Con los datos del proyecto el puente elige los radios de la DG-2018: no pases "
+                                             "'radio' ni 'esquinas'. Si el usuario quiere sus propios radios, llama sin los "
+                                             "datos del proyecto. No se llamó a Civil 3D."})
+    accion = norma_vial.normalizar(args.get("accion"))
+    if accion not in ("proponer", "crear"):
+        return con_ms({"ok": False, "error": f"accion '{args.get('accion')}' no existe con la norma: proponer o crear. "
+                                             "No se llamó a Civil 3D."})
+    pedido = args.get("pedido")
+    base = None
+    try:
+        try:
+            base = norma_vial.BaseNorma(norma_vial.localizar_base())
+            norma_interseccion.comprobar_tablas(base)
+            ctx, faltan = norma_interseccion.resolver(base, proyecto)
+        except norma_vial.ErrorNorma as e:
+            return con_ms({"ok": False, "error": str(e)})
+        if faltan:
+            return con_ms(norma_interseccion.respuesta_faltan(faltan))
+        dps, avisos_dp = {}, []
+        for clave, v in (("principal", ctx["velocidad"]), ("secundaria", ctx["velocidad_secundaria"])):
+            valor, aviso = norma_interseccion.dp(base, v)
+            dps[clave] = valor
+            if aviso:
+                avisos_dp.append(aviso)
+        lectura = {k: v for k, v in args.items() if k not in ("simular", "nombre", "estilo")}
+        lectura["accion"] = "proponer"
+        r_geo = await _ejecutar(nombre, _args_lectura(lectura, pedido), TIMEOUT_LECTURA)
+        if "error" in r_geo:
+            return con_tiempos(r_geo, int((time.perf_counter() - inicio) * 1000))
+        lecturas = {"interseccion_proponer": r_geo.get(CLAVE_ID_LOG)}
+        geometria = r_geo["resultado"] if isinstance(r_geo.get("resultado"), dict) else {}
+        faltan = norma_interseccion.faltan_esquinas(ctx, geometria)
+        if faltan:
+            return con_ms(norma_interseccion.respuesta_faltan(faltan))
+        propuesta = norma_interseccion.proponer(base, ctx, geometria)
+        if not propuesta["para_plugin"]:
+            propuesta["avisos"][:0] = avisos_dp
+            return con_ms({"ok": False, "error": "Ninguna esquina tiene radio de la DG-2018 (ver propuesta_norma.avisos). "
+                                                 "No se llamó a crear.",
+                           "propuesta_norma": norma_interseccion.bloque_propuesta(base, ctx, propuesta, dps, lecturas)})
+        # auditoría 1.27.0, C1: otra lectura con esos radios da el giro real entre los ejes en las conexiones (ejes
+        # curvos); si con él cambia la fila de alguna esquina, se elige otra vez y se lee una tercera vez (una sola)
+        lectura_radios = norma_interseccion.argumentos_plugin({**args, "accion": "proponer"}, propuesta, dps, ctx)
+        for k in ("simular", "nombre", "estilo"):
+            lectura_radios.pop(k, None)
+        r_prop = await _ejecutar(nombre, lectura_radios, TIMEOUT_LECTURA)
+        if "error" in r_prop:
+            return con_tiempos(r_prop, int((time.perf_counter() - inicio) * 1000))
+        lecturas["interseccion_proponer_radios"] = r_prop.get(CLAVE_ID_LOG)
+        if isinstance(r_prop.get("resultado"), dict):
+            reelegida = norma_interseccion.proponer(base, ctx, r_prop["resultado"])
+            if reelegida["para_plugin"] != propuesta["para_plugin"]:
+                propuesta = reelegida
+                lectura_radios = norma_interseccion.argumentos_plugin({**args, "accion": "proponer"}, propuesta, dps, ctx)
+                for k in ("simular", "nombre", "estilo"):
+                    lectura_radios.pop(k, None)
+                r_prop = await _ejecutar(nombre, lectura_radios, TIMEOUT_LECTURA)
+                lecturas["interseccion_proponer_giro_real"] = r_prop.get(CLAVE_ID_LOG)
+            else:
+                propuesta = reelegida
+        propuesta["avisos"][:0] = avisos_dp
+        bloque = norma_interseccion.bloque_propuesta(base, ctx, propuesta, dps, lecturas)
+        if accion == "proponer":
+            salida = con_tiempos(r_prop, int((time.perf_counter() - inicio) * 1000))
+            salida["propuesta_norma"] = bloque
+            return salida
+        final = norma_interseccion.argumentos_plugin(args, propuesta, dps, ctx)
+        r_final = await _ejecutar(nombre, final, _timeout_s(nombre, parametros, final))
+        salida = con_tiempos(r_final, int((time.perf_counter() - inicio) * 1000))
+        salida["propuesta_norma"] = bloque
+        return salida
+    finally:
+        if base is not None:
+            base.cerrar()
+
+
 # Herramientas del plugin que el puente amplía con los datos del proyecto de la DG-2018: nombre → (módulo, manejador).
 # Cada módulo publica CAMPOS (los parámetros que añade), PARAMETROS_OPCIONALES (parámetros del plugin que dejan de ser
 # obligatorios, con el texto que se añade a su descripción), PARAMETROS_NECESARIOS, DESCRIPCION, se_puede_ampliar,
@@ -812,6 +956,7 @@ AMPLIACIONES_NORMA = {
     "crear_alineamiento_desde_polilinea": (norma_eje, _crear_eje_con_norma),   # 1.19.0
     "aplicar_peralte": (norma_peralte, _aplicar_peralte_con_norma),             # 1.20.0
     "crear_bordes_calzada": (norma_bordes, _crear_bordes_con_norma),            # 1.21.0
+    "interseccion": (norma_interseccion, _interseccion_con_norma),             # 1.29.0
 }
 
 

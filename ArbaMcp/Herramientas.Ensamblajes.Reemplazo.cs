@@ -11,7 +11,7 @@ using Civ = Autodesk.Civil.DatabaseServices;
 namespace ArbaMcp
 {
     /// <summary>
-    /// B-7.1 (1.26.0): crear_ensamblaje con accion=reemplazar_pieza. Cambia piezas de ensamblajes que ya existen por otra de
+    /// B-7.1 (1.30.0): crear_ensamblaje con accion=reemplazar_pieza. Cambia piezas de ensamblajes que ya existen por otra de
     /// la paleta (ImportStockSubassembly) o de un PKT (ImportSACSubassembly), sin cuadros de diálogo: en obra se usó
     /// _AECCCHANGESUBASSEMBLY 17 veces con sus cuadros manejados por mensajes de Windows. Por cada pieza sustituida se
     /// importa una nueva ('&lt;ensamblaje&gt; - &lt;clase corta&gt;'), con el lado de la vieja (Subassembly.Side) y sus parámetros
@@ -55,8 +55,8 @@ namespace ArbaMcp
                         Id = IdTexto(idSub),
                         Nombre = sub.Name,
                         Clase = Seguro(() => sub.GeometryGenerator?.MacroOrClassName),
-                        Proyecto = Seguro(() => sub.GeometryGenerator?.ProjectOrAssemblyName),   // 1.26.0: la ruta del .pkt en las de Composer (por verificar)
-                        DeComposer = Seguro(() => sub.IsFromSubassemblyComposer, false),         // 1.26.0
+                        Proyecto = Seguro(() => sub.GeometryGenerator?.ProjectOrAssemblyName),   // 1.30.0: la ruta del .pkt en las de Composer (por verificar)
+                        DeComposer = Seguro(() => sub.IsFromSubassemblyComposer, false),         // 1.30.0
                         Lado = Lado(Seguro<object>(() => sub.Side)),
                         Grupo = Seguro(() => g.Name, ""),
                         GrupoIndice = gi,

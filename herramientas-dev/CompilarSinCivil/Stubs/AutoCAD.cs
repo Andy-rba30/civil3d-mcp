@@ -29,7 +29,10 @@ namespace Autodesk.AutoCAD.Geometry
         public double X { get; } public double Y { get; } public double Z { get; }
         public double DistanceTo(Point3d p) => 0;
         public Point2d Convert2d(Plane p) => new Point2d(X, Y);
+        public static Point3d Origin => new Point3d();   // 1.27.0 (red_tuberias)
     }
+    // 1.27.0 (red_tuberias): eje de un tubo para Network.AddLinePipe
+    public class LineSegment3d { public LineSegment3d(Point3d inicio, Point3d fin) { } }
     public class Plane { }
     // 1.13.0 (crear_secciones): vértices de una línea de muestreo nueva (SampleLine.Create)
     public class Point2dCollection : IEnumerable
@@ -113,6 +116,8 @@ namespace Autodesk.AutoCAD.DatabaseServices
         public void IntersectWith(Entity otra, Intersect modo, Point3dCollection puntos, IntPtr a, IntPtr b) { }
         public void IntersectWith(Entity otra, Intersect modo, Plane plano, Point3dCollection puntos, IntPtr a, IntPtr b) { }
     }
+    // 1.27.0 (red_tuberias): sólido 3D de un tubo (Part.Solid3dBody)
+    public class Solid3d : Entity { }
     public class Curve : Entity
     {
         public Point3d StartPoint => new Point3d();
@@ -136,18 +141,18 @@ namespace Autodesk.AutoCAD.DatabaseServices
         // 1.8.0 (crear_alineamiento_desde_polilinea): arcos (bulge) y plano de la polilínea
         public double GetBulgeAt(int i) => 0;
         public Vector3d Normal { get; set; }
-        public double Elevation { get; set; }   // 1.26.0 (polilinea): elevación de la polilínea 2D
+        public double Elevation { get; set; }   // 1.30.0 (polilinea): elevación de la polilínea 2D
     }
     public class Polyline2d : Curve { }
     public class Polyline3d : Curve, IEnumerable
     {
         public Polyline3d() { }
         public Polyline3d(Poly3dType tipo, Point3dCollection puntos, bool cerrada) { }
-        // 1.26.0 (polilinea): relectura (ids de los vértices y longitud)
+        // 1.30.0 (polilinea): relectura (ids de los vértices y longitud)
         public double Length => 0;
         public IEnumerator GetEnumerator() => new List<ObjectId>().GetEnumerator();
     }
-    // 1.26.0 (polilinea): vértice de una polilínea 3D (relectura del primer y el último punto)
+    // 1.30.0 (polilinea): vértice de una polilínea 3D (relectura del primer y el último punto)
     public class Vertex : Entity { }
     public class PolylineVertex3d : Vertex { public Point3d Position { get; set; } }
     public enum Poly3dType { SimplePoly }

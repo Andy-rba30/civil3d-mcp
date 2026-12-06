@@ -50,7 +50,7 @@ namespace ArbaMcp.Nucleo
     public enum SeleccionPieza { Pieza, Clase, Pkt }
 
     /// <summary>
-    /// B-7.1 (1.26.0): crear_ensamblaje con accion=reemplazar_pieza. Lectura y validación de los argumentos y elección de las
+    /// B-7.1 (1.30.0): crear_ensamblaje con accion=reemplazar_pieza. Lectura y validación de los argumentos y elección de las
     /// piezas. En obra se usó _AECCCHANGESUBASSEMBLY 17 veces con sus cuadros de diálogo para cambiar el bordillo por su
     /// versión nueva en todos los ensamblajes que lo usaban.
     /// </summary>
@@ -234,7 +234,7 @@ namespace ArbaMcp.Nucleo
     }
 
     /// <summary>
-    /// B-7.1 (1.26.0): lógica de accion=reemplazar_pieza que no depende de Civil 3D: elegir las piezas, nombrar la nueva,
+    /// B-7.1 (1.30.0): lógica de accion=reemplazar_pieza que no depende de Civil 3D: elegir las piezas, nombrar la nueva,
     /// decidir qué parámetros de la vieja se conservan y comprobar el ensamblaje releído.
     /// </summary>
     public static class ReemplazoPieza

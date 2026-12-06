@@ -7,7 +7,7 @@ using System.Reflection;
 namespace ArbaMcp.Nucleo
 {
     /// <summary>
-    /// 1.26.0: una operación de la definición de una superficie (Surface.Operations), leída y con un tipo en español.
+    /// 1.30.0: una operación de la definición de una superficie (Surface.Operations), leída y con un tipo en español.
     /// La usan inventario_dibujo (B-14.1), las acciones 'operaciones', 'quitar_operacion' y 'activar_operacion' de
     /// 'superficie' (B-8.3) y 'reemplazar_datos' (B-1.2).
     /// </summary>
@@ -51,7 +51,7 @@ namespace ArbaMcp.Nucleo
     }
 
     /// <summary>
-    /// 1.26.0: lectura de la definición de una superficie sin Civil 3D. El plugin pasa cada objeto de Surface.Operations
+    /// 1.30.0: lectura de la definición de una superficie sin Civil 3D. El plugin pasa cada objeto de Surface.Operations
     /// (por Count y el indexador: la colección no es enumerable en 2027) y este código lee por reflexión las propiedades
     /// confirmadas en el catálogo de memoria-firma: SurfaceOperation.Enabled, SurfaceOperationAddDEMFile.DEMFileName,
     /// SurfaceOperationAddPointFile.PointFileName, SurfaceOperationPasteSurface.SurfaceId,

@@ -12,7 +12,7 @@ using Civ = Autodesk.Civil.DatabaseServices;
 namespace ArbaMcp
 {
     /// <summary>
-    /// 1.26.0 (B-4.1): editar_rasante con mismo_objeto. Las acciones que calculan una lista de PVI nueva (reemplazar,
+    /// 1.30.0 (B-4.1): editar_rasante con mismo_objeto. Las acciones que calculan una lista de PVI nueva (reemplazar,
     /// anadir_pvi, quitar_pvi, mover_pvi, longitud_curva) reescriben el MISMO perfil en vez de crear otro: vacían sus
     /// entidades (ProfileEntityCollection.Clear o, con metodo = 'remove_at', RemoveAt desde la última) y vuelven a poner los
     /// PVI y las curvas con RellenarRasante, el mismo relleno que ConstruirRasante (crear una rasante nueva). El ObjectId y

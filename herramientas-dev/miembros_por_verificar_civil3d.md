@@ -1251,11 +1251,68 @@ los sustitutos de `CompilarSinCivil` no cambian.
 | comportamiento | Cada recorrido de `Baseline.BaselineRegions` devuelve objetos `BaselineRegion` nuevos (`ReferenceEquals` nunca coincide) | 2027 | `regiones` (renombrar, borrar) | observado en Civil 3D (validación 1.25.0, pasos 4 y preparación): por eso la región se reconoce por nombre y rango. `BaselineRegionCollection.Remove(BaselineRegion)` **existe y funciona** (borrar pasó de 3 a 2 regiones) |
 | comportamiento | Línea de comandos con una expresión LISP larga (`Document.SendStringToExecute`) | AutoCAD 2027 | `ejecutar_comando` (lisp) | 2066 caracteres (unos 2370 envuelta) no terminaron en 60 s; por partes de menos de ~800, bien. El límite de 2048 de `Comando.LimiteLineaLisp` está **por verificar** |
 
-## 1.26.0, bloque 1 (B-14.1): `inventario_dibujo` (escrita sin probar en Civil 3D)
+
+## 1.27.0 (`red_tuberias`: redes de tuberías por gravedad para alcantarillas), compilado contra las DLL reales
+
+Firmas leídas en `AeccDbMgd.dll` de Civil 3D 2027 con `InspectC3D` (metadatos, 05/12/2026). Compila contra las DLL
+reales. Verificados en Civil 3D 2027 el 05/12/2026 con la 1.27.0 (`informes/informe_validacion_127_20261205.md`) salvo lo que
+se indica.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `CivilDocument.GetPipeNetworkIds()` | 2027 | `red_tuberias` | verificado (05/12/2026) |
+| método | `Network.Create(CivilDocument, ref string)` (estático) | 2027 | `red_tuberias` (crear, crear_obras_desde_csv) | verificado (05/12/2026): conserva el nombre |
+| propiedad | `Network.PartsListId`, `PipePlanLayerId`, `StructurePlanLayerId`, `ReferenceSurfaceId`, `ReferenceAlignmentId` (escritura) | 2027 | `red_tuberias` (crear) | verificado (05/12/2026) |
+| método | `Network.AddLinePipe(ObjectId familia, ObjectId tamaño, LineSegment3d, ref ObjectId, bool applyRules)` | 2027 | `red_tuberias` (agregar_tubo) | verificado (05/12/2026): con `applyRules = false` el tubo queda con las cotas pedidas (diferencia 0) |
+| método | `Network.AddStructure(ObjectId familia, ObjectId tamaño, Point3d, double giro, ref ObjectId, bool applyRules)` | 2027 | `red_tuberias` (agregar_estructura) | verificado (05/12/2026) |
+| método | `Pipe.ConnectToStructure(ConnectorPositionType, ObjectId, bool force)` | 2027 | `red_tuberias` (agregar_estructura) | verificado (05/12/2026): sin forzar, estructura nula y cabezal; el tubo no se mueve |
+| propiedad | `Pipe.StartPoint`/`EndPoint` = puntos del **eje** del tubo (fondo = eje − alto interior / 2) | 2027 | `red_tuberias` | verificado (05/12/2026): el fondo medido en `Part.Solid3dBody` + `WallThickness` da 100,375 = 100,375 (Ø 0,90) y 99,5501 frente a 99,55 (marco 4,00 × 3,25 con pendiente 1 %: la cara extrema está inclinada) |
+| propiedad | `Pipe.InnerDiameterOrWidth`, `InnerHeight`, `CrossSectionalShape`, `Length2D`, `Length3D`, `Length2DCenterToCenter`, `Slope`, `StartStructureId`, `EndStructureId` | 2027 | `red_tuberias` (leer) | verificado (05/12/2026), en unidades del dibujo (m); `Slope` en tanto por uno |
+| propiedad | `Part.Name` (Part la vuelve a declarar **solo de lectura**); se escribe por `Civil.Entity.Name` | 2027 | `red_tuberias` | verificado (05/12/2026): los tubos y estructuras quedan con el nombre pedido |
+| propiedad | `PartsList.PartFamilyCount` + `PartsList[int]`, `PartFamily.PartSizeCount` + `PartFamily[int]` (no enumerables, L-029) | 2027 | `red_tuberias` | verificado (05/12/2026) |
+| propiedad | `PartFamily.Description`, `Domain`, `PartType`, `SweptShape`; `PartSize.SizeDataRecord` | 2027 | `red_tuberias` | verificado (05/12/2026) |
+| método | `PartDataRecord.GetDataFieldBy(PartContextType)` con `PipeInnerDiameter` (401), `PipeInnerHeight` (402), `PipeInnerWidth` (403); `PartDataField.Value` y `Units` | 2027 | `red_tuberias` | verificado (05/12/2026): `Units` = mm en el catálogo métrico; se convierte a m |
+| propiedad | `StylesRoot.PartsListSet` (`PartsListCollection`, enumerable como las demás colecciones de estilos; si no, Count e indexador) | 2027 | `red_tuberias` | verificado (05/12/2026) |
+| propiedad | `Structure.Location`, `Rotation`, `RimElevation`, `SumpElevation`, `GetConnectedPipeNames()` | 2027 | `red_tuberias` (leer) | verificado (05/12/2026) |
+| enumerado | `DomainType`: Pipe = 1, Structure = 2; `PartType`: Pipe = 10, StructNull = 101, StructJunction = 102, StructInletOutlet = 103; `SweptShapeType`: Circular = 2, Rectangular = 3; `ConnectorPositionType`: Start = 1, End = 2 | 2027 | `red_tuberias` | valores leídos en la DLL |
+| comportamiento | `PartSize` leído como `Civil.DBObject.Name` da el nombre en inglés («900 mm Concrete Pipe») y `Part.PartSizeName` del tubo creado, el del catálogo en español («900 mm Tubería de hormigón») | 2027 | `red_tuberias` | observado (05/12/2026); por eso la simulación y la escritura pueden nombrar distinto el mismo tamaño |
+| comportamiento | `Structure.Location.Z` de una estructura nula o de un cabezal: Civil 3D la recalcula (borde) al conectar; no se usa para las cotas | 2027 | `red_tuberias` | observado (05/12/2026) |
+
+
+## 1.28.0: `cota_superficie` con muchos puntos (escrita sin probar en Civil 3D)
+
+No hay miembros nuevos: se reutilizan los que el plugin ya usaba, pero de otra forma (miles de llamadas en una sola
+lectura y sin error por los puntos de fuera). Lo que hay que confirmar con `VALIDACION_128.md`:
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `Surface.FindElevationAtXY(double, double)` llamado hasta 250000 veces en una transacción; fuera de la superficie (dentro de la extensión, en un hueco) lanza y el plugin lo cuenta como `null` | 2027 | `cota_superficie` (puntos, malla, alineamiento) | ya usado (un punto); por verificar el tiempo (se espera del orden de 10 s para 250000) y que una excepción por punto no ralentice demasiado una malla con huecos |
+| método | `Surface.GetGeneralProperties()` (`MinimumCoordinateX/Y`, `MaximumCoordinateX/Y`) como filtro previo: lo que cae fuera no se pregunta | 2027 | `cota_superficie` | ya usado en `extension_superficie` |
+| método | `Alignment.PointLocation(estación, desplazamiento, ref x, ref y)` con desplazamientos distintos de 0 en cada progresiva | 2027 | `cota_superficie` (alineamiento) | ya usado en `pk_a_punto`; por verificar el signo (negativo a la izquierda) |
+
+## 1.29.0: `interseccion` (escrita sin probar en Civil 3D)
+
+Firmas confirmadas en el catálogo de `memoria-firma` (consulta con `buscar_api`, 30/11/2026); el comportamiento, **por
+verificar** con `VALIDACION_129.md` (paso 0 primero). El catálogo no trae los valores de `CurbReturnCurveGroupType`: el
+plugin los elige por su nombre (`Interseccion.ElegirTipoCurva`) y `tipo_curva_api` lo fuerza.
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `Alignment.CreateConnectedAlignment(string alignmentName, ObjectId siteId, ObjectId layerId, ObjectId styleId, ObjectId labelSetId, ConnectedAlignmentParams p)` (estático, devuelve `ObjectId`) | 2027 | `interseccion` (crear) | confirmado en el catálogo; por verificar. Desde la auditoría (I6) se pasa el conjunto de etiquetas de alineamiento de la configuración (`ConjuntoEtiquetasPorDefecto`, ya validado), no `ObjectId.Null` |
+| clase | `ConnectedAlignmentParams()`: `IncomingParentAlignmentId`, `IncomingParentAlignmentStation`, `OutgoingParentAlignmentId`, `OutgoingParentAlignmentStation`, `OffsetIn`, `OffsetOut`, `CurveGroupType`, `CurveRadius`, `ArcInRadius`, `ArcMiddleRadius`, `ArcOutRadius`, `ArcInLength`, `ArcOutLength` (lectura y escritura) | 2027 | `interseccion` (crear) | confirmado en el catálogo; por verificar: qué es la progresiva (se pasa la del punto de tangencia) y el signo de `OffsetIn`/`OffsetOut` (por defecto negativo a la izquierda del avance de las progresivas, como `CreateOffsetAlignment`; `convencion_desplazamiento` = circulacion o sin_signo si el paso 0 dice otra cosa; el plugin lo mide antes de confirmar) |
+| enum | `Autodesk.Civil.CurbReturnCurveGroupType` | 2027 | `interseccion` (crear, listar) | valores **por verificar** (`Enum.GetNames`, paso 0.a) |
+| propiedad | `Alignment.IsConnectedAlignment`, `Alignment.ConnectedAlignmentInfo` (`IncomingParentAlignmentId`, `OutgoingParentAlignmentId`, `OffsetIn`, `OffsetOut`, `CurveGroupType`) | 2027 | `interseccion` (crear, listar) | confirmados en el catálogo; por verificar |
+| clase | `ConnectedAlignmentArcInfo.CurveRadius`; `ConnectedAlignmentCCCInfo.ArcInRadius`, `ArcMiddleRadius`, `ArcOutRadius`, `ArcInLength`, `ArcOutLength` | 2027 | `interseccion` (relectura) | confirmados en el catálogo; por verificar que `ConnectedAlignmentInfo` devuelve esas subclases |
+| propiedad | `Alignment.SiteId` | 2027 | `interseccion` (crear: el sitio del eje principal) | confirmado en el catálogo; por verificar |
+| — | `Entity.IntersectWith`, `Alignment.StationOffset`, `Alignment.PointLocation`, `Profile.ElevationAt`, `Profile.CreateByLayout`, `ProfilePVICollection.AddPVI`, `Civil.Entity.Description` | 2027 | `interseccion` | ya ejecutados en otras herramientas |
+| propiedad | `Alignment.SuperelevationCurves` (`StartStation`, `EndStation`) para saber si un eje tiene peralte en el cruce | 2027 | `interseccion` (perfil de los acuerdos y 502.12) | ya leído por `listar_peralte` |
+| propiedad | `AlignmentEntity.SubEntityCount`, `AlignmentEntity[int]`, `AlignmentSubEntityArc.Radius` y `Delta` en un acuerdo | 2027 | `interseccion` (comprobación antes de confirmar: radios y giro) | ejecutados en `listar_pis`; por verificar en un alineamiento conectado (auditoría, I7) |
+
+## 1.30.0, bloque 1 (B-14.1): `inventario_dibujo` (escrita sin probar en Civil 3D)
 
 Con `memoria-firma` en la sesión (commit `61fb12a`): cada miembro se buscó en `catalogo/catalogo_c3d2027.sqlite` (generado
 el 31/10/2026 de las DLL de Civil 3D 2027). Están **en el catálogo**, pero siguen **por verificar** en Civil 3D con
-`VALIDACION_126_REPLICA.md`. Las propiedades de las operaciones se leen por reflexión (`ArbaMcp.Nucleo.OperacionesSuperficie`):
+`VALIDACION_130.md`. Las propiedades de las operaciones se leen por reflexión (`ArbaMcp.Nucleo.OperacionesSuperficie`):
 si una no existe, el campo queda vacío y no falla. Ningún miembro nuevo con enlace directo: los sustitutos de
 `CompilarSinCivil` no cambian.
 
@@ -1270,9 +1327,9 @@ si una no existe, el campo queda vacío y no falla. Ningún miembro nuevo con en
 | método | `Profile.ElevationAt(double)` en un perfil de superficie (EG), en progresivas repartidas | 2027 | `inventario_dibujo` (`muestras`) | ya usado en `pk_a_punto`; por verificar en EG |
 | método | `TinVolumeSurface.GetVolumeProperties()` y `CutFactor`/`FillFactor` (lectura) | 2027 | `inventario_dibujo` (`volumen`) | ya usados en `calcular_volumenes` (validados con la 1.14.0) |
 
-## 1.26.0, bloque 6 (B-4.1): `editar_rasante` con `mismo_objeto` (escrita sin probar en Civil 3D)
+## 1.30.0, bloque 6 (B-4.1): `editar_rasante` con `mismo_objeto` (escrita sin probar en Civil 3D)
 
-Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos R).
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en Civil 3D (`VALIDACION_130.md`, pasos R).
 
 | Tipo | Firma | En el catálogo | Herramienta | Estado |
 |---|---|---|---|---|
@@ -1285,9 +1342,9 @@ Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en
 | enumerado | `Autodesk.Civil.DatabaseServices.ProfileType` (texto de `ToString()`) | el tipo sí, los valores no | `editar_rasante` | valores leídos en `AeccDbMgd.dll` con `InspectC3D` (02/12/2026): `EG` = 0, `FG` = 1, `Superimposed` = 2, `File` = 3, `CorridorFeature` = 4, `OffsetProfile` = 6, `CurbReturnProfile` = 7. Se rechazan `EG` y los derivados (`Superimposed`, `CorridorFeature`, `OffsetProfile`); `FG` por el camino de la 1.25.0 o en el mismo objeto; los demás solo con `mismo_objeto`. El tipo de los «Niveles ajustados» de Vehicle Tracking, sin ver |
 | propiedad | `ObjectId.Handle` (AutoCAD) | — | `editar_rasante` (relectura del handle) | API estable, ya usada en el plugin |
 
-## 1.26.0, bloque 7 (B-7.1): `crear_ensamblaje` con `accion=reemplazar_pieza` (escrita sin probar en Civil 3D)
+## 1.30.0, bloque 7 (B-7.1): `crear_ensamblaje` con `accion=reemplazar_pieza` (escrita sin probar en Civil 3D)
 
-Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos N).
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; ninguno probado en Civil 3D (`VALIDACION_130.md`, pasos N).
 
 | Miembro | Firma (catálogo `memoria-firma`) | Confirmado en el catálogo | Estado | Qué hay que verificar |
 |---|---|---|---|---|
@@ -1301,10 +1358,10 @@ Ya usados antes y sin cambios: `SubassemblyCollection.ImportStockSubassembly` / 
 `Param*.Value`, `AssemblyGroup.GetSubassemblyIds`, `Assembly.Location`, `ObjectId.IsErased` (AutoCAD, estable). Los cuatro
 nuevos están en `herramientas-dev/CompilarSinCivil/Stubs/Civil3D.cs`. Ningún valor de enumerado nuevo.
 
-## 1.26.0, bloques 2 y 4 (B-1.1, B-1.2, B-8.1, B-8.2, B-8.3, B-5.2): acciones nuevas de `superficie` (escrita sin probar en Civil 3D)
+## 1.30.0, bloques 2 y 4 (B-1.1, B-1.2, B-8.1, B-8.2, B-8.3, B-5.2): acciones nuevas de `superficie` (escrita sin probar en Civil 3D)
 
 Confirmados en el catálogo de `memoria-firma` el 02/12/2026 y añadidos a los sustitutos; todos **por verificar** en Civil 3D
-(`VALIDACION_126_REPLICA.md`, pasos S).
+(`VALIDACION_130.md`, pasos S).
 
 | Miembro | Firma (catálogo) | En el catálogo | Estado | Usado en |
 |---|---|---|---|---|
@@ -1331,9 +1388,9 @@ Confirmados en el catálogo de `memoria-firma` el 02/12/2026 y añadidos a los s
 
 Valores de enumerados: no se usa ninguno nuevo (`SurfaceBoundaryType` sigue con `Outer`, `Hide` y `Show`, por nombre).
 
-## 1.26.0, bloque 5 (B-5.1): herramienta `polilinea` (escrita sin probar en Civil 3D)
+## 1.30.0, bloque 5 (B-5.1): herramienta `polilinea` (escrita sin probar en Civil 3D)
 
-Confirmados en el catálogo de `memoria-firma` el 02/12/2026; los nuevos, **por verificar** en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos P).
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; los nuevos, **por verificar** en Civil 3D (`VALIDACION_130.md`, pasos P).
 
 | Firma | Confirmado en el catálogo | Estado |
 |---|---|---|
@@ -1355,9 +1412,9 @@ Confirmados en el catálogo de `memoria-firma` el 02/12/2026; los nuevos, **por 
 Sustitutos añadidos en `herramientas-dev/CompilarSinCivil/Stubs/AutoCAD.cs`: `Polyline.Elevation`, `Polyline3d.Length` e
 `IEnumerable`, `Vertex` y `PolylineVertex3d.Position`.
 
-## 1.26.0, bloque 3 (B-3.1 a B-3.3): ejes con clotoides y LandXML con espirales y sin cuadro (escrita sin probar en Civil 3D)
+## 1.30.0, bloque 3 (B-3.1 a B-3.3): ejes con clotoides y LandXML con espirales y sin cuadro (escrita sin probar en Civil 3D)
 
-Confirmados en el catálogo de `memoria-firma` el 02/12/2026; todos **por verificar** en Civil 3D (`VALIDACION_126_REPLICA.md`, pasos E). Los valores
+Confirmados en el catálogo de `memoria-firma` el 02/12/2026; todos **por verificar** en Civil 3D (`VALIDACION_130.md`, pasos E). Los valores
 de los enumerados, que el catálogo no trae, se leyeron en la DLL real con `InspectC3D` (metadatos, sin ejecutar Civil 3D), como en la 1.25.0.
 
 | Tipo | Miembro (firma) | Confirmado en el catálogo | Dónde se usa | Estado |

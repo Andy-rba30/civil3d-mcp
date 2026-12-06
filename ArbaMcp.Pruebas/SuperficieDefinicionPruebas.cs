@@ -9,7 +9,7 @@ using Xunit;
 namespace ArbaMcp.Pruebas
 {
     /// <summary>
-    /// 1.26.0 (B-1.1, B-1.2, B-8.1 a B-8.3 y B-5.2): acciones nuevas de la herramienta superficie (dem, reemplazar_datos,
+    /// 1.30.0 (B-1.1, B-1.2, B-8.1 a B-8.3 y B-5.2): acciones nuevas de la herramienta superficie (dem, reemplazar_datos,
     /// elevar, operaciones, quitar_operacion, activar_operacion y contorno con vértices), lo que se decide sin Civil 3D.
     /// </summary>
     public class SuperficieDefinicionPruebas

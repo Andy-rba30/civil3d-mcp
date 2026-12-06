@@ -20,15 +20,15 @@ namespace ArbaMcp.Nucleo
         public double? Radio;
         public string Giro;
         public double Longitud;
-        /// <summary>1.26.0: espiral: radios de inicio y fin (null = infinito, «INF»: el extremo que toca una recta).</summary>
+        /// <summary>1.30.0: espiral: radios de inicio y fin (null = infinito, «INF»: el extremo que toca una recta).</summary>
         public double? RadioInicio, RadioFin;
-        /// <summary>1.26.0: el PI del elemento (de la espiral o del arco), si el archivo lo trae.</summary>
+        /// <summary>1.30.0: el PI del elemento (de la espiral o del arco), si el archivo lo trae.</summary>
         public Punto2? Pi;
-        /// <summary>1.26.0: espiral: spiType («clothoid»...).</summary>
+        /// <summary>1.30.0: espiral: spiType («clothoid»...).</summary>
         public string TipoEspiral;
     }
 
-    /// <summary>1.26.0: un PVI de un ProfAlign tal como va en el archivo: PVI, ParaCurve, CircCurve o UnsymParaCurve.</summary>
+    /// <summary>1.30.0: un PVI de un ProfAlign tal como va en el archivo: PVI, ParaCurve, CircCurve o UnsymParaCurve.</summary>
     public sealed class PviLandXml
     {
         public const string Pvi = "PVI", Parabola = "ParaCurve", Circular = "CircCurve", Asimetrica = "UnsymParaCurve";
@@ -43,12 +43,12 @@ namespace ArbaMcp.Nucleo
     {
         public string Nombre;
         public List<PviEditable> Pvis = new List<PviEditable>();
-        /// <summary>1.26.0: los mismos PVI con el tipo de su curva (para exportar e importar sin perder la circular o la asimétrica).</summary>
+        /// <summary>1.30.0: los mismos PVI con el tipo de su curva (para exportar e importar sin perder la circular o la asimétrica).</summary>
         public List<PviLandXml> Elementos = new List<PviLandXml>();
     }
 
     /// <summary>
-    /// 1.26.0 (B-3.2): un eje de LandXML pasado a PI, como lo crea crear_alineamiento_desde_polilinea: los vértices (inicio,
+    /// 1.30.0 (B-3.2): un eje de LandXML pasado a PI, como lo crea crear_alineamiento_desde_polilinea: los vértices (inicio,
     /// PI y fin), el radio de cada PI (0 = sin curva) y sus espirales. Motivo != null si no se puede pasar.
     /// </summary>
     public sealed class EjeEnPis
@@ -77,7 +77,7 @@ namespace ArbaMcp.Nucleo
         public List<PerfilLandXml> Perfiles = new List<PerfilLandXml>();
         public List<string> Avisos = new List<string>();
         public double MinX = double.MaxValue, MinY = double.MaxValue, MaxX = double.MinValue, MaxY = double.MinValue;
-        /// <summary>1.26.0: el eje pasado a PI (solo si tiene espirales; null si no las tiene).</summary>
+        /// <summary>1.30.0: el eje pasado a PI (solo si tiene espirales; null si no las tiene).</summary>
         public EjeEnPis EnPis;
         public bool TieneEspirales => Elementos.Any(e => e.Tipo == "Spiral");
 
@@ -111,7 +111,7 @@ namespace ArbaMcp.Nucleo
     /// número de puntos y caras: no se importan). LandXML da las coordenadas como «norte este»: aquí ya salen como
     /// (x = este, y = norte). Sin Civil 3D; el plugin crea cada eje con Alignment.Create + AddFixedLine/AddFixedCurve y
     /// relee su longitud.
-    /// 1.26.0 (B-3.2 y B-3.3): lee las espirales (Spiral) y pasa a PI + radio + espirales los ejes que las tienen
+    /// 1.30.0 (B-3.2 y B-3.3): lee las espirales (Spiral) y pasa a PI + radio + espirales los ejes que las tienen
     /// (EnPis, ConvertirAPis: recta–espiral–curva–espiral–recta y recta–curva–recta), que el plugin crea como
     /// crear_alineamiento_desde_polilinea; y escribe LandXML 1.2 (Escribir) para exportar sin el cuadro de LANDXMLOUT.
     /// </summary>
@@ -176,7 +176,7 @@ namespace ArbaMcp.Nucleo
                         else if (el.Tipo == "Line") el.Longitud = Atributo(g, "length", el.Inicio.DistanciaA(el.Fin));
                         else if (el.Tipo == "Spiral")
                         {
-                            // 1.26.0 (B-3.2): la espiral con sus radios (INF = recta), sentido, tipo y su PI si viene
+                            // 1.30.0 (B-3.2): la espiral con sus radios (INF = recta), sentido, tipo y su PI si viene
                             el.Longitud = Atributo(g, "length", el.Inicio.DistanciaA(el.Fin));
                             el.RadioInicio = RadioEspiral(g, "radiusStart");
                             el.RadioFin = RadioEspiral(g, "radiusEnd");
@@ -247,7 +247,7 @@ namespace ArbaMcp.Nucleo
             return TablaPi.EsRecta(v) ? (double?)null : v;
         }
 
-        // ------------------------------------------------------------------ 1.26.0 (B-3.2): de elementos a PI
+        // ------------------------------------------------------------------ 1.30.0 (B-3.2): de elementos a PI
         /// <summary>Tolerancia al comprobar que el archivo es coherente con la clotoide calculada (tangentes y radios), en m.</summary>
         public const double ToleranciaGeometria = 0.01;
 
@@ -361,7 +361,7 @@ namespace ArbaMcp.Nucleo
             return null;
         }
 
-        // ------------------------------------------------------------------ 1.26.0 (B-3.3): escritura de LandXML 1.2
+        // ------------------------------------------------------------------ 1.30.0 (B-3.3): escritura de LandXML 1.2
         public const string EspacioNombres = "http://www.landxml.org/schema/LandXML-1.2";
 
         /// <summary>Número para el archivo: hasta 8 decimales, punto decimal.</summary>
@@ -479,7 +479,7 @@ namespace ArbaMcp.Nucleo
         }
 
         /// <summary>
-        /// 1.26.0 (B-3.3): el sentido de una espiral desde su inicio, su PI y su fin («cw» si gira a la derecha); null si
+        /// 1.30.0 (B-3.3): el sentido de una espiral desde su inicio, su PI y su fin («cw» si gira a la derecha); null si
         /// falta el PI o los tres puntos están alineados.
         /// </summary>
         public static string GiroDeEspiral(Punto2 inicio, Punto2? pi, Punto2 fin)
@@ -492,7 +492,7 @@ namespace ArbaMcp.Nucleo
         }
 
         /// <summary>
-        /// 1.26.0 (B-3.3): completa el sentido de las espirales que no lo tienen con el del arco de al lado (el de antes o
+        /// 1.30.0 (B-3.3): completa el sentido de las espirales que no lo tienen con el del arco de al lado (el de antes o
         /// el de después). Devuelve cuántas quedaron sin sentido.
         /// </summary>
         public static int CompletarGiroDeEspirales(IList<ElementoLandXml> elementos)

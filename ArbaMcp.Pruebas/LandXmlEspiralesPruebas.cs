@@ -8,7 +8,7 @@ using Xunit;
 namespace ArbaMcp.Pruebas
 {
     /// <summary>
-    /// 1.26.0 (B-3.2 y B-3.3): LandXML con espirales. Lectura de Spiral, paso de los elementos a PI + radio + espirales
+    /// 1.30.0 (B-3.2 y B-3.3): LandXML con espirales. Lectura de Spiral, paso de los elementos a PI + radio + espirales
     /// (el constructor de crear_alineamiento_desde_polilinea) y escritura de LandXML 1.2 con ida y vuelta: escribir →
     /// LandXml.Leer → los mismos elementos. Ejes genéricos (Eje 1...), sin datos reales.
     /// </summary>
@@ -59,7 +59,7 @@ namespace ArbaMcp.Pruebas
             var plan = Plan();
             var eje = EjeDelPlan(plan, "Eje 1");
             var recta = new AlineamientoLandXml { Nombre = "Eje 2", Longitud = 50, Elementos = { new ElementoLandXml { Tipo = "Line", Inicio = new Punto2(0, 0), Fin = new Punto2(30, 40), Longitud = 50 } } };
-            string xml = LandXml.Escribir(new[] { eje, recta }, "Meters", new DateTime(2026, 12, 2, 10, 30, 0), "1.26.0");
+            string xml = LandXml.Escribir(new[] { eje, recta }, "Meters", new DateTime(2026, 12, 2, 10, 30, 0), "1.30.0");
             Assert.Contains("http://www.landxml.org/schema/LandXML-1.2", xml);
             Assert.Contains("spiType=\"clothoid\"", xml);
             Assert.Contains("radiusStart=\"INF\"", xml);
@@ -129,7 +129,7 @@ namespace ArbaMcp.Pruebas
         [Fact]
         public void EnPiesSeEscribeImperial()
         {
-            string xml = LandXml.Escribir(new List<AlineamientoLandXml>(), "Feet", DateTime.Now, "1.26.0");
+            string xml = LandXml.Escribir(new List<AlineamientoLandXml>(), "Feet", DateTime.Now, "1.30.0");
             Assert.Contains("<Imperial", xml);
             Assert.Contains("linearUnit=\"foot\"", xml);
             Assert.Empty(LandXml.Leer(xml).Alineamientos);

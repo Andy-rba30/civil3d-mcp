@@ -8,7 +8,7 @@ using Xunit;
 
 namespace ArbaMcp.Pruebas
 {
-    /// <summary>1.26.0 (B-4.1): editar_rasante con mismo_objeto (perfil reescrito en el mismo objeto).</summary>
+    /// <summary>1.30.0 (B-4.1): editar_rasante con mismo_objeto (perfil reescrito en el mismo objeto).</summary>
     public class RasanteMismoObjetoPruebas
     {
         private static JsonElement J(string json) { using (var d = JsonDocument.Parse(json)) return d.RootElement.Clone(); }
