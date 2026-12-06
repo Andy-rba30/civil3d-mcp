@@ -581,7 +581,9 @@ def optimizar(base: n.BaseNorma, ctx: dict, s: list, zt: list, lim: dict, op: di
         t0 = time.perf_counter()
         mejores, agotado = [], False
         for lam in (0.0, 0.25, -0.25):
-            queda = presupuesto * 0.6 - (time.perf_counter() - t0)
+            # la etapa 1 deja un 40 % para afinar, pero solo si ya hay algo que afinar: sin ninguna rasante todavía, ese
+            # 40 % se perdía y, en una PC lenta, la búsqueda se rendía antes de agotar su tiempo (validación 1.28.0, N3)
+            queda = presupuesto * (0.6 if mejores else 1.0) - (time.perf_counter() - t0)
             if queda <= 0.2:
                 agotado = True
                 break
