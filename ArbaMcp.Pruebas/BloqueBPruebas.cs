@@ -13,6 +13,48 @@ namespace ArbaMcp.Pruebas
         private static JsonElement J(string json) { using (var d = JsonDocument.Parse(json)) return d.RootElement.Clone(); }
 
         [Fact]
+        public void RehacerConservaElNombreDeLaRegionVieja()
+        {
+            // Validación de la 1.25.0 (F13): el plan sin R02 dejaba la R03 llamada R02
+            var viejas = new Dictionary<string, string> { ["R01"] = "R01", ["R03"] = "R03", ["0"] = "R01", ["2"] = "R03" };
+            var p = PlanRegiones.Leer(J("[{\"region_vieja\":\"R01\",\"desde\":0,\"hasta\":277},{\"region_vieja\":\"2\",\"desde\":554,\"hasta\":831}]"), true);
+            Assert.Equal(new[] { "R01", "R02" }, p.Select(t => t.Nombre));
+            PlanRegiones.ConservarNombresViejos(p, rv => viejas[rv]);
+            Assert.Equal(new[] { "R01", "R03" }, p.Select(t => t.Nombre));
+
+            // Una región nueva toma el R0x libre más bajo; un nombre pedido manda; dos tramos de la misma vieja: solo el primero
+            var q = PlanRegiones.Leer(J("[{\"region_vieja\":\"R03\",\"desde\":0,\"hasta\":10},{\"desde\":10,\"hasta\":20,\"ensamblaje\":\"A\"},"
+                + "{\"region_vieja\":\"R03\",\"desde\":20,\"hasta\":30},{\"region_vieja\":\"R01\",\"desde\":30,\"hasta\":40,\"nombre\":\"Final\"}]"), true);
+            PlanRegiones.ConservarNombresViejos(q, rv => viejas[rv]);
+            Assert.Equal(new[] { "R03", "R01", "R02", "Final" }, q.Select(t => t.Nombre));
+            Assert.Equal(q.Select(t => t.Nombre).Count(), q.Select(t => t.Nombre).Distinct().Count());
+
+            // 'objetivos' cuenta los del plan y 'objetivos_copiados' los de la región vieja
+            p[0].ObjetivosCopiados = 2;
+            var d = p[0].ComoDiccionario();
+            Assert.Equal(0, d["objetivos"]);
+            Assert.Equal(2, d["objetivos_copiados"]);
+
+            // Auditoría de la 1.25.0 (H2): solo cuentan los parámetros con algún objetivo (GetTargets da todos)
+            Assert.Equal(2, PlanRegiones.ConObjetivo(new[] { 0, 1, 0, 2, 0, 0 }));
+            Assert.Equal(0, PlanRegiones.ConObjetivo(new[] { 0, 0, 0, 0, 0, 0 }));
+            Assert.Equal(0, PlanRegiones.ConObjetivo(null));
+        }
+
+        [Fact]
+        public void LaRegionSeReconocePorNombreYRangoNoPorReferencia()
+        {
+            // Validación de la 1.25.0 (F3): cada recorrido de BaselineRegions da objetos nuevos
+            var lista = new List<(string, double, double)> { ("R01", 0, 277), ("R02", 277, 554), ("R03", 554, 831.3274) };
+            Assert.Equal(1, PlanRegiones.IndiceRegion(lista, "R02", 277, 554));
+            Assert.Equal(2, PlanRegiones.IndiceRegion(lista, "R03", 554, 831.3274));
+            Assert.Equal(-1, PlanRegiones.IndiceRegion(lista, "R02", 277, 600));
+            // Dos regiones con el mismo nombre se distinguen por el rango
+            var repetidas = new List<(string, double, double)> { ("Región 1", 0, 100), ("Región 1", 100, 200) };
+            Assert.Equal(1, PlanRegiones.IndiceRegion(repetidas, "Región 1", 100, 200));
+        }
+
+        [Fact]
         public void DividirNombraLaSiguienteRegionLibre()
         {
             Assert.Equal("R02", PlanRegiones.Siguiente("R01", new[] { "R01" }));

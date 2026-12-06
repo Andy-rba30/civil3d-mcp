@@ -106,6 +106,27 @@ namespace ArbaMcp.Nucleo
         public static double Grados(double rad) => rad * 180.0 / Math.PI;
 
         /// <summary>Radio por defecto: debe ser un número mayor que 0.</summary>
+        /// <summary>
+        /// Validación de la 1.25.0 (F5): 'radio' solo hace falta si hay algún PI intermedio (tres vértices o más); con dos
+        /// vértices el eje es una recta y antes se exigía igual.
+        /// </summary>
+        public static void ComprobarRadioNecesario(bool hayRadio, int numeroVertices)
+        {
+            if (!hayRadio && numeroVertices > 2)
+                throw new ArgumentException("Falta el parámetro 'radio' (radio por defecto de las curvas, > 0): la polilínea tiene " + (numeroVertices - 2)
+                    + " PI intermedio" + (numeroVertices == 3 ? "" : "s") + ". Solo con dos vértices (una recta) se puede omitir.");
+        }
+
+        /// <summary>
+        /// Radio por defecto para Planificar: el pedido o, sin radio y con dos vértices (sin PI, así que no se usa), 1.
+        /// Planificar sigue exigiendo un radio > 0; ComprobarRadioNecesario ya rechazó la falta de radio con PI.
+        /// </summary>
+        public static double RadioParaPlan(bool hayRadio, double radio, int numeroVertices)
+        {
+            ComprobarRadioNecesario(hayRadio, numeroVertices);
+            return hayRadio ? radio : 1.0;
+        }
+
         public static void ValidarRadio(double radio)
         {
             if (double.IsNaN(radio) || double.IsInfinity(radio) || radio <= 0)

@@ -27,9 +27,9 @@ import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
 import ortofoto  # 1.25.0: comparar_con_ortofoto (herramienta local del puente, con Pillow)
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
-import optimizacion_herramienta  # 1.26.0: optimizar_geometria (rasante y planta que mueven menos tierra, con la DG-2018)
+import optimizacion_herramienta  # 1.28.0: optimizar_geometria (rasante y planta que mueven menos tierra, con la DG-2018)
 
-__version__ = "1.26.0"
+__version__ = "1.28.0"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
@@ -74,7 +74,7 @@ TIMEOUT_LECTURA = 30
 TIMEOUT_ESCRITURA = 120
 TIMEOUT_LARGO = 300
 HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx",
-                       "cota_superficie"}  # 1.26.0: con malla o alineamiento lee hasta 250000 puntos
+                       "cota_superficie"}  # 1.28.0: con malla o alineamiento lee hasta 250000 puntos
 HERRAMIENTAS_ESCRITURA_SIN_SIMULAR = {"ejecutar_comando", "abrir_dibujo"}
 
 
@@ -418,7 +418,7 @@ async def optimizar_geometria(modo: str, superficie: str, velocidad_diseno: typi
                               ahorro_minimo_pct: typing.Optional[float] = None, altura_max_m: typing.Optional[float] = None,
                               esfuerzo: typing.Optional[str] = None, semilla: typing.Optional[int] = None,
                               tiempo_max_s: typing.Optional[float] = None, pedido: typing.Optional[str] = None) -> str:
-    """Propone la geometría que MUEVE MENOS TIERRA con la DG-2018 (desde 1.26.0). SOLO LEE el dibujo: no crea nada.
+    """Propone la geometría que MUEVE MENOS TIERRA con la DG-2018 (desde 1.28.0). SOLO LEE el dibujo: no crea nada.
     modo='rasante': la rasante de un eje que ya existe ('alineamiento'; 'desde'/'hasta' opcionales), con la pendiente
     máxima (T303.01), la K de visibilidad de parada (T303.02/T303.03 o F26-F31) y la visibilidad de adelantamiento
     (T205.03 a T205.05); 'cota_inicio'/'cota_fin' (si no, en el terreno ±0,5 m) y 'controles' ([{pk, cota, tolerancia}]
@@ -651,7 +651,7 @@ async def _aplicar_peralte_con_norma(nombre: str, parametros: list, datos: dict)
         return salida
 
     args, proyecto = norma_peralte.separar(datos)
-    choque = norma_peralte.error_curvas_y_norma(args)
+    choque = norma_peralte.error_curvas_y_norma(args) or norma_peralte.error_solo_bombeo_y_norma(args)
     if choque:
         return con_ms({"ok": False, "error": choque})
     args.pop("curvas", None)
@@ -873,6 +873,13 @@ def _crear_handler(nombre: str, parametros: list, descripcion: str):
             fields[p["name"]] = (typing.Optional[ptype], Field(None, description=desc))
     if ampliada:
         for campo, (ptype, desc) in modulo.CAMPOS.items():
+            if campo in fields:
+                # 1.25.0 (validación): un campo compartido (CAMPOS_COMPARTIDOS, p. ej. 'bombeo' de aplicar_peralte) ya lo
+                # publica el plugin: se conserva el suyo y se añade lo que significa con la norma
+                tipo_plugin, campo_plugin = fields[campo]
+                fields[campo] = (tipo_plugin, Field(campo_plugin.default, description=(campo_plugin.description or "")
+                                                    + " | Con la norma DG-2018 (velocidad_diseno): " + desc))
+                continue
             fields[campo] = (typing.Optional[ptype], Field(None, description=desc))
     SchemaModel = create_model(f"{nombre}_Model", **fields)
 

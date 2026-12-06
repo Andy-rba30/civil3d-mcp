@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""1.26.0: la herramienta optimizar_geometria del puente (solo lee el dibujo; no escribe nada).
+"""1.28.0: la herramienta optimizar_geometria del puente (solo lee el dibujo; no escribe nada).
 
 Modo 'rasante': lee el eje (listar_pis) y el terreno a lo largo de él (cota_superficie con 'alineamiento') y devuelve la
 rasante que mueve menos tierra con la norma (optimizacion_rasante), lista para crear_rasante.

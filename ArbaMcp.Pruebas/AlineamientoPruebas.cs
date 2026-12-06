@@ -200,6 +200,18 @@ namespace ArbaMcp.Pruebas
         }
 
         [Fact]
+        public void ConDosVerticesNoHaceFaltaRadio()
+        {
+            // Validación de la 1.25.0 (F5): 'vertices' con dos puntos exigía 'radio' aunque no hay ningún PI
+            var plan = Alineamiento.Planificar(Puntos(1000, 1950, 1400, 1950), Alineamiento.RadioParaPlan(false, 0, 2));
+            Assert.Equal(0, plan.NumeroPi); Assert.Equal(0, plan.NumeroCurvas); Assert.Equal(400, plan.LongitudTotal, 6);
+            Assert.Equal(80, Alineamiento.RadioParaPlan(true, 80, 3));
+            var ex = Assert.Throws<ArgumentException>(() => Alineamiento.RadioParaPlan(false, 0, 3));
+            Assert.Contains("1 PI intermedio", ex.Message);
+            Assert.Contains("3 PI intermedios", Assert.Throws<ArgumentException>(() => Alineamiento.ComprobarRadioNecesario(false, 5)).Message);
+        }
+
+        [Fact]
         public void RechazaMenosDeDosVerticesVerticesRepetidosYRadioNoPositivo()
         {
             Assert.Throws<ArgumentException>(() => Alineamiento.Planificar(Puntos(0, 0), 50));

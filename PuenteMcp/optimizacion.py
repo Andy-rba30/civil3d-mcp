@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""1.26.0: piezas comunes de optimizar_geometria (rasante y planta). Pura lógica, sin Civil 3D.
+"""1.28.0: piezas comunes de optimizar_geometria (rasante y planta). Pura lógica, sin Civil 3D.
 
 Lo que se optimiza es el MOVIMIENTO DE TIERRAS (decisión del dueño del 30/11/2026): corte + relleno, con un término de
 balance (|corte − relleno|) y, en planta, un pequeño peso por la longitud. La norma DG-2018 entra como restricción
@@ -222,7 +222,7 @@ def incumplimientos(filas: list) -> list[dict]:
 def visibilidad_vertical(s: list, z: list, h1: float, h2: float, distancia) -> list:
     """Por estación, si desde ella (ojo a h1 sobre la rasante) se ve un objeto a h2 a 'distancia' m hacia delante (un
     número, o uno por estación), sin que la rasante corte la visual (pendiente máxima vista desde el ojo). None si no
-    quedan 'distancia' m por delante (no se puede saber: hasta la 1.26.0 contaba como visible)."""
+    quedan 'distancia' m por delante (no se puede saber: hasta la 1.28.0 contaba como visible)."""
     out = []
     m = len(s)
     for i in range(m):

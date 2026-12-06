@@ -37,6 +37,14 @@ namespace ArbaMcp
 
         private static List<Civ.BaselineRegion> RegionesDe(Civ.Baseline bl) => bl.BaselineRegions.Cast<Civ.BaselineRegion>().ToList();
 
+        /// <summary>
+        /// Validación de la 1.25.0 (F3): posición de 'reg' en RegionesDe(bl), por nombre y rango. Cada recorrido de
+        /// BaselineRegions devuelve objetos nuevos: con ReferenceEquals la previsión de renombrar y borrar nunca reconocía
+        /// la región y respondía un falso «El dibujo no refleja el cambio».
+        /// </summary>
+        private static int IndiceRegion(List<Civ.BaselineRegion> regiones, Civ.BaselineRegion reg)
+            => PlanRegiones.IndiceRegion(regiones.Select(r => (r.Name, r.StartStation, r.EndStation)).ToList(), reg.Name, reg.StartStation, reg.EndStation);
+
         private static Dictionary<string, object> EstadoRegiones(Transaction tr, Civ.Baseline bl) => new Dictionary<string, object>
         {
             ["linea_base"] = bl.Name,
@@ -254,11 +262,12 @@ namespace ArbaMcp
                 info.TargetIds = ids;
                 if (o.OpcionApi != null && OpcionDeObjetivo.Aplicable(ids.Count) && Enum.TryParse<Civ.SubassemblyTargetToOption>(o.OpcionApi, true, out var opt)) info.TargetToOption = opt;
                 if (o.MismoLado.HasValue) info.UseSameSideTarget = o.MismoLado.Value;
-                n++;
+                if (ids.Count > 0) n++;   // auditoría de la 1.25.0 (H2): solo cuentan los parámetros con algún objetivo
             }
             reg.SetTargets(col);
-            if (n < vieja.Objetivos.Count(x => x.Ids.Count > 0))
-                avisos.Add("La región '" + reg.Name + "' recibió " + n + " de los " + vieja.Objetivos.Count(x => x.Ids.Count > 0) + " objetivos de '" + vieja.Nombre + "' (los demás no tienen la misma pieza en el ensamblaje): revísala con listar_objetivos.");
+            int conObjetivo = PlanRegiones.ConObjetivo(vieja.Objetivos.Select(x => x.Ids.Count));
+            if (n < conObjetivo)
+                avisos.Add("La región '" + reg.Name + "' recibió " + n + " de los " + conObjetivo + " objetivos de '" + vieja.Nombre + "' (los demás no tienen la misma pieza en el ensamblaje o su objetivo ya no existe): revísala con listar_objetivos.");
             return n;
         }
 
@@ -396,10 +405,12 @@ namespace ArbaMcp
                         {
                             var bl = LineaBaseOUnica(cor, lineaBase);
                             var reg = BuscarRegion(bl, region);
-                            if (RegionesDe(bl).Any(r => !ReferenceEquals(r, reg) && string.Equals(r.Name, nombre, StringComparison.OrdinalIgnoreCase)))
+                            var lista = RegionesDe(bl);
+                            int k = IndiceRegion(lista, reg);
+                            if (lista.Where((r, i) => i != k).Any(r => string.Equals(r.Name, nombre, StringComparison.OrdinalIgnoreCase)))
                                 throw new ArgumentException("Ya hay una región '" + nombre + "' en la línea base '" + bl.Name + "'.");
                             var e = EstadoRegiones(tr, bl);
-                            e["regiones"] = RegionesDe(bl).Select(r => (ReferenceEquals(r, reg) ? nombre : r.Name) + " [" + N(r.StartStation) + "-" + N(r.EndStation) + "] " + NombreDe(tr, r.AssemblyId)).ToList();
+                            e["regiones"] = lista.Select((r, i) => (i == k ? nombre : r.Name) + " [" + N(r.StartStation) + "-" + N(r.EndStation) + "] " + NombreDe(tr, r.AssemblyId)).ToList();
                             return e;
                         },
                         (tr, cor) => BuscarRegion(LineaBaseOUnica(cor, lineaBase), region).Name = nombre,
@@ -421,14 +432,16 @@ namespace ArbaMcp
                             if (bl.BaselineRegions.Count < 2) throw new ArgumentException("La línea base '" + bl.Name + "' solo tiene la región '" + reg.Name + "': no se borra la última (borra el corredor a mano si no lo quieres).");
                             var e = EstadoRegiones(tr, bl);
                             e["n_regiones"] = bl.BaselineRegions.Count - 1;
-                            e["regiones"] = RegionesDe(bl).Where(r => !ReferenceEquals(r, reg)).Select(r => r.Name + " [" + N(r.StartStation) + "-" + N(r.EndStation) + "] " + NombreDe(tr, r.AssemblyId)).ToList();
+                            var lista = RegionesDe(bl);
+                            int k = IndiceRegion(lista, reg);
+                            e["regiones"] = lista.Where((r, i) => i != k).Select(r => r.Name + " [" + N(r.StartStation) + "-" + N(r.EndStation) + "] " + NombreDe(tr, r.AssemblyId)).ToList();
                             return e;
                         },
                         (tr, cor) =>
                         {
                             var bl = LineaBaseOUnica(cor, lineaBase);
                             var reg = BuscarRegion(bl, region);
-                            int indice = RegionesDe(bl).FindIndex(r => ReferenceEquals(r, reg) || r.Name == reg.Name);
+                            int indice = IndiceRegion(RegionesDe(bl), reg);
                             // La API COM no tiene Remove; la .NET se prueba por reflexión (por verificar en Civil 3D)
                             bool hecho = Api.IntentarInvocar(bl.BaselineRegions, out _, new[] { "Remove" }, reg)
                                       || Api.IntentarInvocar(bl.BaselineRegions, out _, new[] { "RemoveAt" }, indice);
@@ -490,10 +503,18 @@ namespace ArbaMcp
                     PlanRegiones.Validar(plan, bl.StartStation, bl.EndStation);
                     foreach (var t in plan.Where(x => !x.Hueco))
                     {
-                        if (t.RegionVieja != null) BuscarRegion(bl, t.RegionVieja);
+                        if (t.RegionVieja != null)
+                        {
+                            // validación de la 1.25.0 (F13): cuántos objetivos se copian de la región vieja (antes se daba 0).
+                            // Auditoría (H2): solo los parámetros con algún objetivo; tras escribir, lo que copió PonerObjetivosCopiados
+                            var vieja = BuscarRegion(bl, t.RegionVieja);
+                            t.ObjetivosCopiados = Seguro(() => (int?)PlanRegiones.ConObjetivo(CopiarRegion(tr, vieja).Objetivos.Select(x => x.Ids.Count)), (int?)null);
+                        }
                         else if (t.Ensamblaje == null) throw new ArgumentException("Tramo " + t.Indice + ": una región nueva (sin region_vieja) necesita 'ensamblaje'.");
                         if (t.Ensamblaje != null) BuscarEnsamblaje(tr, t.Ensamblaje);
                     }
+                    // validación de la 1.25.0 (F13): sin 'nombre', el tramo conserva el de su región vieja (R03 sigue siendo R03)
+                    PlanRegiones.ConservarNombresViejos(plan, rv => BuscarRegion(bl, rv).Name);
                     ctx.Avisos.Add("rehacer borra el corredor y crea otro: lo que dependa de él (superficies de volumen con su Datum, superficies con las suyas pegadas, grupos de líneas de muestreo que lo muestrean) hay que revisarlo después.");
                     return new Dictionary<string, object>
                     {
@@ -540,7 +561,7 @@ namespace ArbaMcp
                         if (frec.Count > 0 && reg.AppliedAssemblySetting != null) AplicarFrecuencias(reg, frec);
                         if (t.RegionVieja != null)
                         {
-                            PonerObjetivosCopiados(tr, reg, Vieja(t.RegionVieja), ctx.Avisos);
+                            t.ObjetivosCopiados = PonerObjetivosCopiados(tr, reg, Vieja(t.RegionVieja), ctx.Avisos);   // auditoría de la 1.25.0 (H2)
                             // revisión: las estaciones adicionales de la región vieja que caen en el tramo nuevo
                             foreach (var st in Vieja(t.RegionVieja).Estaciones.Where(s => s > t.Desde + 1e-6 && s < t.Hasta - 1e-6))
                             {

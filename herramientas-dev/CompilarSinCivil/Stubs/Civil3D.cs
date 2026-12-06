@@ -26,6 +26,8 @@ namespace Autodesk.Civil.ApplicationServices
         public ObjectIdCollection GetSitelessAlignmentIds() => new ObjectIdCollection();
         // 1.23.0 (crear_ensamblaje): subensamblajes del dibujo
         public SubassemblyCollection SubassemblyCollection => new SubassemblyCollection();
+        // 1.27.0 (red_tuberias): redes de tuberías
+        public ObjectIdCollection GetPipeNetworkIds() => new ObjectIdCollection();
     }
     public static class CivilApplication { public static CivilDocument ActiveDocument => new CivilDocument(); }
 }
@@ -46,6 +48,7 @@ namespace Autodesk.Civil
     // 1.25.0 (regiones verificar): puntos de una línea característica (por verificar el nombre del valor)
     public enum FeatureLinePointType { AllPoints, PIPoints, ElevationPoints }
     public enum SuperelevationTransitionRegionType { }
+    public enum SurfaceBoundaryType { Outer, Hide, Show, DataClip }
 }
 
 namespace Autodesk.Civil.Settings
@@ -377,7 +380,7 @@ namespace Autodesk.Civil.DatabaseServices
         public AlignmentLine AddFixedLine(int previousEntityId, double distance) => new AlignmentLine();
         // 1.25.0 (landxml importar): entidades fijas por puntos (por verificar)
         public AlignmentLine AddFixedLine(Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
-        public AlignmentArc AddFixedCurve(Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d middlePoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentArc();
+        public AlignmentArc AddFixedCurve(Autodesk.AutoCAD.Geometry.Point3d passThroughPoint1, Autodesk.AutoCAD.Geometry.Point3d passThroughPoint2, double radius, bool isClockwise) => new AlignmentArc();
         public AlignmentLine AddFixedLine(int previousEntityId, Autodesk.AutoCAD.Geometry.Point3d startPoint, Autodesk.AutoCAD.Geometry.Point3d endPoint) => new AlignmentLine();
     }
     public class Site : Entity { }
@@ -396,23 +399,42 @@ namespace Autodesk.Civil.DatabaseServices
         public void Rebuild() { }
         public double FindElevationAtXY(double x, double y) => 0;
         public GeneralSurfaceProperties GetGeneralProperties() => new GeneralSurfaceProperties();
+        public SurfaceOperationCollection Operations => new SurfaceOperationCollection();   // en la API real está en Surface
     }
     public class DefinicionConCuenta : IEnumerable { public int Count => 0; public IEnumerator GetEnumerator() => new List<object>().GetEnumerator(); }
     public class SurfaceOperationAddBreakline { }
-    public class SurfaceOperationPasteSurface { }
+    public class SurfaceOperationPasteSurface : SurfaceOperation { public ObjectId SurfaceId => ObjectId.Null; }
     public class SurfaceDefinitionBreaklines : DefinicionConCuenta
     {
         public SurfaceOperationAddBreakline AddStandardBreaklines(ObjectIdCollection ids, double midOrdinate, double maxDist, double weeding, double weedingAngle) => new SurfaceOperationAddBreakline();
     }
-    public class SurfaceDefinitionBoundaries : DefinicionConCuenta { }
-    // 1.25.0 (superficie contorno): se llama por reflexión (AddBoundaries, RemoveAt); el enumerado sí se nombra
-    public enum SurfaceBoundaryType { Outer, Hide, Show, DataClip }
-    public class SurfaceOperationCollection : DefinicionConCuenta { }
+    // 1.25.0 (corrección del uso real, 30/11/2026): como en la API real (catálogo e InspectC3D), SurfaceDefinitionBase<T>
+    // y SurfaceOperationCollection NO son enumerables: solo Count, el indexador y RemoveAt. Antes los sustitutos lo eran
+    // y foreach compilaba aquí, pero en Civil 3D daba una lista vacía. AddBoundaries se sigue llamando por reflexión.
+    public class SurfaceOperation : IDisposable { public bool Enabled { get; set; } public Guid Guid => Guid.Empty; public void Dispose() { } }
+    public class SurfaceBoundary { public SurfaceBoundaryType BoundaryType => SurfaceBoundaryType.Outer; public Point3dCollection Vertices => new Point3dCollection(); }
+    public class SurfaceOperationAddBoundary : SurfaceOperation, IEnumerable<SurfaceBoundary>
+    {
+        public string Name { get; set; }
+        public SurfaceBoundaryType BoundaryType => SurfaceBoundaryType.Outer;
+        public int Count => 0;
+        public SurfaceBoundary this[int i] => new SurfaceBoundary();
+        public IEnumerator<SurfaceBoundary> GetEnumerator() => new List<SurfaceBoundary>().GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+    public class SurfaceDefinitionBase<T> { public int Count => 0; public T this[int i] => default; public void RemoveAt(int i) { } }
+    public class SurfaceDefinitionBoundaries : SurfaceDefinitionBase<SurfaceOperationAddBoundary> { }
+    public class SurfaceOperationCollection
+    {
+        public int Count => 0;
+        public SurfaceOperation this[int i] => new SurfaceOperation();
+        public SurfaceOperation this[Guid g] => new SurfaceOperation();
+        public void RemoveAt(int i) { }
+    }
     public class TinSurface : Surface
     {
         public SurfaceDefinitionBreaklines BreaklinesDefinition => new SurfaceDefinitionBreaklines();
         public SurfaceDefinitionBoundaries BoundariesDefinition => new SurfaceDefinitionBoundaries();
-        public SurfaceOperationCollection Operations => new SurfaceOperationCollection();
         public SurfaceOperationPasteSurface PasteSurface(ObjectId id) => new SurfaceOperationPasteSurface();
         // 1.7.0 (crear_superficie_tin)
         public static ObjectId Create(Database db, string nombre) => ObjectId.Null;
@@ -484,7 +506,7 @@ namespace Autodesk.Civil.DatabaseServices
         public SubassemblyTargetToOption TargetToOption { get; set; }
         public bool UseSameSideTarget { get; set; }
     }
-    public class SubassemblyTargetInfoCollection : IEnumerable { public int Count => 0; public SubassemblyTargetInfo this[int i] => new SubassemblyTargetInfo(); public IEnumerator GetEnumerator() => new List<SubassemblyTargetInfo>().GetEnumerator(); }
+    public class SubassemblyTargetInfoCollection : IEnumerable { private SubassemblyTargetInfoCollection() { } internal static SubassemblyTargetInfoCollection Vacia() => new SubassemblyTargetInfoCollection(); public int Count => 0; public SubassemblyTargetInfo this[int i] => new SubassemblyTargetInfo(); public IEnumerator GetEnumerator() => new List<SubassemblyTargetInfo>().GetEnumerator(); }
     public class AppliedAssemblySetting
     {
         public double FrequencyAlongTangents { get; set; } public double FrequencyAlongCurves { get; set; }
@@ -495,7 +517,7 @@ namespace Autodesk.Civil.DatabaseServices
         public string Name { get; set; } public double StartStation { get; set; } public double EndStation { get; set; }
         public ObjectId AssemblyId { get; set; }
         public AppliedAssemblySetting AppliedAssemblySetting => new AppliedAssemblySetting();
-        public SubassemblyTargetInfoCollection GetTargets() => new SubassemblyTargetInfoCollection();
+        public SubassemblyTargetInfoCollection GetTargets() => SubassemblyTargetInfoCollection.Vacia();
         public void SetTargets(SubassemblyTargetInfoCollection c) { }
         public double[] AdditionalStations() => new double[0];
         public void AddStation(double pk, string descripcion) { }
@@ -781,7 +803,28 @@ namespace Autodesk.Civil.DatabaseServices.Styles
         public SectionViewStyleCollection SectionViewStyles => new SectionViewStyleCollection();   // 1.13.0
         public SurfaceStyleCollection ShapeStyles => new SurfaceStyleCollection();   // 1.24.0
         public SurfaceStyleCollection LinkStyles => new SurfaceStyleCollection();    // 1.24.0
+        public PartsListCollection PartsListSet => new PartsListCollection();       // 1.27.0
     }
+    // ---- 1.27.0 (red_tuberias): listas de piezas de redes de tuberías. PartsList y PartFamily NO son enumerables en la DLL
+    // (Count y el indexador): aquí tampoco, para que un foreach no compile (L-029)
+    public class PartsListCollection : SurfaceStyleCollection { }
+    public class PartsList : StyleBase
+    {
+        public int PartFamilyCount => 0;
+        public ObjectId this[int i] => ObjectId.Null;
+        public ObjectId this[string nombre] => ObjectId.Null;
+    }
+    public class PartFamily : DBObject
+    {
+        public new string Description => "";
+        public Autodesk.Civil.DatabaseServices.DomainType Domain => Autodesk.Civil.DatabaseServices.DomainType.Pipe;
+        public Autodesk.Civil.DatabaseServices.PartType PartType => Autodesk.Civil.DatabaseServices.PartType.Pipe;
+        public Autodesk.Civil.DatabaseServices.SweptShapeType SweptShape => Autodesk.Civil.DatabaseServices.SweptShapeType.Circular;
+        public int PartSizeCount => 0;
+        public ObjectId this[int i] => ObjectId.Null;
+        public ObjectId this[string nombre] => ObjectId.Null;
+    }
+    public class PartSize : DBObject { public Autodesk.Civil.DatabaseServices.PartDataRecord SizeDataRecord { get; set; } }
 }
 
 namespace Autodesk.Civil.Runtime
@@ -798,4 +841,63 @@ namespace Autodesk.Civil.Runtime
     public class ParamDouble { public string Key => ""; public string DisplayName { get; set; } public double Value { get; set; } }
     public class ParamString { public string Key => ""; public string DisplayName { get; set; } public string Value { get; set; } }
     public class ParamBool { public string Key => ""; public string DisplayName { get; set; } public bool Value { get; set; } }
+}
+
+namespace Autodesk.Civil.DatabaseServices
+{
+    // ---- 1.27.0 (red_tuberias): redes de tuberías por gravedad
+    public enum DomainType { Pipe = 1, Structure = 2 }
+    public enum PartType { UndefinedPartType = 0, Pipe = 10, StructNull = 101, StructJunction = 102, StructInletOutlet = 103, StructGeneral = 104 }
+    public enum SweptShapeType { Undefined = 0, CustomShape = 1, Circular = 2, Rectangular = 3, Elliptical = 4, EggShaped = 5 }
+    public enum ConnectorPositionType { Start = 1, End = 2 }
+    public enum PartContextType { PipeInnerDiameter = 401, PipeInnerHeight = 402, PipeInnerWidth = 403 }
+    public class PartDataField { public object Value { get; set; } public string Units => ""; }
+    public class PartDataRecord { public PartDataField GetDataFieldBy(PartContextType contexto) => null; public void Dispose() { } }
+    public class GeoEntity : Entity { }
+    public class Network : GeoEntity
+    {
+        public static ObjectId Create(Autodesk.Civil.ApplicationServices.CivilDocument doc, ref string nombre) => ObjectId.Null;
+        public ObjectId PartsListId { get; set; }
+        public ObjectId PipePlanLayerId { get; set; }
+        public ObjectId StructurePlanLayerId { get; set; }
+        public ObjectId ReferenceSurfaceId { get; set; }
+        public ObjectId ReferenceAlignmentId { get; set; }
+        public ObjectIdCollection GetPipeIds() => new ObjectIdCollection();
+        public ObjectIdCollection GetStructureIds() => new ObjectIdCollection();
+        public void AddLinePipe(ObjectId familia, ObjectId tamano, LineSegment3d linea, ref ObjectId nuevo, bool aplicarReglas) { }
+        public void AddStructure(ObjectId familia, ObjectId tamano, Point3d ubicacion, double giro, ref ObjectId nuevo, bool aplicarReglas) { }
+    }
+    // Part vuelve a declarar Name solo de lectura (así está en la DLL): el nombre se escribe por Civil.Entity.Name
+    public class Part : GeoEntity
+    {
+        public new string Name => "";
+        public string PartFamilyName => "";
+        public string PartSizeName => "";
+        public PartType PartType => PartType.Pipe;
+        public double WallThickness => 0;
+        public Autodesk.AutoCAD.DatabaseServices.Solid3d Solid3dBody => new Autodesk.AutoCAD.DatabaseServices.Solid3d();
+    }
+    public class Pipe : Part
+    {
+        public SweptShapeType CrossSectionalShape => SweptShapeType.Circular;
+        public double InnerDiameterOrWidth => 0;
+        public double InnerHeight => 0;
+        public Point3d StartPoint { get; set; }
+        public Point3d EndPoint { get; set; }
+        public double Length2D => 0;
+        public double Length3D => 0;
+        public double Length2DCenterToCenter => 0;
+        public double Slope => 0;
+        public ObjectId StartStructureId => ObjectId.Null;
+        public ObjectId EndStructureId => ObjectId.Null;
+        public void ConnectToStructure(ConnectorPositionType posicion, ObjectId estructura, bool forzar) { }
+    }
+    public class Structure : Part
+    {
+        public Point3d Location { get; set; }
+        public double Rotation { get; set; }
+        public double RimElevation { get; set; }
+        public double SumpElevation { get; set; }
+        public string[] GetConnectedPipeNames() => new string[0];
+    }
 }

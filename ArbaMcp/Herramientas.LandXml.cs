@@ -26,15 +26,34 @@ namespace ArbaMcp
     {
         private const string HerramientaLandXml = "landxml";
 
+        /// <summary>Alignment.Create(doc, nombre, sitio, capa, estilo, etiquetas, AlignmentType) por reflexión; null si la API no la tiene.</summary>
+        private static MethodInfo CreateConTipo() => typeof(CivAlignment).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .FirstOrDefault(m => m.Name == "Create" && m.GetParameters().Length == 7 && m.GetParameters()[0].ParameterType == typeof(CivilDocument)   // auditoría de la 1.25.0 (H6): no la de CorridorFeatureLine
+                && m.GetParameters()[1].ParameterType == typeof(string) && m.GetParameters()[6].ParameterType.IsEnum);
+
+        /// <summary>
+        /// Valor del AlignmentType real para 'tipo_alineamiento' (el primero de LandXml.TiposAlineamientoPosibles que existe en
+        /// el enumerado; validación de la 1.25.0: «Miscellaneous» no existe en 2027, es «Utility»). Error con los valores
+        /// reales si no hay ninguno. Se llama ya en la simulación, para que falle sin tocar el dibujo.
+        /// </summary>
+        private static object ValorTipoAlineamiento(Type tipoEnum, string tipoPedido)
+        {
+            var posibles = LandXml.TiposAlineamientoPosibles(tipoPedido);
+            string real = LandXml.ElegirNombreEnum(Enum.GetNames(tipoEnum), posibles);
+            if (real == null)
+                throw new ArgumentException("El tipo de alineamiento '" + (tipoPedido ?? "miscelaneo") + "' no está en " + tipoEnum.Name + " de esta versión de Civil 3D (se buscó "
+                    + string.Join(" o ", posibles) + "; valores: " + string.Join(", ", Enum.GetNames(tipoEnum)) + "). Pasa otro tipo_alineamiento: eje, desplazado o acuerdo.");
+            return Enum.Parse(tipoEnum, real, false);
+        }
+
         /// <summary>Alignment.Create(doc, nombre, sitio, capa, estilo, etiquetas) y, si existe la sobrecarga con AlignmentType, con el tipo (por reflexión).</summary>
         private static ObjectId CrearAlineamientoVacio(string nombre, string tipo, ObjectId idSitio, ObjectId idCapa, ObjectId idEstilo, ObjectId idEtiquetas, List<string> avisos)
         {
             var doc = CivilApplication.ActiveDocument;
-            var conTipo = typeof(CivAlignment).GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .FirstOrDefault(m => m.Name == "Create" && m.GetParameters().Length == 7 && m.GetParameters()[1].ParameterType == typeof(string) && m.GetParameters()[6].ParameterType.IsEnum);
+            var conTipo = CreateConTipo();
             if (conTipo != null)
             {
-                var valor = Enum.Parse(conTipo.GetParameters()[6].ParameterType, tipo, true);
+                var valor = ValorTipoAlineamiento(conTipo.GetParameters()[6].ParameterType, tipo);
                 try { return (ObjectId)conTipo.Invoke(null, new object[] { doc, nombre, idSitio, idCapa, idEstilo, idEtiquetas, valor }); }
                 catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
             }
@@ -81,7 +100,11 @@ namespace ArbaMcp
             string ruta = Requerido(a, "ruta");
             if (!File.Exists(ruta)) throw new FileNotFoundException("No existe el archivo LandXML: " + ruta);
             var archivo = LandXml.Leer(File.ReadAllText(ruta));
-            string filtro = Str(a, "filtro"), siExiste = Str(a, "si_existe", "error"), tipo = LandXml.TipoAlineamiento(Str(a, "tipo_alineamiento"));
+            string filtro = Str(a, "filtro"), siExiste = Str(a, "si_existe", "error"), tipo = Str(a, "tipo_alineamiento");
+            LandXml.TiposAlineamientoPosibles(tipo);   // un tipo desconocido falla ya, sin tocar el dibujo
+            // 1.25.0 (validación): el valor del enumerado real se resuelve ya, también al simular
+            var metodoConTipo = CreateConTipo();
+            string tipoApi = metodoConTipo == null ? LandXml.TipoAlineamiento(tipo) : ValorTipoAlineamiento(metodoConTipo.GetParameters()[6].ParameterType, tipo).ToString();
             bool conPerfiles = Bool(a, "perfiles", true);
             var db = ctx.Db;
             var elegidos = archivo.Alineamientos.Where(x => LandXml.PasaFiltro(x.Nombre, filtro)).ToList();
@@ -133,7 +156,7 @@ namespace ArbaMcp
                     ["alineamientos"] = plan.Count,
                     ["lista"] = plan.Select(p => { var d = p.al.ComoDiccionario(); d["nombre_en_dibujo"] = p.nombre; return (object)d; }).ToList(),
                     ["superficies_del_archivo"] = archivo.Superficies,
-                    ["tipo_alineamiento"] = tipo
+                    ["tipo_alineamiento"] = tipoApi
                 },
                 Esperado = esperado,
                 Crear = tr =>
@@ -149,7 +172,19 @@ namespace ArbaMcp
                             try
                             {
                                 if (e.Tipo == "Line") al.Entities.AddFixedLine(new Point3d(e.Inicio.X, e.Inicio.Y, 0), new Point3d(e.Fin.X, e.Fin.Y, 0));
-                                else { var m = LandXml.PuntoMedio(e); al.Entities.AddFixedCurve(new Point3d(e.Inicio.X, e.Inicio.Y, 0), new Point3d(m.X, m.Y, 0), new Point3d(e.Fin.X, e.Fin.Y, 0)); }
+                                else
+                                {
+                                    // No hay AddFixedCurve por tres puntos: (inicio, fin, radio, horario). Un arco de más de 180° se parte en el punto medio.
+                                    bool horario = string.Equals(e.Giro, "cw", StringComparison.OrdinalIgnoreCase);
+                                    double r = e.Radio.Value;
+                                    if (LandXml.LongitudArco(e) / r > Math.PI)
+                                    {
+                                        var m = LandXml.PuntoMedio(e);
+                                        al.Entities.AddFixedCurve(new Point3d(e.Inicio.X, e.Inicio.Y, 0), new Point3d(m.X, m.Y, 0), r, horario);
+                                        al.Entities.AddFixedCurve(new Point3d(m.X, m.Y, 0), new Point3d(e.Fin.X, e.Fin.Y, 0), r, horario);
+                                    }
+                                    else al.Entities.AddFixedCurve(new Point3d(e.Inicio.X, e.Inicio.Y, 0), new Point3d(e.Fin.X, e.Fin.Y, 0), r, horario);
+                                }
                             }
                             catch (Exception ex) { throw new InvalidOperationException("No se pudo crear un elemento " + e.Tipo + " de '" + nombre + "' (AddFixed" + (e.Tipo == "Line" ? "Line" : "Curve") + ": " + Raiz(ex).Message + "). Nada queda escrito."); }
                         }

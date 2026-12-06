@@ -381,7 +381,7 @@ namespace ArbaMcp
                 Parametros =
                 {
                     P("nombre", "string", "Nombre del ensamblaje nuevo (no debe existir; ver listar_ensamblajes)", true),
-                    P("piezas", "json", "Lista ordenada de piezas: [{\"id\":\"carril_d\",\"clase\":\"Subassembly.BasicLane\",\"lado\":\"derecha\",\"engancha_en\":\"eje\",\"parametros\":{\"Width\":3.6}}, ...]. 'id': nombre corto único. 'clase': de listar_paleta_subensamblajes; o 'pkt': ruta completa de un .pkt de Subassembly Composer (ver leer_pkt), con 'clase' solo si el PKT trae varias piezas. 'lado': izquierda o derecha. 'engancha_en': \"eje\" o el id de una pieza anterior (por defecto la anterior del mismo lado, o el eje si es la primera). 'punto' (opcional): índice o código del punto de la pieza madre (por defecto el más exterior y, a igualdad, el más alto; para copiar un ensamblaje, el 'punto_enganche' que da listar_ensamblajes). 'grupo' (opcional, solo en la pieza que engancha en el eje): nombre del grupo que empieza, como \"Derecha\".'parametros': por clave interna o nombre visible; las listas aceptan la opción por nombre o por valor", true),
+                    P("piezas", "json", "Lista ordenada de piezas: [{\"id\":\"carril_d\",\"clase\":\"Subassembly.BasicLane\",\"lado\":\"derecha\",\"engancha_en\":\"eje\",\"parametros\":{\"Width\":3.6}}, ...]. 'id': nombre corto único. 'clase': de listar_paleta_subensamblajes; o 'pkt': ruta completa de un .pkt de Subassembly Composer (ver leer_pkt), con 'clase' solo si el PKT trae varias piezas. 'lado': izquierda o derecha. 'engancha_en': \"eje\" o el id de una pieza anterior (por defecto la anterior del mismo lado, o el eje si es la primera). 'punto' (opcional): índice o código del punto de la pieza madre (por defecto el más exterior y, a igualdad, el más alto; para copiar un ensamblaje, el 'punto_enganche' que da listar_ensamblajes). 'grupo' (opcional, solo en la pieza que engancha en el eje): nombre del grupo que empieza, como \"Derecha\". 'copiar_de' (opcional): {\"ensamblaje\": \"...\", \"pieza\": \"...\", \"grupo\": \"...\"} copia todos los parámetros de esa pieza del dibujo; 'grupo' hace falta si el ensamblaje tiene dos piezas con ese nombre.'parametros': por clave interna o nombre visible; las listas aceptan la opción por nombre o por valor", true),
                     P("punto_insercion", "json", "Punto [x, y] donde se dibuja el ensamblaje; por defecto, a la derecha de lo dibujado"),
                     P("tipo", "string", "Tipo de ensamblaje (AssemblyType): UndividedCrownedRoad (por defecto), DividedCrownedRoad u Other"),
                     P("estilo", "string", "Estilo del ensamblaje; por defecto el del comando Crear ensamblaje del dibujo"),
@@ -505,7 +505,12 @@ namespace ArbaMcp
                     antes = Antes(tr);
                     ctx.EsperarCopia();
                     var construido = ConstruirEnsamblaje(tr, plan, ctx.Avisos);
-                    detalle = DetalleEnsamblaje(tr, construido, plan);
+                    // Validación de la 1.25.0 (F7): la relectura también dice su paso si falla
+                    try { detalle = DetalleEnsamblaje(tr, construido, plan); }
+                    catch (Exception ex) when (!(ex is ArgumentException))
+                    {
+                        throw new InvalidOperationException(EnsamblajeCopia.MensajeFalloEnsamblaje("releer las piezas importadas (Assembly.Groups, Subassembly.ParamsDouble...)", Raiz(ex).Message, plan.Piezas.Select(x => x.Clase)));
+                    }
                     prevista = Prevision();
                     tr.Abort();
                 }
@@ -575,6 +580,29 @@ namespace ArbaMcp
         /// </summary>
         private static ObjectId ConstruirEnsamblaje(Transaction tr, PlanEnsamblaje plan, List<string> avisos)
         {
+            // Validación de la 1.25.0 (F7): LinkVertical (simular) falló con «Operation is not valid due to the current state
+            // of the object» FUERA de los pasos con nombre, y el error salió sin paso ni sugerencia. Ahora todo el armado
+            // lleva el paso en curso (pasoActual/piezaActual) y cualquier excepción sale con él.
+            string pasoActual = "crear el ensamblaje (AssemblyCollection.Add)";
+            PiezaPedida piezaActual = null;
+            try
+            {
+                return ArmarEnsamblaje(tr, plan, avisos, (paso, pieza) => { pasoActual = paso; piezaActual = pieza; });
+            }
+            catch (ArgumentException) { throw; }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("Nada queda escrito")) { throw; }
+            catch (Exception ex)
+            {
+                string error = Raiz(ex).Message;
+                throw new InvalidOperationException(piezaActual != null
+                    ? EnsamblajeCopia.MensajeFalloPieza(piezaActual.Id, piezaActual.Pkt ?? piezaActual.Clase, pasoActual, error)
+                    : EnsamblajeCopia.MensajeFalloEnsamblaje(pasoActual, error, plan.Piezas.Select(x => x.Clase)));
+            }
+        }
+
+        /// <summary>Lo que hace ConstruirEnsamblaje; 'paso' avisa del paso en curso (y de la pieza, o null) para el error.</summary>
+        private static ObjectId ArmarEnsamblaje(Transaction tr, PlanEnsamblaje plan, List<string> avisos, Action<string, PiezaPedida> paso)
+        {
             var civ = CivilApplication.ActiveDocument;
             ObjectId idAsm = civ.AssemblyCollection.Add(plan.Nombre, ValorEnum<Civ.AssemblyType>(plan.Tipo), plan.Punto);
             if (idAsm.IsNull) throw new InvalidOperationException("AssemblyCollection.Add no devolvió el ensamblaje '" + plan.Nombre + "'.");
@@ -593,18 +621,20 @@ namespace ArbaMcp
                 ObjectId idSub;
                 string via = p.Pkt == null ? "SubassemblyCollection.ImportStockSubassembly" : "SubassemblyCollection.ImportSACSubassembly";
                 // 1.25.0 (A3): cada paso con su nombre en el error (en obra, LinkVertical fallaba sin decir dónde)
-                void Paso(string paso, Action accion)
+                void Paso(string nombrePaso, Action accion)
                 {
+                    paso(nombrePaso, p);
                     try { accion(); }
                     catch (ArgumentException) { throw; }
                     catch (InvalidOperationException ex) when (ex.Message.Contains("Nada queda escrito")) { throw; }
-                    catch (Exception ex) { throw new InvalidOperationException(EnsamblajeCopia.MensajeFalloPieza(p.Id, p.Pkt ?? p.Clase, paso, Raiz(ex).Message)); }
+                    catch (Exception ex) { throw new InvalidOperationException(EnsamblajeCopia.MensajeFalloPieza(p.Id, p.Pkt ?? p.Clase, nombrePaso, Raiz(ex).Message)); }
                 }
                 idSub = ObjectId.Null;
                 Paso("importarla (" + via + ")", () => idSub = p.Pkt == null
                         ? civ.SubassemblyCollection.ImportStockSubassembly(nombre, p.Clase, plan.Punto)
                         : civ.SubassemblyCollection.ImportSACSubassembly(nombre, pp.Archivo, plan.Punto));
                 if (idSub.IsNull) throw new InvalidOperationException("ImportStockSubassembly no devolvió la pieza '" + p.Id + "' (" + p.Clase + "). Nada queda escrito.");
+                paso("abrirla para escribir (Transaction.GetObject) y leer si tiene lado (Subassembly.HasSide)", p);
                 var sub = (Civ.Subassembly)tr.GetObject(idSub, OpenMode.ForWrite);
                 ids[p.Id] = idSub;
 
@@ -629,6 +659,7 @@ namespace ArbaMcp
                 }
                 else
                 {
+                    paso("leer los puntos de enganche de '" + p.EnganchaEn + "' (Subassembly.Points)", p);
                     var madre = (Civ.Subassembly)tr.GetObject(ids[p.EnganchaEn], OpenMode.ForRead);
                     var puntos = PuntosDe(madre);
                     int indice;
@@ -638,6 +669,7 @@ namespace ArbaMcp
                     Paso("engancharla en '" + p.EnganchaEn + "' (Assembly.AddSubassembly)", () => asm.AddSubassembly(idSub, punto));
                 }
             }
+            paso("ponerle el estilo de códigos (Assembly.CodeSetStyleId)", null);
             PonerEstiloCodigos(tr, asm, ids.Values, plan.EstiloCodigos, avisos);
             return idAsm;
         }
@@ -665,15 +697,17 @@ namespace ArbaMcp
         {
             var c = p.CopiarDe;
             var asm = (Civ.Assembly)tr.GetObject(BuscarEnsamblaje(tr, c.Ensamblaje), OpenMode.ForRead);
-            var nombres = new List<string>();
+            // Validación de la 1.25.0 (F8): con dos piezas del mismo nombre se tomaba la primera y se ignoraba 'grupo'
+            var piezas = new List<(string grupo, string nombre)>();
+            var subs = new List<Civ.Subassembly>();
             foreach (Civ.AssemblyGroup g in asm.Groups)
                 foreach (ObjectId id in g.GetSubassemblyIds())
                     if (tr.GetObject(id, OpenMode.ForRead) is Civ.Subassembly s)
                     {
-                        if (string.Equals(s.Name, c.Pieza, StringComparison.OrdinalIgnoreCase)) return s;
-                        nombres.Add(s.Name);
+                        piezas.Add((Seguro(() => g.Name, ""), s.Name));
+                        subs.Add(s);
                     }
-            throw new ArgumentException("Pieza '" + p.Id + "', copiar_de: el ensamblaje '" + c.Ensamblaje + "' no tiene la pieza '" + c.Pieza + "'. Piezas: " + string.Join(", ", nombres) + ". Usa listar_ensamblajes.");
+            return subs[c.Elegir(piezas, p.Id)];
         }
 
         /// <summary>
@@ -691,6 +725,7 @@ namespace ArbaMcp
             foreach (var o in ParamsVivos(origen))
             {
                 if (p.Parametros.Keys.Any(k => string.Equals(k, o.Clave, StringComparison.OrdinalIgnoreCase))) continue;
+                if (!EnsamblajeCopia.SeCopia(o.Clave)) continue;   // validación final de la 1.25.0: el lado lo manda 'lado', no la pieza de origen
                 var v = vivos.FirstOrDefault(x => string.Equals(x.Clave, o.Clave, StringComparison.OrdinalIgnoreCase) && x.Tipo == o.Tipo);
                 if (v == null || o.Valor == null) continue;
                 object valor = o.Valor;

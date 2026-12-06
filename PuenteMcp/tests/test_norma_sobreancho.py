@@ -27,7 +27,7 @@ PARAMETROS = [
 ]
 PROYECTO = {"velocidad_diseno": 60, "numero_carriles": 2, "ancho_calzada": 7.2, "vehiculo_diseno": "B2"}
 L_B2, L_VL = 10.55, 4.30   # T202.01 (DG-2018), l_frontal_eje_trasero_m
-# los de la base de ejemplo con L de la tabla (los articulados la calculan, P6 c) y, desde 1.26.0, los camiones rígidos del
+# los de la base de ejemplo con L de la tabla (los articulados la calculan, P6 c) y, desde 1.28.0, los camiones rígidos del
 # Green Book (SU-9 y SU-12), que la T202.01 no tiene (decisión del dueño del 30/11/2026)
 # y, desde la decisión del 30/11/2026, el C2 y el C3 con la envolvente del RNV (L = longitud máxima − 3,50 m)
 CON_L = ["VL", "B2", "B3-1", "B4-1", "C2", "C3", "SU-9", "SU-12"]
@@ -782,7 +782,7 @@ def test_nota_del_xml_de_criterios(servidor, puente, plugin):
     assert "formula estandar" in r["propuesta_norma"]["nota_xml_criterios"]
 
 
-# ---------------------------------------------------------------------------------------------- 1.26.0: tráfico (IMDA)
+# ---------------------------------------------------------------------------------------------- 1.28.0: tráfico (IMDA)
 import trafico  # noqa: E402
 
 TRAFICO = {"Auto": 700, "Pick Up": 150, "Micro": 5, "B2": 30, "C2": 80, "C3": 25, "3S3": 9, "2T3": 1}
@@ -914,7 +914,7 @@ def test_los_tipos_equivalentes_se_suman_para_el_umbral():
     assert e["codigo"] == "B2" and all(t["vehiculos_dia_equivalente"] == 12 for t in x["tipos"] if t["equivale_a"] == "B2")
 
 
-# ---------------------------------------------------------------------------------------------- 1.26.0: RNV y separaciones
+# ---------------------------------------------------------------------------------------------- 1.28.0: RNV y separaciones
 def test_separaciones_por_tipo_mandan_sobre_la_equivalencia(servidor, puente, plugin):
     """Con las separaciones reales del 3S2 (√(5,6² + 12,1²) = 13,33 m) y C2 de 9 m, el de mayor L es el 3S2."""
     p = {k: v for k, v in PROYECTO.items() if k != "vehiculo_diseno"}

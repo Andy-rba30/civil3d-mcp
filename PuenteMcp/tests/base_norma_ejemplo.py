@@ -307,7 +307,7 @@ def crear_base(carpeta_memoria: str, sin_tablas: tuple = ()) -> str:
                            ("R302.09.03-3", "≤", 80), ("R302.09.03-4", ">", 80))
     ])
 
-    # 1.26.0 (optimizar_geometria): adelantamiento, T205.03 a 60 km/h, T205.05 y la K de paso de la T303.02 a 60 km/h
+    # 1.28.0 (optimizar_geometria): adelantamiento, T205.03 a 60 km/h, T205.05 y la K de paso de la T303.02 a 60 km/h
     # (DG-2018)
     ins("visibilidad_adelantamiento", [("T205.03", 110, 1, 60, None, None, 410.0, 410.0),
                                        ("T205.03", 110, 2, 70, None, None, 485.0, 485.0)])   # V + 10 (205.03)

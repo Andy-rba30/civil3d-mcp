@@ -63,6 +63,13 @@ namespace ArbaMcp.Nucleo
         /// <summary>Variable de sistema de respaldo (texto de hasta 255 caracteres) por si GetLispSymbol no está.</summary>
         public const string VariableRespaldo = "USERS5";
         public const string PrefijoErrorLisp = "ERROR LISP: ";
+        /// <summary>
+        /// Validación de la 1.25.0 (F6): caracteres que se envían como mucho a la línea de comandos en modo LISP (la
+        /// expresión ya envuelta). Con una expresión de 2066 caracteres (unos 2370 envuelta) Civil 3D no terminó en 60 s
+        /// (tiempo agotado, sin error útil); por partes de menos de ~800 funcionó. 2048 es el límite de una línea de la
+        /// línea de comandos de AutoCAD que se suele citar: por verificar en Civil 3D (VALIDACION_125, paso 10).
+        /// </summary>
+        public const int LimiteLineaLisp = 2048;
 
         /// <summary>
         /// Envuelve una expresión LISP para que su valor quede como texto en MCP:TXT (vl-prin1-to-string) y, recortado a 255
@@ -86,6 +93,17 @@ namespace ArbaMcp.Nucleo
                 else if (c == ')') { nivel--; if (nivel < 0) break; }
             }
             if (nivel != 0 || enTexto) throw new ArgumentException("Los paréntesis (o las comillas) de la expresión LISP no cuadran: revísala antes de enviarla.");
+            string envuelta = Envolver(e);
+            if (envuelta.Length > LimiteLineaLisp)
+                throw new ArgumentException("La expresión LISP es demasiado larga para la línea de comandos: " + e.Length + " caracteres (" + envuelta.Length
+                    + " con el envoltorio que lee su valor; el límite es " + LimiteLineaLisp + ", así que la expresión puede tener unos "
+                    + (LimiteLineaLisp - (envuelta.Length - e.Length)) + "). Civil 3D no la terminaría y la llamada esperaría hasta el tiempo límite sin error. "
+                    + "Pártela en varias llamadas (por ejemplo, guarda partes de una lista con setq y júntalas en la última) o usa una herramienta de la API. No se envió nada.");
+            return envuelta;
+        }
+
+        private static string Envolver(string e)
+        {
             return "(progn (vl-load-com) (setq " + SimboloLisp + " (if (vl-catch-all-error-p (setq mcp:res (vl-catch-all-apply (function (lambda () " + e.Replace("\r", " ").Replace("\n", " ")
                 + ")) nil))) (strcat \"" + PrefijoErrorLisp + "\" (vl-catch-all-error-message mcp:res)) (vl-prin1-to-string mcp:res))) (setvar \"" + VariableRespaldo + "\" (substr " + SimboloLisp + " 1 255)) (princ))\n";
         }

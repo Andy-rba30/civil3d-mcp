@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""1.26.0: el vehículo de diseño a partir del tráfico (IMDA por tipo de vehículo), para crear_bordes_calzada.
+"""1.28.0: el vehículo de diseño a partir del tráfico (IMDA por tipo de vehículo), para crear_bordes_calzada.
 
 La DG-2018 clasifica la carretera por su IMDA (101, 203.02) y pide que el vehículo de diseño salga de la composición del
 tráfico (203.03; 202.01: «el vehículo de diseño normal será el vehículo comercial rígido»). No da un umbral: aquí cuenta
@@ -134,7 +134,7 @@ EQUIVALENCIAS = {**{k: ("VL", None) for k in _LIGEROS},
                  "C3": ("C3", None), "C3E": ("C3", None), "SU12": ("SU-12", None),
                  "C4": ("B4-1", AVISO_C4), "C4E": ("B4-1", AVISO_C4),
                  "2S1": ("T2S1", None), "T2S1": ("T2S1", None),
-                 # 1.26.0 (decisión del dueño, 30/11/2026): un semirremolque del conteo que no está en la T202.01 se
+                 # 1.28.0 (decisión del dueño, 30/11/2026): un semirremolque del conteo que no está en la T202.01 se
                  # toma como el semirremolque MÁS EXIGENTE de la tabla, el T2S1 (L 13,87 m), porque el RNV (Anexo IV)
                  # solo da la envolvente del grupo (20,50 m; el T3S3, 22,00 m desde el D.S. 019-2018-MTC) y no sus ejes
                  **{k: ("T2S1", AVISO_SEMIRREMOLQUE.format(k, "20,50")) for k in ("2S2", "T2S2", "2S3", "T2S3", "3S1", "T3S1",
@@ -345,7 +345,7 @@ def elegir(conteo: dict, umbral_pct: float, lista: list[dict], l_de, separacione
         f["fuente"] = v.get("ref") or "T202.01"
         propia = _separaciones_del_tipo(separaciones, f["tipo"], por_codigo)
         if propia:
-            # las separaciones reales del usuario mandan sobre la equivalencia (1.26.0). En un rígido (una sola separación
+            # las separaciones reales del usuario mandan sobre la equivalencia (1.28.0). En un rígido (una sola separación
             # en la tabla) la L es del frente al eje trasero: una lista de separaciones no vale (√Σ s² daría de menos;
             # auditoría 2, N8); en un articulado, las distancias entre grupos de ejes y del pivote al grupo trasero
             rigido = (v.get("n_separaciones") or 1) <= 1

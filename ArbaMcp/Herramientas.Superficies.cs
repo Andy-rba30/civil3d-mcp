@@ -57,15 +57,25 @@ namespace ArbaMcp
         // ------------------------------------------------------------------ pegado de superficies (1.25.0, bloque A1)
         /// <summary>
         /// Operaciones de la superficie leídas enteras (ArbaMcp.Nucleo.PegadoSuperficie): todas sus propiedades ObjectId
-        /// (como handle) y de texto. 'legibles' es false si la superficie no expone ninguna colección de operaciones.
+        /// (como handle) y de texto. 'legibles' es false si no se pueden leer las operaciones (Surface.Operations).
+        /// En Civil 3D 2027 SurfaceOperationCollection no es enumerable: recorrerla con foreach daba una lista vacía y el
+        /// pegado salía «se pidió True y tiene False» aunque sí pegaba (uso real de la 1.25.0, 30/11/2026). Se lee con
+        /// Count y el indexador Item[int] (catálogo e InspectC3D).
         /// </summary>
         private static List<PegadoSuperficie.Operacion> OperacionesSuperficie(CivSurface su, out bool legibles)
         {
             var l = new List<PegadoSuperficie.Operacion>();
-            legibles = Api.IntentarLeer(su, out object ops, "Operations", "EditsDefinition", "Edits");
-            if (!legibles) return l;
-            foreach (var op in Api.Lista(ops))
+            Civ.SurfaceOperationCollection ops;
+            int n;
+            try { ops = su.Operations; n = ops.Count; }
+            catch { legibles = false; return l; }
+            legibles = true;
+            for (int i = 0; i < n; i++)
+            {
+                object op;
+                try { op = ops[i]; } catch (Exception ex) { l.Add(new PegadoSuperficie.Operacion { Tipo = "(ilegible: " + Raiz(ex).Message + ")" }); continue; }
                 l.Add(PegadoSuperficie.Leer(op, typeof(ObjectId), v => ((ObjectId)v).IsNull ? "" : ((ObjectId)v).Handle.ToString()));
+            }
             return l;
         }
 
@@ -109,7 +119,7 @@ namespace ArbaMcp
                 (tr, su) =>
                 {
                     var e = new Dictionary<string, object>();
-                    if (Api.IntentarLeer(su, out _, "Operations", "EditsDefinition", "Edits")) e["origen_pegado"] = true;
+                    if (Seguro(() => su.Operations != null, false)) e["origen_pegado"] = true;
                     else ctx.Avisos.Add("La API no permite leer las operaciones de la superficie; no se verifica el pegado, solo se ejecuta. Compruébalo con cota_superficie.");
                     if (Desactualizada(su).HasValue) e["esta_desactualizada"] = false;
                     return e;
@@ -521,19 +531,19 @@ namespace ArbaMcp
             {
                 Nombre = "cota_superficie",
                 Contexto = ContextoEjecucion.Aplicacion,   // lectura: sin entrada en el menú Deshacer (ver CONTRATO, Contextos)
-                Descripcion = "Cota de una superficie (Surface.FindElevationAtXY). Un punto con 'x' e 'y' (error si queda fuera de la superficie, como siempre) o, desde 1.26.0, muchos en una llamada, sin error por los que quedan fuera (cota null): 'puntos' (lista de [x, y]), 'malla' ({xmin, ymin, xmax, ymax, paso}: cotas por filas de y, de ymin hacia arriba, y en cada fila de xmin a xmax) o 'alineamiento' con 'paso' (cada 'paso' m de progresiva, con 'desde', 'hasta' y 'desplazamientos' opcionales; Alignment.PointLocation). Como mucho 250000 puntos. Pensado para optimizar_geometria: para mirar unos pocos puntos usa 'puntos'.",
+                Descripcion = "Cota de una superficie (Surface.FindElevationAtXY). Un punto con 'x' e 'y' (error si queda fuera de la superficie, como siempre) o, desde 1.28.0, muchos en una llamada, sin error por los que quedan fuera (cota null): 'puntos' (lista de [x, y]), 'malla' ({xmin, ymin, xmax, ymax, paso}: cotas por filas de y, de ymin hacia arriba, y en cada fila de xmin a xmax) o 'alineamiento' con 'paso' (cada 'paso' m de progresiva, con 'desde', 'hasta' y 'desplazamientos' opcionales; Alignment.PointLocation). Como mucho 250000 puntos. Pensado para optimizar_geometria: para mirar unos pocos puntos usa 'puntos'.",
                 Parametros =
                 {
                     P("superficie", "string", "Nombre de la superficie", true),
                     P("x", "number", "Coordenada X (un punto, con 'y')"),
                     P("y", "number", "Coordenada Y (un punto, con 'x')"),
-                    P("puntos", "json", "Desde 1.26.0: lista de [x, y] o de {x, y}; devuelve 'cotas' en el mismo orden (null fuera de la superficie)"),
-                    P("malla", "json", "Desde 1.26.0: {xmin, ymin, xmax, ymax, paso} en unidades del dibujo; devuelve nx, ny y 'cotas' por filas de y"),
-                    P("alineamiento", "string", "Desde 1.26.0: eje a lo largo del que se leen las cotas (con 'paso')"),
-                    P("paso", "number", "Desde 1.26.0, con 'alineamiento': separación entre progresivas (m)"),
-                    P("desde", "number", "Desde 1.26.0, con 'alineamiento': progresiva inicial (por defecto, la del eje)"),
-                    P("hasta", "number", "Desde 1.26.0, con 'alineamiento': progresiva final (por defecto, la del eje)"),
-                    P("desplazamientos", "json", "Desde 1.26.0, con 'alineamiento': lista de desplazamientos (m, negativo a la izquierda); por defecto [0]")
+                    P("puntos", "json", "Desde 1.28.0: lista de [x, y] o de {x, y}; devuelve 'cotas' en el mismo orden (null fuera de la superficie)"),
+                    P("malla", "json", "Desde 1.28.0: {xmin, ymin, xmax, ymax, paso} en unidades del dibujo; devuelve nx, ny y 'cotas' por filas de y"),
+                    P("alineamiento", "string", "Desde 1.28.0: eje a lo largo del que se leen las cotas (con 'paso')"),
+                    P("paso", "number", "Desde 1.28.0, con 'alineamiento': separación entre progresivas (m)"),
+                    P("desde", "number", "Desde 1.28.0, con 'alineamiento': progresiva inicial (por defecto, la del eje)"),
+                    P("hasta", "number", "Desde 1.28.0, con 'alineamiento': progresiva final (por defecto, la del eje)"),
+                    P("desplazamientos", "json", "Desde 1.28.0, con 'alineamiento': lista de desplazamientos (m, negativo a la izquierda); por defecto [0]")
                 },
                 Ejecutar = a =>
                 {

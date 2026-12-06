@@ -305,6 +305,46 @@ namespace ArbaMcp.Nucleo
 
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
+        /// <summary>
+        /// Validación de la 1.25.0 (F9): listar_peralte da la región de cada progresiva con TransitionRegionType
+        /// (SuperelevationTransitionRegionType: In, Out) y aplicar_peralte la escribe con SuperelevationAttainmentRegionType
+        /// (BeginingAttainmentRegion, EndingAttainmentRegion; enumerados de AeccDbMgd.dll de 2027, InspectC3D, 30/11/2026).
+        /// Se aceptan los dos: In (o entrada) → BeginingAttainmentRegion y Out (o salida) → EndingAttainmentRegion; también
+        /// «Beginning» bien escrito (el enumerado lleva la errata de Autodesk). Lo demás, tal cual (EnumPeralte lo valida).
+        /// La equivalencia In = transición de entrada está por verificar en Civil 3D.
+        /// </summary>
+        public static string RegionDeTransicion(string region)
+        {
+            if (region == null) return null;
+            switch (region.Trim().ToLowerInvariant())
+            {
+                case "in": case "entrada": case "beginningattainmentregion": return "BeginingAttainmentRegion";
+                case "out": case "salida": case "endingattainmentregion": return "EndingAttainmentRegion";
+                default: return region.Trim();
+            }
+        }
+
+        /// <summary>
+        /// Validación de la 1.25.0 (F10): pendientes de las progresivas de contorno (BeginAlignment, EndAlignment) para
+        /// 'antes' y 'despues' de aplicar_peralte (antes solo traían las curvas y solo_bombeo respondía cambios: []).
+        /// «Tipo.segmento» → %, redondeado y en orden (plano, para que Verificacion.Igual lo compare por valor). Con
+        /// 'previstos', las que se van a escribir (las que no tienen Motivo) sustituyen a las leídas: es la previsión.
+        /// </summary>
+        public static Dictionary<string, object> PendientesDeContorno(PeralteLeido p, IEnumerable<BombeoExtremo> previstos = null)
+        {
+            var d = new Dictionary<string, double?>(StringComparer.OrdinalIgnoreCase);
+            var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in (p?.EstacionesDelEje ?? new List<EstacionLeida>()).Where(EsDeContorno))
+            {
+                string tipo = e.Tipo.Trim();
+                if (!vistos.Add(tipo)) continue;
+                foreach (var kv in e.Pendientes) d[tipo + "." + kv.Key] = Argumentos.Redondear(kv.Value);
+            }
+            foreach (var b in (previstos ?? Enumerable.Empty<BombeoExtremo>()).Where(x => x.Motivo == null && x.TipoContorno != null))
+                foreach (var kv in b.Pendientes) d[b.TipoContorno + "." + kv.Key] = Argumentos.Redondear(kv.Value);
+            return d.OrderBy(x => x.Key, StringComparer.Ordinal).ToDictionary(x => x.Key, x => (object)x.Value);
+        }
+
         public static bool EsDeContorno(EstacionLeida e)
             => e != null && TiposDeContorno.Any(t => string.Equals(t, (e.Tipo ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
 
@@ -391,7 +431,7 @@ namespace ArbaMcp.Nucleo
             {
                 Progresiva = Numero(e, "progresiva", donde),
                 Tipo = Texto(e, "tipo"),
-                Region = Texto(e, "region")
+                Region = RegionDeTransicion(Texto(e, "region"))
             };
             if (est.Tipo == null) throw new ArgumentException(Mayuscula(donde) + " no tiene 'tipo' (el tipo de progresiva crítica, con el nombre que da listar_peralte en enumerados.tipo_estacion).");
             if (!e.TryGetProperty("pendientes", out var p) || p.ValueKind != JsonValueKind.Object)

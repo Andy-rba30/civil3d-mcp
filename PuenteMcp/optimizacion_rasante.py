@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""1.26.0: optimización de la rasante de un eje (optimizar_geometria, modo 'rasante'). Pura lógica, sin Civil 3D.
+"""1.28.0: optimización de la rasante de un eje (optimizar_geometria, modo 'rasante'). Pura lógica, sin Civil 3D.
 
 Dos etapas:
 1. Búsqueda global por PROGRAMACIÓN DINÁMICA sobre una malla de progresivas (cada 'paso') y cotas (cada dz): el estado

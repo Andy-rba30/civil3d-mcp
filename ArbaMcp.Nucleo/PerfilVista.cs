@@ -40,6 +40,19 @@ namespace ArbaMcp.Nucleo
     /// </summary>
     public static class PerfilVista
     {
+        /// <summary>
+        /// Validación de la 1.25.0 (F14): dónde va la vista, para el texto de 'accion' de crear_perfil_terreno_y_vista
+        /// (con ubicacion=vistas decía «a la derecha del eje» aunque el punto y el aviso eran los de las vistas).
+        /// </summary>
+        public static string TextoUbicacion(bool puntoAutomatico, string ubicacion, string vistaReferencia)
+        {
+            if (!puntoAutomatico) return " en el punto pedido";
+            if (!string.IsNullOrWhiteSpace(vistaReferencia)) return " a la derecha de la vista '" + vistaReferencia.Trim() + "'";
+            if (string.Equals((ubicacion ?? "").Trim(), "vistas", StringComparison.OrdinalIgnoreCase))
+                return " junto a las vistas de perfil del dibujo (a la derecha del eje si no hay ninguna)";
+            return " a la derecha del eje";
+        }
+
         /// <summary>Margen a la derecha de la extensión de referencia: el 10 % de su ancho, nunca menos de MargenMinimo.</summary>
         public const double FraccionMargen = 0.10;
         /// <summary>Margen mínimo (unidades del dibujo) cuando lo dibujado es muy estrecho o no tiene ancho.</summary>

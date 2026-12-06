@@ -127,6 +127,18 @@ namespace ArbaMcp.Nucleo
     /// </summary>
     public static class Rasante
     {
+        /// <summary>
+        /// Validación de la 1.25.0 (F12): true si la entidad de perfil (ProfileEntity.EntityType: Tangent, Circular,
+        /// ParabolaSymmetric, ParabolaAsymmetric, None en 2027) es una curva que editar_rasante rehace como parábola
+        /// simétrica. Con nombre exacto: «ParabolaSymmetric» contiene «aSymmetric» y buscar «Asymmetric» sin distinguir
+        /// mayúsculas daba un aviso falso en una rasante de parábolas simétricas.
+        /// </summary>
+        public static bool CurvaQueSeRehace(string tipoEntidad)
+        {
+            string t = (tipoEntidad ?? "").Trim();
+            return string.Equals(t, "Circular", StringComparison.OrdinalIgnoreCase) || string.Equals(t, "ParabolaAsymmetric", StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>Margen al comparar progresivas y longitudes (metros).</summary>
         public const double Tolerancia = 1e-6;
         /// <summary>Un PVI que se sale del eje menos que esto (metros) se ajusta al extremo del eje con aviso, en vez de dar error (831.33 → 831.3274).</summary>
