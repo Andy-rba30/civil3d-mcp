@@ -22,7 +22,7 @@ programado todavía.
   `CreateConnectedAlignment` en el dibujo. Por eso el **paso 0** se hace en Civil 3D antes de programar nada (sección 4).
 - Lo demás ya existe en el MCP: bordes de calzada (`crear_bordes_calzada`), rasantes (`crear_rasante`), corredores y
   regiones (`crear_corredor`, `regiones`), objetivos (`asignar_objetivos`), superficies (`superficie`), cruce de dos ejes
-  (`interseccion_ejes`) y el vehículo de diseño desde el tráfico (1.26.0).
+  (`interseccion_ejes`) y el vehículo de diseño desde el tráfico (1.28.0).
 
 Una intersección hecha así **no aparece como objeto «Intersección» del Prospector**: son piezas con nombres ordenados
 («I1 - Esquina NE»...). No se edita con las herramientas de intersección de Civil 3D. Las glorietas siguen sin API
