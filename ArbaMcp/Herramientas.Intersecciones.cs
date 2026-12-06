@@ -15,14 +15,14 @@ using V2 = ArbaMcp.Nucleo.Interseccion.V2;
 namespace ArbaMcp
 {
     /// <summary>
-    /// 1.27.0: herramienta 'interseccion' (PLAN_1.27.md). Intersección a nivel de dos ejes: 'proponer' (lee: cruce, ángulo,
+    /// 1.29.0: herramienta 'interseccion' (PLAN_1.29.md). Intersección a nivel de dos ejes: 'proponer' (lee: cruce, ángulo,
     /// ramas, esquinas con su ángulo de giro y, con radios, tangentes, longitudes y conexiones con cada eje; triángulos de
     /// visibilidad con 'dp_principal'/'dp_secundaria'; pendientes de 502.12 con las rasantes), 'crear' (escritura: un acuerdo
     /// de esquina por esquina pedida con Alignment.CreateConnectedAlignment y, con las dos rasantes, su perfil de dos PVI con
     /// Profile.CreateByLayout, todo en una entrada de Deshacer por Escritura.CrearObjeto) y 'listar' (lee: los acuerdos del
     /// dibujo, Alignment.IsConnectedAlignment). La API del objeto Intersection de Civil 3D no tiene método de creación: por
     /// eso se crean los acuerdos (alineamientos conectados) y no la intersección. Los miembros de los acuerdos están «por
-    /// verificar» (VALIDACION_127, paso 0): el valor de CurbReturnCurveGroupType se elige por su nombre al ejecutarse
+    /// verificar» (VALIDACION_129, paso 0): el valor de CurbReturnCurveGroupType se elige por su nombre al ejecutarse
     /// (Interseccion.ElegirTipoCurva) y, antes de confirmar, se MIDE cada acuerdo contra sus dos ejes; si sale en otra
     /// esquina o con otro radio, la transacción se descarta (nada queda escrito) y el error dice qué cambiar. Los valores
     /// de la norma (radios de la Tabla 502.02/502.04, Dp) los pone el puente; el plugin no lleva números de la norma.
@@ -443,7 +443,7 @@ namespace ArbaMcp
             var mi = Medir(alIn, xi, yi); var mf = Medir(alOut, xf, yf);
             double esperadoIn = e.ConexionEntrada.Desplazamiento, esperadoOut = e.ConexionSalida.Desplazamiento;
             if (mi == null || mf == null) return "no se pudo medir el acuerdo sobre sus ejes (StationOffset)";
-            string consejo = " Prueba convencion_desplazamiento = circulacion o sin_signo (paso 0 de VALIDACION_127) y anótalo en el informe.";
+            string consejo = " Prueba convencion_desplazamiento = circulacion o sin_signo (paso 0 de VALIDACION_129) y anótalo en el informe.";
             // (1) extremos sobre los bordes
             if (Math.Abs(mi.Value.off - esperadoIn) > ToleranciaAcuerdo || Math.Abs(mf.Value.off - esperadoOut) > ToleranciaAcuerdo)
             {
@@ -482,7 +482,7 @@ namespace ArbaMcp
             {
                 Nombre = HerramientaInterseccion,
                 EsLectura = a => { string ac = (Argumentos.Str(a, "accion") ?? "").Trim().ToLowerInvariant(); return ac == "proponer" || ac == "listar"; },
-                Descripcion = "Intersección a nivel de dos ejes (1.27.0; DG-2018, 502). La API de Civil 3D no crea el objeto Intersección: esta herramienta crea los ACUERDOS DE ESQUINA (alineamientos conectados, Alignment.CreateConnectedAlignment) y su perfil. accion = 'proponer' (solo lee, sin Deshacer: cruce, ángulo, ramas, esquinas numeradas con su ángulo de giro, y con 'radio' o 'esquinas' la tangente, la longitud y la conexión con cada eje; con 'dp_principal'/'dp_secundaria' el triángulo de visibilidad, 502.03.02; con las dos rasantes, el perfil de cada acuerdo y las pendientes de 502.12), 'crear' (escritura: un acuerdo '<nombre> - Esquina <n>' por esquina con radio y, con las dos rasantes, su perfil de dos PVI, cota de la rasante del eje menos bombeo × desplazamiento; todo en UNA entrada de Deshacer; antes de confirmar mide cada acuerdo sobre sus ejes —bordes, tangencia, radios y giro— y, si algo no cuadra, no escribe nada). La secundaria debe llegar al EJE de la principal (en una T, empezar o acabar en él); una cola de menos de 10 m más allá del borde no cuenta como rama y 'listar' (solo lee: los acuerdos del dibujo). Los radios de la norma (Tabla 502.02 por vehículo VL/VP/VA y ángulo de giro; Tabla 502.04 con velocidad de giro) los propone el puente con velocidad_diseno o vehiculo_diseno; aquí se dan en metros.",
+                Descripcion = "Intersección a nivel de dos ejes (1.29.0; DG-2018, 502). La API de Civil 3D no crea el objeto Intersección: esta herramienta crea los ACUERDOS DE ESQUINA (alineamientos conectados, Alignment.CreateConnectedAlignment) y su perfil. accion = 'proponer' (solo lee, sin Deshacer: cruce, ángulo, ramas, esquinas numeradas con su ángulo de giro, y con 'radio' o 'esquinas' la tangente, la longitud y la conexión con cada eje; con 'dp_principal'/'dp_secundaria' el triángulo de visibilidad, 502.03.02; con las dos rasantes, el perfil de cada acuerdo y las pendientes de 502.12), 'crear' (escritura: un acuerdo '<nombre> - Esquina <n>' por esquina con radio y, con las dos rasantes, su perfil de dos PVI, cota de la rasante del eje menos bombeo × desplazamiento; todo en UNA entrada de Deshacer; antes de confirmar mide cada acuerdo sobre sus ejes —bordes, tangencia, radios y giro— y, si algo no cuadra, no escribe nada). La secundaria debe llegar al EJE de la principal (en una T, empezar o acabar en él); una cola de menos de 10 m más allá del borde no cuenta como rama y 'listar' (solo lee: los acuerdos del dibujo). Los radios de la norma (Tabla 502.02 por vehículo VL/VP/VA y ángulo de giro; Tabla 502.04 con velocidad de giro) los propone el puente con velocidad_diseno o vehiculo_diseno; aquí se dan en metros.",
                 Parametros =
                 {
                     P("accion", "string", "proponer, crear o listar", true),
@@ -501,9 +501,9 @@ namespace ArbaMcp
                     P("nombre", "string", "crear: nombre base de los acuerdos (por defecto '<principal> x <secundaria>'); cada uno se llama '<nombre> - Esquina <n>'"),
                     P("estilo", "string", "crear: estilo de alineamiento de los acuerdos (por defecto el de la principal)"),
                     P("parametros_norma", "json", "Lo pasa el puente: con qué datos de la DG-2018 se eligieron los radios; se guarda en la descripción de cada acuerdo"),
-                    P("tipo_curva_api", "string", "Solo si el plugin no reconoce el valor de CurbReturnCurveGroupType de la curva SIMPLE: el nombre literal (tipos_curva_api; paso 0 de VALIDACION_127)"),
+                    P("tipo_curva_api", "string", "Solo si el plugin no reconoce el valor de CurbReturnCurveGroupType de la curva SIMPLE: el nombre literal (tipos_curva_api; paso 0 de VALIDACION_129)"),
                     P("tipo_curva_api_tres_centros", "string", "Igual, para la curva de TRES CENTROS"),
-                    P("convencion_desplazamiento", "string", "Signo de OffsetIn/OffsetOut que espera Civil 3D (por verificar, paso 0 de VALIDACION_127): progresivas (por defecto: negativo a la izquierda del avance de las progresivas del eje), circulacion (negativo a la izquierda del sentido en que el vehículo recorre el eje) o sin_signo"),
+                    P("convencion_desplazamiento", "string", "Signo de OffsetIn/OffsetOut que espera Civil 3D (por verificar, paso 0 de VALIDACION_129): progresivas (por defecto: negativo a la izquierda del avance de las progresivas del eje), circulacion (negativo a la izquierda del sentido en que el vehículo recorre el eje) o sin_signo"),
                     P("simular", "boolean", "crear: con true devuelve los acuerdos previstos sin tocar el dibujo (ni copia)")
                 },
                 Ejecutar = a =>
@@ -657,7 +657,7 @@ namespace ArbaMcp
                         var ac = (CivAlignment)tr.GetObject(id, OpenMode.ForWrite);
                         string error = ComprobarAcuerdo(ac, alIn, alOut, e);
                         if (error != null) throw new InvalidOperationException("El acuerdo de la esquina " + e.Numero + " no quedó donde se pidió: " + error + ". Llamada: " + que + ". Nada queda escrito (la transacción se descarta) y no se reintenta.");
-                        ac.Description = "Acuerdo de esquina " + e.Numero + " de " + d.Principal.Name + " x " + d.Secundaria.Name + " (interseccion 1.27.0)" + (notaNorma != null ? "; norma: " + notaNorma : "");
+                        ac.Description = "Acuerdo de esquina " + e.Numero + " de " + d.Principal.Name + " x " + d.Secundaria.Name + " (interseccion 1.29.0)" + (notaNorma != null ? "; norma: " + notaNorma : "");
                         creados.Add(id);
 
                         if (prP != null && prS != null)

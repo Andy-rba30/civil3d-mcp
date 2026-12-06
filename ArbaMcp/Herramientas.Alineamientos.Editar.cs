@@ -294,7 +294,7 @@ namespace ArbaMcp
                         // revisión: una rasante usada como objetivo de elevación quedaría apuntando a la borrada
                         var comoObjetivo = CorredoresQueApuntanA(tr, new List<ObjectId> { idViejo });
                         if (comoObjetivo.Count > 0) ctx.Avisos.Add("La rasante es objetivo (de elevación) en los corredores " + string.Join(", ", comoObjetivo) + ": la nueva es otro objeto y esos objetivos se pierden. Reasígnalos con asignar_objetivos (tipo elevacion) y reconstruye.");
-                        if (Seguro(() => viejo.Entities.Cast<Civ.ProfileEntity>().Any(x => x.EntityType.ToString().IndexOf("Circular", StringComparison.OrdinalIgnoreCase) >= 0 || x.EntityType.ToString().IndexOf("Asymmetric", StringComparison.OrdinalIgnoreCase) >= 0), false) && string.IsNullOrWhiteSpace(Str(a, "tipo_curva")))
+                        if (Seguro(() => viejo.Entities.Cast<Civ.ProfileEntity>().Any(x => Rasante.CurvaQueSeRehace(x.EntityType.ToString())), false) && string.IsNullOrWhiteSpace(Str(a, "tipo_curva")))
                             ctx.Avisos.Add("La rasante tiene curvas circulares o asimétricas: se rehacen todas como parábola simétrica (pasa tipo_curva para cambiarlo).");
                         if (lineasBase.Count > 0) ctx.Avisos.Add("Las líneas base " + string.Join(", ", lineasBase) + " usan esta rasante: pasan a la nueva (Baseline.SetAlignmentAndProfile). Reconstruye esos corredores después.");
                     }

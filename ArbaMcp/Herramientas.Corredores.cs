@@ -1599,16 +1599,20 @@ namespace ArbaMcp
                             var ahora = IdsObjetivo(info);
                             if (!forzar && !ahora.Select(x => x.Handle.ToString()).SequenceEqual(o.DespuesHandles))
                                 throw new ArgumentException("El objetivo de " + o.Donde + " ya no está como lo dejó la escritura (ahora " + string.Join(", ", ahora.Select(x => TextoObjeto(tr, x)).DefaultIfEmpty("ninguno")) + "; la escritura dejó " + o.TextoDespues + "). Pásalo con forzar=true para devolverlo igualmente a " + o.TextoAntes + ".");
-                            IdsAntes(o);   // comprueba que los objetos anteriores siguen existiendo
-                            return new Dictionary<string, object>
+                            IdsAntes(o);   // comprueba que los objetivos anteriores siguen existiendo
+                            var previsto = new Dictionary<string, object>
                             {
                                 ["subensamblaje"] = o.Subensamblaje,
                                 ["tipo"] = o.Tipo,
                                 ["parametro"] = o.Parametro,
-                                ["objetivos"] = new List<string>(o.AntesTexto),
-                                // 1.21.5: con menos de 2 objetivos la opción no se repone (Civil 3D la rechaza): queda la actual
-                                ["opcion"] = OpcionDeObjetivo.Aplicable(o.AntesHandles.Count) ? o.AntesOpcion : OpcionObjetivo(info)
+                                ["objetivos"] = new List<string>(o.AntesTexto)
                             };
+                            // 1.21.5: con menos de 2 objetivos la opción no se repone (Civil 3D la rechaza). Validación de la
+                            // 1.25.0 (F4): entonces tampoco se prevé: al dejar un solo objetivo Civil 3D la lee como null, y
+                            // prever la actual ('mas_cercano') daba un falso «El dibujo no refleja el cambio» (como en
+                            // asignar_objetivos, que quita la clave en ese caso)
+                            if (OpcionDeObjetivo.Aplicable(o.AntesHandles.Count)) previsto["opcion"] = o.AntesOpcion;
+                            return previsto;
                         },
                         (tr, cor, i) =>
                         {

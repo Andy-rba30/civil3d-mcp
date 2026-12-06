@@ -207,17 +207,40 @@ namespace ArbaMcp.Nucleo
             }
         }
 
-        /// <summary>miscelaneo → Miscellaneous, eje → Centerline, desplazado → Offset, acuerdo → CurbReturn (AlignmentType).</summary>
-        public static string TipoAlineamiento(string tipo)
+        /// <summary>
+        /// Nombres posibles del AlignmentType de la API .NET para 'tipo_alineamiento', en orden de preferencia. En Civil 3D
+        /// 2027 el enumerado tiene Centerline, Offset, CurbReturn, Utility y Rail (AeccDbMgd.dll, InspectC3D, 30/11/2026):
+        /// el «Misceláneo» de la interfaz es Utility; «Miscellaneous» no existe (validación de la 1.25.0: «Requested value
+        /// 'Miscellaneous' was not found»). Se deja como alternativa por si otra versión lo tiene.
+        /// </summary>
+        public static string[] TiposAlineamientoPosibles(string tipo)
         {
             switch ((tipo ?? "miscelaneo").Trim().ToLowerInvariant())
             {
-                case "": case "miscelaneo": case "misceláneo": return "Miscellaneous";
-                case "eje": case "centerline": return "Centerline";
-                case "desplazado": case "offset": return "Offset";
-                case "acuerdo": case "curbreturn": return "CurbReturn";
+                case "": case "miscelaneo": case "misceláneo": case "utility": case "miscellaneous": return new[] { "Utility", "Miscellaneous" };
+                case "eje": case "centerline": return new[] { "Centerline" };
+                case "desplazado": case "offset": return new[] { "Offset" };
+                case "acuerdo": case "curbreturn": return new[] { "CurbReturn" };
                 default: throw new ArgumentException("'tipo_alineamiento' debe ser miscelaneo, eje, desplazado o acuerdo (recibido: '" + tipo + "').");
             }
+        }
+
+        /// <summary>miscelaneo → Utility, eje → Centerline, desplazado → Offset, acuerdo → CurbReturn (el primero de TiposAlineamientoPosibles).</summary>
+        public static string TipoAlineamiento(string tipo) => TiposAlineamientoPosibles(tipo)[0];
+
+        /// <summary>
+        /// El primero de 'posibles' que existe entre los nombres del enumerado real (sin distinguir mayúsculas), con la
+        /// grafía del enumerado; null si no existe ninguno.
+        /// </summary>
+        public static string ElegirNombreEnum(IEnumerable<string> nombresDelEnum, IEnumerable<string> posibles)
+        {
+            var nombres = (nombresDelEnum ?? Enumerable.Empty<string>()).ToList();
+            foreach (var p in posibles ?? Enumerable.Empty<string>())
+            {
+                string real = nombres.FirstOrDefault(n => string.Equals(n, p, StringComparison.OrdinalIgnoreCase));
+                if (real != null) return real;
+            }
+            return null;
         }
     }
 }

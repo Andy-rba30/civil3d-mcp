@@ -93,6 +93,18 @@ namespace ArbaMcp.Pruebas
         private static JsonElement J(string json) { using (var d = JsonDocument.Parse(json)) return d.RootElement.Clone(); }
 
         [Fact]
+        public void CopiarDeNoCopiaElLadoNiLaVersion()
+        {
+            // Validación final de la 1.25.0: copiar la pieza izquierda en un carril derecho lo dejaba a la izquierda
+            Assert.False(EnsamblajeCopia.SeCopia("Side"));
+            Assert.False(EnsamblajeCopia.SeCopia("side"));
+            Assert.False(EnsamblajeCopia.SeCopia("Version"));
+            Assert.False(EnsamblajeCopia.SeCopia(null));
+            Assert.True(EnsamblajeCopia.SeCopia("Width"));
+            Assert.True(EnsamblajeCopia.SeCopia("UseSuperelevation"));
+        }
+
+        [Fact]
         public void EspejarPasaLasOpcionesDePeralteAlOtroLado()
         {
             Assert.Equal("RightLO", EnsamblajeCopia.EspejarOpcion("UseSuperelevation", "LeftLO", "izquierda", "derecha"));
@@ -135,6 +147,33 @@ namespace ArbaMcp.Pruebas
             Assert.Contains("engancharla en el eje", m); Assert.Contains("generar_pkt", m); Assert.EndsWith("Nada queda escrito.", m);
             string m2 = EnsamblajeCopia.MensajeFalloPieza("c", "Subassembly.BasicLane", "importarla", "otro error");
             Assert.DoesNotContain("generar_pkt", m2);
+        }
+
+        [Fact]
+        public void ElFalloFueraDeUnaPiezaTambienDiceElPasoYSugiereUnPkt()
+        {
+            // Validación de la 1.25.0 (F7): LinkVertical (simular) dio el error genérico, sin paso ni sugerencia
+            string m = EnsamblajeCopia.MensajeFalloEnsamblaje("releer las piezas importadas", "Operation is not valid due to the current state of the object",
+                new[] { "Subassembly.BasicLane", "Subassembly.LinkVertical" });
+            Assert.StartsWith("El ensamblaje falló al releer las piezas importadas:", m);
+            Assert.Contains("Subassembly.LinkVertical", m); Assert.Contains("generar_pkt", m); Assert.EndsWith("Nada queda escrito.", m);
+            Assert.DoesNotContain("generar_pkt", EnsamblajeCopia.MensajeFalloEnsamblaje("crear el ensamblaje", "otro error", new[] { "Subassembly.BasicLane" }));
+            Assert.Contains("generar_pkt", EnsamblajeCopia.MensajeFalloEnsamblaje("crear el ensamblaje", "Operation is not valid due to the current state of the object", null));
+        }
+
+        [Fact]
+        public void CopiarDeConDosPiezasIgualesPideElGrupo()
+        {
+            // Validación de la 1.25.0 (F8): las dos LaneSuperelevationAOR del ensamblaje; se tomaba la primera (la derecha)
+            var piezas = new List<(string, string)> { ("Derecha", "LaneSuperelevationAOR"), ("Derecha", "ShoulderExtendSubbase"), ("Izquierda", "LaneSuperelevationAOR") };
+            var sinGrupo = CopiaDePieza.Leer(J("{\"ensamblaje\":\"Ensamblaje 1\",\"pieza\":\"LaneSuperelevationAOR\"}"), "Pieza 'c'");
+            var ex = Assert.Throws<ArgumentException>(() => sinGrupo.Elegir(piezas, "carril_i"));
+            Assert.Contains("2 piezas llamadas 'LaneSuperelevationAOR'", ex.Message); Assert.Contains("\"grupo\"", ex.Message);
+            var conGrupo = CopiaDePieza.Leer(J("{\"ensamblaje\":\"Ensamblaje 1\",\"pieza\":\"LaneSuperelevationAOR\",\"grupo\":\"izquierda\"}"), "Pieza 'c'");
+            Assert.Equal(2, conGrupo.Elegir(piezas, "carril_i"));
+            Assert.Equal(1, CopiaDePieza.Leer(J("{\"ensamblaje\":\"E\",\"pieza\":\"shoulderextendsubbase\"}"), "x").Elegir(piezas, "b"));
+            Assert.Throws<ArgumentException>(() => CopiaDePieza.Leer(J("{\"ensamblaje\":\"E\",\"pieza\":\"LaneSuperelevationAOR\",\"grupo\":\"Centro\"}"), "x").Elegir(piezas, "b"));
+            Assert.Throws<ArgumentException>(() => CopiaDePieza.Leer(J("{\"ensamblaje\":\"E\",\"pieza\":\"Otra\"}"), "x").Elegir(piezas, "b"));
         }
     }
 }
@@ -276,6 +315,20 @@ namespace ArbaMcp.Pruebas
             var b = PeralteParcial.BombeoSolo(eje, p);
             Assert.Null(b[0].Motivo); Assert.Equal(0, b[0].Progresiva);
             Assert.NotNull(b[1].Motivo);   // sin EndAlignment
+        }
+
+        [Fact]
+        public void SoloBombeoRechazaElBombeoPositivo()
+        {
+            // Auditoría de la 1.25.0 (H1): +2 escribía el bombeo al revés (el agua hacia el eje) sin aviso
+            PeralteParcial.ComprobarSignoBombeo(-2, null);
+            PeralteParcial.ComprobarSignoBombeo(-2, -4);
+            var e = Assert.Throws<ArgumentException>(() => PeralteParcial.ComprobarSignoBombeo(2, null));
+            Assert.Contains("-2", e.Message);
+            Assert.Contains("No se toca nada", e.Message);
+            Assert.Throws<ArgumentException>(() => PeralteParcial.ComprobarSignoBombeo(0.5, -4));
+            var b = Assert.Throws<ArgumentException>(() => PeralteParcial.ComprobarSignoBombeo(-2, 4));
+            Assert.Contains("bombeo_bermas", b.Message);
         }
 
         [Fact]

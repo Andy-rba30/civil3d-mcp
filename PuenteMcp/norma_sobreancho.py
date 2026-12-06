@@ -74,16 +74,16 @@ CAMPOS_PROYECTO = {
                                  "valor. Sin ella, en un articulado (T2S1, T3S3, BA-1...): L = √(suma de los cuadrados de sus "
                                  "separaciones de ejes de la T202.01), el criterio de AASHTO (P6, opción c); en el T3S3, 13,07 m. "
                                  "Se avisa"),
-    # 1.26.0: el vehículo de diseño a partir del tráfico
-    "trafico_por_tipo": (typing.Union[dict, str], "Desde 1.26.0, opcional: el conteo por tipo de vehículo (vehículos/día), "
+    # 1.28.0: el vehículo de diseño a partir del tráfico
+    "trafico_por_tipo": (typing.Union[dict, str], "Desde 1.28.0, opcional: el conteo por tipo de vehículo (vehículos/día), "
                          "por ejemplo {\"Auto\": 820, \"B2\": 40, \"C2\": 95, \"C3\": 30, \"3S3\": 12}, con los nombres del "
                          "conteo del MTC o los códigos de la T202.01. Sin 'vehiculo_diseno', el puente elige el de mayor L "
                          "de los que llegan a 'umbral_pct' % del IMDA (C2 y C3 con la envolvente del RNV, L 8,80 y 9,70 m; C4 = B4-1) y "
                          "lo explica en 'propuesta_norma.proyecto.vehiculo_desde_trafico'. Con 'vehiculo_diseno', manda "
                          "el tuyo y se avisa si el tráfico da otro"),
-    "umbral_pct": (float, "Desde 1.26.0, con 'trafico_por_tipo': % del IMDA que debe alcanzar un tipo de vehículo para "
+    "umbral_pct": (float, "Desde 1.28.0, con 'trafico_por_tipo': % del IMDA que debe alcanzar un tipo de vehículo para "
                           "contar (por defecto 1)"),
-    "separaciones_por_tipo": (typing.Union[dict, str], "Desde 1.26.0, con 'trafico_por_tipo', opcional: las separaciones "
+    "separaciones_por_tipo": (typing.Union[dict, str], "Desde 1.28.0, con 'trafico_por_tipo', opcional: las separaciones "
                               "de ejes reales de un tipo del conteo (del aforo o de la ficha técnica), {\"3S2\": [5.6, 12.1]} "
                               "(L = √Σ separación², el criterio de AASHTO de P6) o su L en m, {\"C2\": 8.1}. Mandan sobre la "
                               "equivalencia con la T202.01 (el RNV solo da la longitud máxima de cada grupo)"),
@@ -331,7 +331,7 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         faltan.append(n._falta("ancho_calzada", "Ancho de la calzada en tangente en m (> 0): decide el factor de reducción "
                                                 "de la T302.20 y la media calzada por defecto."))
     elegido = _elegir_vehiculo(lista, proyecto.get("vehiculo_diseno"))
-    # 1.26.0: el vehículo a partir del tráfico (si no se da vehiculo_diseno, lo elige; si se da, solo se compara)
+    # 1.28.0: el vehículo a partir del tráfico (si no se da vehiculo_diseno, lo elige; si se da, solo se compara)
     eleccion = None
     if proyecto.get("separaciones_por_tipo") is not None and proyecto.get("trafico_por_tipo") is None:
         # auditoría 2, N15: sin conteo no se usan; mejor decirlo que ignorarlas
@@ -382,7 +382,7 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         eleccion["avisos"].append(f"Manda 'longitud_vehiculo' ({n._limpio(l_usuario)} m) sobre la L de "
                                   f"'separaciones_por_tipo' ({n._limpio(eleccion['l_usuario_m'])} m).")
     if l_usuario is None and eleccion and eleccion.get("usado") and eleccion.get("l_usuario_m") is not None:
-        # 1.26.0: la L del tipo elegido sale de las separaciones del usuario (separaciones_por_tipo)
+        # 1.28.0: la L del tipo elegido sale de las separaciones del usuario (separaciones_por_tipo)
         l_usuario = float(eleccion["l_usuario_m"])
         origen_usuario = f"usuario ({eleccion['l_usuario_origen']}, tipo {eleccion['tipo_elegido']} del conteo)"
     l_tramos = None
@@ -421,7 +421,7 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
         "referencia_vehiculo": (elegido.get("ref") if elegido.get("fuera_de_la_dg")
                                 else _cita(base, elegido.get("ref") or REF_VEHICULOS)),
         "eleccion_vehiculo": eleccion,
-        # 1.26.0: el T3S3 elegido a propósito se respeta, con el aviso de los 22,00 m del RNV
+        # 1.28.0: el T3S3 elegido a propósito se respeta, con el aviso de los 22,00 m del RNV
         "avisos_vehiculo": [trafico.AVISO_T3S3] if elegido["codigo"] == "T3S3" and l_usuario is None else [],
         "longitud_transicion": lt if lt is not None else LONGITUD_TRANSICION_M,
         "longitud_transicion_origen": "usuario" if lt is not None else "por defecto, 40 m (302.09, P8)",
@@ -431,7 +431,7 @@ def resolver(base: n.BaseNorma, proyecto: dict) -> tuple[dict | None, list]:
 
 
 def l_de(vehiculo: dict) -> float | None:
-    """1.26.0: L de un vehículo, la de la tabla o, en un articulado, la de sus separaciones (P6, opción c), o None."""
+    """1.28.0: L de un vehículo, la de la tabla o, en un articulado, la de sus separaciones (P6, opción c), o None."""
     if vehiculo.get("l_m") is not None:
         return float(vehiculo["l_m"])
     tramos = separaciones(vehiculo)
@@ -804,7 +804,7 @@ def datos_para_actualizar(bordes: dict, proyecto: dict) -> tuple[dict | None, di
     g = con_norma[0]["parametros_creacion"]
     norma = dict(g["norma"])
     completo = {k: (proyecto.get(k) if proyecto.get(k) is not None else norma.get(k)) for k in CAMPOS_PROYECTO if k != "actualizar"}
-    # 1.26.0: con un tráfico nuevo y sin vehiculo_diseno, el vehículo sale del tráfico, no del guardado
+    # 1.28.0: con un tráfico nuevo y sin vehiculo_diseno, el vehículo sale del tráfico, no del guardado
     if proyecto.get("trafico_por_tipo") is not None and proyecto.get("vehiculo_diseno") is None:
         completo["vehiculo_diseno"] = None
         completo["longitud_vehiculo"] = proyecto.get("longitud_vehiculo")

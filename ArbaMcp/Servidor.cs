@@ -37,6 +37,33 @@ namespace ArbaMcp
         /// <summary>Versión del plugin ("1.3.0"), la que devuelve GET /ping.</summary>
         public static string Version => typeof(Servidor).Assembly.GetName().Version?.ToString(3) ?? "?";
 
+        /// <summary>
+        /// Auditoría de la 1.25.0 (H3): el commit con el que se compiló (los 7 primeros caracteres de lo que sigue a «+» en
+        /// AssemblyInformationalVersion, que el SDK de .NET rellena con el commit de git), o null si no lo trae. La versión
+        /// no cambia hasta el merge; con esto se distingue una compilación corregida de la ya validada.
+        /// </summary>
+        public static string Commit
+        {
+            get
+            {
+                string v = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Servidor).Assembly)?.InformationalVersion;
+                int i = v?.IndexOf('+') ?? -1;
+                if (i < 0 || i + 1 >= v.Length) return null;
+                string c = v.Substring(i + 1);
+                return c.Length > 7 ? c.Substring(0, 7) : c;
+            }
+        }
+
+        /// <summary>Auditoría de la 1.25.0 (H3): fecha de ArbaMcp.dll en disco (la de la compilación instalada), o null.</summary>
+        public static string FechaCompilacion
+        {
+            get
+            {
+                try { return File.GetLastWriteTime(typeof(Servidor).Assembly.Location).ToString("yyyy-MM-dd HH:mm:ss"); }
+                catch { return null; }
+            }
+        }
+
         private static TcpListener _oyente;
         private static CancellationTokenSource _cts;
         private static readonly Registro401 Rechazos401 = new Registro401();

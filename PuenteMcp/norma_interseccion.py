@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""interseccion con la norma (1.27.0): radios de los acuerdos de esquina, triángulos de visibilidad y pendientes de una
+"""interseccion con la norma (1.29.0): radios de los acuerdos de esquina, triángulos de visibilidad y pendientes de una
 intersección a nivel según la DG-2018 (sección 502).
 
 El puente amplía la herramienta 'interseccion' del plugin con los datos del proyecto (vehiculo_diseno o
@@ -11,14 +11,14 @@ alguno de ellos, el puente:
 3. elige el radio de cada esquina:
    - giro hasta 15 km/h (sin 'velocidad_giro', o ≤ 15): la Tabla 502.02 por tipo de vehículo (VL, VP o VA, 502.08.01) y
      ángulo de giro (filas de 25, 45, 60, 75, 90, 105, 120, 135, 150 y 180°). La norma no se interpola: a menos de 1° de
-     una fila, esa fila; entre dos, la del ángulo mayor (el giro más cerrado, la más exigente; PLAN_1.27), siempre con
+     una fila, esa fila; entre dos, la del ángulo mayor (el giro más cerrado, la más exigente; PLAN_1.29), siempre con
      aviso; si su curva de tres centros no cabe, la otra de la fila. El ángulo es el giro real entre los ejes en las
      conexiones (en ejes curvos no es el del cruce: el puente vuelve a elegir con él);
    - con 'velocidad_giro' > 15 km/h: la Tabla 502.04 (radio mínimo con peralte 0 % u 8 %), la fila de esa velocidad o
      la siguiente mayor (la más exigente);
 4. con velocidad_diseno: el triángulo de visibilidad de cada esquina (502.03.02: lados = Dp de la Tabla 205.01);
 5. con las dos rasantes: la diferencia de pendientes de 502.12 (4 % con PARE, 0,5 % con CEDA EL PASO);
-6. avisos: 502.05 (los radios mínimos valen con carriles de deceleración, que la 1.27.0 no crea), 502.07 (curvas de
+6. avisos: 502.05 (los radios mínimos valen con carriles de deceleración, que la 1.29.0 no crea), 502.07 (curvas de
    enlace si la vía va 30 km/h o más por encima del ramal, con el A de la Tabla 502.05) y el ángulo de cruce;
 7. llama al plugin con esos radios ('esquinas'): proponer (otra lectura, con tangentes y conexiones) o crear.
 
@@ -80,7 +80,7 @@ TABLAS = ("radios_interseccion_sin_canalizar", "radios_interseccion_canalizada",
 TOLERANCIA_ANGULO = 1.0   # ° : un ángulo a menos de esto de una fila usa esa fila (precisión de dibujo; a confirmar por el dueño)
 
 DESCRIPCION = (
-    "\n\nCON LA NORMA DG-2018 (puente, desde 1.27.0): con 'vehiculo_diseno' (VL, VP o VA, o un código de la T202.01) o "
+    "\n\nCON LA NORMA DG-2018 (puente, desde 1.29.0): con 'vehiculo_diseno' (VL, VP o VA, o un código de la T202.01) o "
     "'trafico_por_tipo', y 'velocidad_diseno' (y 'velocidad_secundaria'), el puente lee la geometría con accion=proponer, "
     "elige el radio de cada esquina de la Tabla 502.02 por vehículo y ángulo de giro (si el ángulo no es de la tabla, la "
     "fila vecina más holgada: no interpola; con 'velocidad_giro' > 15 km/h, la Tabla 502.04), da el triángulo de "
@@ -302,7 +302,7 @@ def _probar(f: dict, tipo: str | None, angulo: float) -> dict:
 def radios_sin_canalizar(filas: list[dict], clase: str, angulo: float, tipo: str | None) -> dict:
     """Radios de la T502.02 para una esquina, sin interpolar (auditoría 1.27.0, I2). Un ángulo a menos de
     TOLERANCIA_ANGULO de una fila usa esa fila; si cae entre dos, la del ángulo MAYOR (el giro más cerrado: la más
-    exigente de las dos vecinas, PLAN_1.27, 502.05), siempre con aviso. Si su curva no cabe en el giro real (tres centros
+    exigente de las dos vecinas, PLAN_1.29, 502.05), siempre con aviso. Si su curva no cabe en el giro real (tres centros
     con 2α ≥ Δ), el otro tipo de la misma fila y, si tampoco, la fila de ángulo menor."""
     propias = sorted([f for f in filas if f["vehiculo_tipo"] == clase], key=lambda f: f["angulo_giro_grados"])
     avisos = []
@@ -420,11 +420,11 @@ def proponer(base: n.BaseNorma, ctx: dict, geometria: dict) -> dict:
     if not canalizada:
         avisos.append(f"Los radios de la {REF_SIN_CANALIZAR} son mínimos para girar a {n._limpio(v15)} km/h como máximo, "
                       "medidos al borde interior del pavimento, y valen «siempre que se consideren carriles de "
-                      f"deceleración» ({_cita(base, REGLA_RADIOS_MINIMOS)}). La 1.27.0 no crea esos carriles (fase 2, 1.28.0).")
+                      f"deceleración» ({_cita(base, REGLA_RADIOS_MINIMOS)}). La 1.29.0 no crea esos carriles (fase 2).")
     # 502.07: curvas de enlace
     if canalizada:
-        avisos.append(f"La {REF_CANALIZADA} es de intersecciones canalizadas (con isla y ancho de ramal, 502.06): la 1.27.0 "
-                      "crea el acuerdo con ese radio pero no la isla ni el ancho de ramal (fase 2, 1.28.0).")
+        avisos.append(f"La {REF_CANALIZADA} es de intersecciones canalizadas (con isla y ancho de ramal, 502.06): la 1.29.0 "
+                      "crea el acuerdo con ese radio pero no la isla ni el ancho de ramal (fase 2).")
     # 502.07: curvas de enlace si una de las vías va 30 km/h o más por encima del giro (auditoría 1.27.0, I10)
     v_ramal = ctx["velocidad_giro"] if ctx["velocidad_giro"] is not None else v15
     dif = _umbral(base, REGLA_ENLACE, 30.0)
@@ -446,7 +446,7 @@ def proponer(base: n.BaseNorma, ctx: dict, geometria: dict) -> dict:
         avisos.append(f"La {' y la '.join(x for x, _ in vias)} va{'n' if len(vias) > 1 else ''} {n._limpio(dif)} km/h o más "
                       f"por encima del giro ({n._limpio(v_ramal)} km/h): conviene intercalar curvas de enlace "
                       f"({_cita(base, REGLA_ENLACE)}), de preferencia clotoides con A ≥ "
-                      f"{n._limpio(fa['a_adoptado_m']) if fa else '?'} m ({REF_CLOTOIDE}){nota}. La 1.27.0 crea acuerdos "
+                      f"{n._limpio(fa['a_adoptado_m']) if fa else '?'} m ({REF_CLOTOIDE}){nota}. La 1.29.0 crea acuerdos "
                       "circulares o de tres centros, sin clotoides.")
     # 502.12
     lim_pare, lim_ceda = _umbral(base, REGLA_PARE, 4.0), _umbral(base, REGLA_CEDA, 0.5)

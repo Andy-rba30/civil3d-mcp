@@ -235,7 +235,7 @@ namespace ArbaMcp
             {
                 Nombre = "ping",
                 Contexto = ContextoEjecucion.Inmediato,
-                Descripcion = "Comprueba que el plugin responde. Devuelve versión, dibujo activo y hora. Responde aunque Civil 3D esté ocupado.",
+                Descripcion = "Comprueba que el plugin responde. Devuelve versión, commit y fecha de la compilación instalada, dibujo activo y hora. Responde aunque Civil 3D esté ocupado.",
                 Ejecutar = a =>
                 {
                     var doc = AcApp.DocumentManager.MdiActiveDocument;
@@ -245,6 +245,8 @@ namespace ArbaMcp
                     {
                         plugin = "ArbaMcp",
                         version = Servidor.Version,   // tres números ("1.10.1"), como GET /ping (hasta 1.10.0 daba "1.10.0.0")
+                        commit = Servidor.Commit,                 // auditoría de la 1.25.0 (H3): qué compilación está instalada
+                        compilado = Servidor.FechaCompilacion,
                         puerto = Servidor.Puerto,
                         dibujo = nombre,
                         hay_dibujo = doc != null,
@@ -493,8 +495,9 @@ namespace ArbaMcp
             RegistrarSuperficie();      // 1.25.0: superficie (Herramientas.Superficies.Accion.cs)
             RegistrarEdicionEjes();     // 1.25.0: editar_alineamiento y editar_rasante (Herramientas.Alineamientos.Editar.cs)
             RegistrarLandXml();         // 1.25.0: landxml (Herramientas.LandXml.cs)
+            RegistrarRedesTuberias();   // 1.27.0: red_tuberias (Herramientas.RedesTuberias.cs)
             RegistrarEnsamblajes();     // 1.23.0: listar_paleta_subensamblajes, crear_ensamblaje y cambiar_parametros_subensamblaje (Herramientas.Ensamblajes.cs)
-            RegistrarIntersecciones();  // 1.27.0: interseccion (Herramientas.Intersecciones.cs)
+            RegistrarIntersecciones();  // 1.29.0: interseccion (Herramientas.Intersecciones.cs)
         }
 
         // ------------------------------------------------------------------ herramientas genéricas adicionales

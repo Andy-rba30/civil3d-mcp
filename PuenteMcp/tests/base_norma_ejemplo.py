@@ -314,7 +314,7 @@ def crear_base(carpeta_memoria: str, sin_tablas: tuple = ()) -> str:
                            ("R302.09.03-3", "≤", 80), ("R302.09.03-4", ">", 80))
     ])
 
-    # 1.26.0 (optimizar_geometria): adelantamiento, T205.03 a 60 km/h, T205.05 y la K de paso de la T303.02 a 60 km/h
+    # 1.28.0 (optimizar_geometria): adelantamiento, T205.03 a 60 km/h, T205.05 y la K de paso de la T303.02 a 60 km/h
     # (DG-2018)
     ins("visibilidad_adelantamiento", [("T205.03", 110, 1, 60, None, None, 410.0, 410.0),
                                        ("T205.03", 110, 2, 70, None, None, 485.0, 485.0)])   # V + 10 (205.03)
@@ -335,7 +335,7 @@ def crear_base(carpeta_memoria: str, sin_tablas: tuple = ()) -> str:
                         ("T205.05", "tabla", None, "Porcentaje de la carretera con visibilidad para adelantar", "205.03",
                          None, "111", "110", None, None, 0, None)])
 
-    # 1.27.0 (interseccion): filas de las Tablas 502.02, 502.04 y 502.05 (DG-2018, subconjunto) y las reglas de la 502
+    # 1.29.0 (interseccion): filas de las Tablas 502.02, 502.04 y 502.05 (DG-2018, subconjunto) y las reglas de la 502
     ins("radios_interseccion_sin_canalizar", [
         ("T502.02", 222, o, veh, ang, rc, r1, r2, p, None) for o, (veh, ang, rc, r1, r2, p) in enumerate((
             ("VL", 25.0, 18.0, None, None, None), ("VP", 25.0, 30.0, None, None, None), ("VA", 25.0, 60.0, None, None, None),

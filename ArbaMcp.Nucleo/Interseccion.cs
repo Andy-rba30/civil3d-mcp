@@ -5,7 +5,7 @@ using System.Linq;
 namespace ArbaMcp.Nucleo
 {
     /// <summary>
-    /// 1.27.0: geometría de una intersección a nivel de dos ejes, para la herramienta 'interseccion' (PLAN_1.27.md). Pura
+    /// 1.29.0: geometría de una intersección a nivel de dos ejes, para la herramienta 'interseccion' (PLAN_1.29.md). Pura
     /// lógica en el plano, sin AutoCAD: el plugin le pasa el punto de cruce, la dirección de cada eje en el cruce (la de
     /// avance de sus progresivas), la progresiva del cruce en cada eje, qué ramas existen y la media calzada de cada vía, y
     /// recibe las esquinas: entre cada par de ramas vecinas, el ángulo de giro, el punto donde se cortan los bordes del
@@ -234,7 +234,7 @@ namespace ArbaMcp.Nucleo
 
         /// <summary>
         /// Nombre del valor de Autodesk.Civil.CurbReturnCurveGroupType para una curva simple o de tres centros. El catálogo
-        /// no trae los valores (por verificar, VALIDACION_127 paso 0): se elige por el nombre (ConnectedAlignmentInfo tiene
+        /// no trae los valores (por verificar, VALIDACION_129 paso 0): se elige por el nombre (ConnectedAlignmentInfo tiene
         /// las subclases Arc, SCS y CCC). 'forzado' (el parámetro tipo_curva_api) manda si es uno de los nombres. Si no se
         /// reconoce ninguno, error con la lista literal.
         /// </summary>
@@ -262,7 +262,7 @@ namespace ArbaMcp.Nucleo
                 + (candidatos.Count == 0 ? "ninguno encaja" : "encajan " + string.Join(", ", candidatos)) + "). Valores: " + lista + ". Pasa tipo_curva_api con el que corresponda.");
         }
 
-        /// <summary>Convenciones posibles del signo de OffsetIn/OffsetOut (por verificar, VALIDACION_127 paso 0).</summary>
+        /// <summary>Convenciones posibles del signo de OffsetIn/OffsetOut (por verificar, VALIDACION_129 paso 0).</summary>
         public static readonly string[] Convenciones = { "progresivas", "circulacion", "sin_signo" };
 
         /// <summary>

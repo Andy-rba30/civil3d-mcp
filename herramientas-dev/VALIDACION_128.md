@@ -1,4 +1,4 @@
-# Validación de ArbaMcp 1.26.0: optimización de la geometría, cotas en lote y vehículo desde el tráfico (30/11/2026)
+# Validación de ArbaMcp 1.28.0: optimización de la geometría, cotas en lote y vehículo desde el tráfico (30/11/2026)
 
 Qué cambia:
 
@@ -15,15 +15,15 @@ Qué cambia:
   C4 = B4-1.
 
 Nada de esto se probó en Civil 3D: se escribió en la nube, sin las DLL de Autodesk, con pruebas contra un plugin falso y
-terrenos sintéticos. No hay miembros nuevos de la API (tabla de miembros, sección 1.26.0), pero `cota_superficie` los
+terrenos sintéticos. No hay miembros nuevos de la API (tabla de miembros, sección 1.28.0), pero `cota_superficie` los
 usa de otra forma (miles de llamadas en una lectura).
 
 ## Requisitos
 
-- Plugin 1.26.0 instalado (`ArbaMcp\instalar.ps1` con Civil 3D cerrado) y el puente reiniciado (`cd PuenteMcp; uv
-  sync`). `ping` debe responder `"version": "1.26.0"`.
+- Plugin 1.28.0 instalado (`ArbaMcp\instalar.ps1` con Civil 3D cerrado) y el puente reiniciado (`cd PuenteMcp; uv
+  sync`). `ping` debe responder `"version": "1.28.0"`.
 - `MEMORIA_FIRMA_DIR` apuntando a `memoria-firma` (la base `normas\tablas\dg2018.sqlite`).
-- Una **copia** de un dibujo de prueba genérico (nunca uno de obra), por ejemplo `C:\Proyectos\prueba_126.dwg`, en
+- Una **copia** de un dibujo de prueba genérico (nunca uno de obra), por ejemplo `C:\Proyectos\prueba_128.dwg`, en
   metros, con `Terreno` (TIN de unos 2 × 1 km con relieve: una loma y una vaguada), `Eje 1` (1 km o más, sobre el
   terreno) y una polilínea que siga una ruta sobre el terreno (para el paso 7; anota sus vértices o crea un eje con ella:
   `Ruta 1`).
@@ -40,7 +40,7 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
 
 ## Pasos
 
-0. `ping`: `"version": "1.26.0"`. `tools/list` del puente: aparece `optimizar_geometria` (74 herramientas en total).
+0. `ping`: `"version": "1.28.0"`. `tools/list` del puente: aparece `optimizar_geometria` (74 herramientas en total).
 
 1. **(DECISIVO) Un punto, como antes.** `cota_superficie` `{"superficie": "Terreno", "x": <x>, "y": <y>}` dentro del
    terreno: `{superficie, x, y, cota}` igual que en la 1.25.0. Fuera del terreno: el mismo error «El punto (...) está
@@ -166,6 +166,6 @@ dueño lo diga en el chat. Si un paso **DECISIVO** falla, para y copia la respue
 12. **Deshacer y log.** Tras los pasos 1 a 4, 6, 7 y 9 (solo lecturas), el menú Deshacer no tiene entradas nuevas y
     `backups\` no tiene archivos nuevos; `mcp_log.jsonl` tiene una línea por cada lectura del plugin, con `ok: true`.
 
-Informe en `herramientas-dev/informes/informe_validacion_126_<AAAAMMDD>.md`, con la respuesta literal de cada paso
+Informe en `herramientas-dev/informes/informe_validacion_128_<AAAAMMDD>.md`, con la respuesta literal de cada paso
 decisivo (sin las listas largas de cotas: basta `n`, `fuera`, `ms_lectura` y dos o tres valores), los `ms_puente` y
 `ms_lectura`, las líneas de `mcp_log.jsonl` copiadas del archivo, y lo que no coincida, para corregirlo en la misma rama.

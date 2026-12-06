@@ -5,7 +5,7 @@ using Xunit;
 
 namespace ArbaMcp.Pruebas
 {
-    /// <summary>1.26.0: cota_superficie con muchos puntos (puntos, malla, alineamiento) en una llamada.</summary>
+    /// <summary>1.28.0: cota_superficie con muchos puntos (puntos, malla, alineamiento) en una llamada.</summary>
     public class MuestreoCotasPruebas
     {
         private static JsonElement J(string s) { using (var d = JsonDocument.Parse(s)) return d.RootElement.Clone(); }

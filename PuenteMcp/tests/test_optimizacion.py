@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""optimizar_geometria (1.26.0): rasante y planta que mueven menos tierra con la DG-2018 como restricción blanda. Con
+"""optimizar_geometria (1.28.0): rasante y planta que mueven menos tierra con la DG-2018 como restricción blanda. Con
 la base de ejemplo (base_norma_ejemplo.py: Segunda Clase ondulada rural a 60 km/h, pendiente máxima 6 %, K 11 y 18,
 Da 410 m) y terrenos sintéticos; la parte del dibujo, con un plugin falso (cota_superficie, listar_pis,
 extension_superficie)."""

@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace ArbaMcp.Nucleo
 {
     /// <summary>
-    /// 1.26.0: cota_superficie con muchos puntos en una sola llamada (de lectura). Hasta la 1.25.0 daba la cota de un
+    /// 1.28.0: cota_superficie con muchos puntos en una sola llamada (de lectura). Hasta la 1.25.0 daba la cota de un
     /// punto (x, y); la optimización de la geometría (optimizar_geometria, en el puente) necesita miles. Modos, uno por
     /// llamada: 'x' e 'y' (un punto, la respuesta de siempre), 'puntos' (lista de [x, y] o de {x, y}), 'malla'
     /// ({xmin, ymin, xmax, ymax, paso}: los nodos de una cuadrícula, por filas de y) y 'alineamiento' con 'paso' (las

@@ -6,7 +6,7 @@ using V2 = ArbaMcp.Nucleo.Interseccion.V2;
 
 namespace ArbaMcp.Pruebas
 {
-    /// <summary>1.27.0: geometría de una intersección a nivel (esquinas, acuerdos y conexiones), DG-2018, 502.</summary>
+    /// <summary>1.29.0: geometría de una intersección a nivel (esquinas, acuerdos y conexiones), DG-2018, 502.</summary>
     public class InterseccionPruebas
     {
         private static Interseccion.Via Via(string n, double dx, double dy, double pk = 0, double media = 3.6, bool adelante = true, bool atras = true)

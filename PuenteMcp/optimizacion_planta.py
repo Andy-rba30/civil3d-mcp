@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""1.26.0: optimización del eje en planta (optimizar_geometria, modo 'planta'). Pura lógica, sin Civil 3D.
+"""1.28.0: optimización del eje en planta (optimizar_geometria, modo 'planta'). Pura lógica, sin Civil 3D.
 
 De dónde sale la GUÍA (el recorrido aproximado):
 - 'puntos_paso' (dos o más): el CAMINO DE MENOR COSTO sobre la malla del terreno entre cada par de puntos (Dijkstra con

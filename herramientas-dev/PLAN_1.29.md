@@ -1,4 +1,4 @@
-# Plan de la 1.27.0: intersecciones a nivel con acuerdos de esquina por API (30/11/2026)
+# Plan de la 1.29.0: intersecciones a nivel con acuerdos de esquina por API (30/11/2026)
 
 Pedido del dueño (30/11/2026): meter en el MCP la creación de intersecciones, que en Civil 3D se hace con un asistente
 de cuadros de diálogo. El dueño pidió no preguntarle por el plan y **contrastarlo con la norma** (DG-2018, sección 502).
@@ -39,7 +39,7 @@ Una intersección hecha así **no aparece como objeto «Intersección» del Pros
 | **502.03.02** | «El triángulo mínimo de visibilidad seguro, corresponde a la zona que tiene como lado sobre cada camino, una longitud igual a la distancia de visibilidad de parada» | Se devuelven los vértices del triángulo de cada cuadrante con Dp de la T205.01 para la V de cada vía; **no se comprueba** que esté libre de obstáculos (va a `no_comprobado`) |
 | **502.05 / Tabla 502.02** | Radios mínimos en intersecciones **sin canalizar**, «referidos al borde interior del pavimento», para giro «hasta 15 Km/h», por **vehículo tipo (VL, VP, VA)** y **ángulo de giro** (25° a 180°): curva circular o compuesta de tres centros simétrica (radios y desplazamiento); donde la circular sale «------» no vale y hace falta la de tres centros | El radio por defecto de cada esquina sale de esta tabla: vehículo tipo del proyecto (VL, VP o VA; ver la fila siguiente) y ángulo de giro de esa esquina. Circular si la tabla la da; si no, **tres centros** (`CurveGroupType` de tres centros con `ArcInRadius`, `ArcMiddleRadius` y `ArcOutRadius`). El acuerdo va en el **borde del pavimento** (`OffsetIn`/`OffsetOut` = media calzada de cada vía, o los bordes de `crear_bordes_calzada`). Un ángulo que no está en la tabla **no se interpola** (como en el resto del MCP): se toma la fila más exigente de las dos vecinas, con aviso. La tabla dice que estos mínimos van «siempre que se consideren carriles de deceleración»: **aviso** |
 | **502.08.01** (casos A, B, C) | VL = vehículos ligeros; VP = camiones o buses; VA = vehículos articulados. Caso B: VP entre el 5 % y el 25 %; caso C: VP más del 25 % y/o VA «circulan normalmente» | El vehículo tipo sale del vehículo de diseño de la 1.26.0 (`vehiculo_diseno` o `trafico_por_tipo`): VL → VL; rígidos de la T202.01 y del RNV (B2, B3-1, B4-1, C2, C3) → **VP**; articulados (T2S1, T3S3, C2R1, BA-1, T3S2S2...) → **VA**. Con `trafico_por_tipo` se dice además el caso A, B o C (sirve para el ancho de los ramales, fase 2) |
-| **502.06 / Tabla 502.03** | Giros mínimos en intersecciones **canalizadas**: tres centros, ancho del ramal y tamaño de la isla, por vehículo y ángulo | Fase 2 (canalizadas con islas). En la 1.27.0, si se pide `canalizada`, se responde con los valores de la tabla y sin crear islas |
+| **502.06 / Tabla 502.03** | Giros mínimos en intersecciones **canalizadas**: tres centros, ancho del ramal y tamaño de la isla, por vehículo y ángulo | Fase 2 (canalizadas con islas). En la 1.29.0, si se pide `canalizada`, se responde con los valores de la tabla y sin crear islas |
 | **Tabla 502.04** | Radios mínimos en intersecciones canalizadas por velocidad de giro (25 a 65 km/h), con peralte 0 % y 8 % («Radio mínimo < 15: no aceptable … salvo en curvas de tres centros») | Si el usuario da `velocidad_giro` (> 15 km/h), el radio mínimo sale de esta tabla (con el peralte que diga; sin interpolar velocidades) en lugar de la 502.02 |
 | **502.07 / Tablas 502.05 y 502.06** | Si se entra a un ramal desde una vía con V superior en 30 km/h o más, «es conveniente intercalar las curvas de enlace … clotoides o circulares de mayor radio» (A mínimo de la T502.05; desarrollos de la T502.06) | Se compara la V de la vía con la del giro: si la diferencia es de 30 km/h o más, **aviso** con el A de la T502.05 y, si el usuario lo pide, acuerdo con espirales (`SpiralInLength`/`SpiralOutLength`, comprobado en el paso 0) |
 | **502.12 / Figura 502.28** | El perfil de la vía secundaria arranca en el plano del carril prolongado de la principal; «La pendiente inicial … deberá ser de preferencia, la del carril prolongado … podrá permitirse diferencias de inclinación de hasta 4% en el caso de condición de parada, y de 0,5% en el caso de un "CEDA EL PASO"» | El perfil de cada acuerdo sale de las cotas de los dos bordes que une (rasante de cada eje + bombeo o peralte del carril, leídos de `listar_peralte`). Con `control` = `pare` o `ceda_el_paso` se comprueba la diferencia de pendiente entre la secundaria y el carril prolongado: **4 %** o **0,5 %**, «No cumple» con su referencia si se pasa |
@@ -71,7 +71,7 @@ circular; VP 15,00 m; VA solo tres centros 55,0–18,0–55,0 con 1,80 m de desp
   en `ArbaMcp.Nucleo/Interseccion.cs` (geometría: cruce, cuadrantes, ángulos, progresivas de conexión, triángulos) con
   pruebas xUnit; norma en `PuenteMcp/norma_interseccion.py` con pytest.
 
-**Fase 2 (1.28.0, después de validar la 1.27.0):** el corredor de la zona de cruce (regiones por tramo y objetivos de los
+**Fase 2 (después de validar la 1.29.0):** el corredor de la zona de cruce (regiones por tramo y objetivos de los
 carriles hacia los acuerdos, con las herramientas que ya existen), las canalizadas con islas (Tabla 502.03), los anchos
 de ramal (Tabla 502.07, casos A/B/C) y los carriles de cambio de velocidad (502.09).
 
@@ -121,7 +121,7 @@ contraria), si `ObjectId.Null` vale como conjunto de etiquetas (si no, el error 
 menú Deshacer y si un `_.UNDO 1` lo quita. Repite con el tipo de tres centros (`ArcInRadius` 55, `ArcMiddleRadius` 18,
 `ArcOutRadius` 55) y copia lo que pida.
 
-Con ese informe se cierra la lista de miembros «por verificar» y se programa la 1.27.0.
+Con ese informe se cierra la lista de miembros «por verificar» y se programa la 1.29.0.
 
 ## 5. Antes de programar (orden)
 
@@ -130,9 +130,9 @@ Con ese informe se cierra la lista de miembros «por verificar» y se programa l
    sesión propia de ese repositorio (su `CLAUDE.md`).
 3. Visto bueno del dueño a este plan (regla 3).
 4. Programar en la rama `tarea/11-intersecciones`: núcleo y pruebas, plugin, puente, documentos de la regla 5, versión
-   1.27.0, `VALIDACION_127.md`, PR en borrador y una auditoría independiente al final, como en la 1.26.0.
+   1.29.0, `VALIDACION_129.md`, PR en borrador y una auditoría independiente al final, como en la 1.26.0.
 
-## 6. Pruebas de la 1.27.0 (las que irán en `VALIDACION_127.md`)
+## 6. Pruebas de la 1.29.0 (las que irán en `VALIDACION_129.md`)
 
 - `proponer` en un cruce a 90° de dos ejes con vehículo B2 (VP): cuatro esquinas de 15,00 m (Tabla 502.02, 90°, VP),
   triángulos con lado Dp, sin avisos de ángulo.

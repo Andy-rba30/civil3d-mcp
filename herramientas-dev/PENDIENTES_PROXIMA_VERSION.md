@@ -223,3 +223,51 @@ Método que funcionó el 29/11:
 
 Precisión de ±0,2–0,4 m: bastó para realinear dos ejes y medir anchos de 6,3–7,2 m. Parámetros: carpeta del
 mosaico, eje, rango, paso. El ECW necesita GDAL con el controlador ECW, que no está; los JPG sí.
+
+## 9. Intersecciones: replicar las glorietas y la T de obra (para la 1.26; anotado el 30/11/2026)
+
+Investigación del 30/11/2026 sobre Civil 3D 2027 y Vehicle Tracking 2027 (en la PC, con un inspector de metadatos y la
+ayuda de Autodesk):
+
+- **Asistente de intersecciones:** `Autodesk.Civil.DatabaseServices.Intersection` solo se lee (`IntersectionRoads`,
+  `CivilDocument.GetIntersectionIds`); no hay `Create`. Sí se puede crear por API todo lo que genera el asistente:
+  bordes (`Alignment.CreateOffsetAlignment`), ejes de acuerdo (`Alignment.Create` con `AlignmentType.CurbReturn` y una
+  curva tangente a los dos bordes), sus rasantes y las regiones del corredor con sus objetivos.
+- **Vehicle Tracking 2027 no tiene API pública.** `atra260_arx.arx`, `atra260_dbx.dbx` y `Ui.dll` son nativos;
+  `atrc260_arx.dll` y `atrc260_crx.dll` son C++/CLI: sus tipos de glorieta (`JunctionRoundabout`, `JunctionArm`,
+  `AVT_INTEROP.AVTRoundaboutData`...) son estructuras opacas y ningún comando se registra desde .NET. Los comandos
+  (`RoundaboutCreate`, `RoundaboutAddApproach`, `RoundaboutEdit`, `RoundaboutRemoveApproach`...) están en el ARX y no
+  tienen variante con guion. La web no muestra SDK. La importación de glorietas de InfraWorks (IMX) exige InfraWorks y
+  un formato sin documentar: descartada.
+
+### 9.1 Intersección en T: herramienta `interseccion` (acción `t`), todo por API
+
+Entrada: eje principal, ramal, radios de los acuerdos, ensamblajes (vía, ramal, acuerdo) y superficie. Pasos:
+1. Punto de cruce de los ejes (sin eje auxiliar ni P.K. 0+000: eso solo lo exigía el asistente).
+2. Bordes de las dos vías si no existen (`crear_bordes_calzada`).
+3. Ejes de acuerdo tangentes a los bordes con el radio pedido (comprobado contra la norma).
+4. Rasante de cada acuerdo desde las cotas de los bordes de las dos vías en sus extremos.
+5. Corredor: la vía principal partida en regiones (`regiones`), el ramal terminado en el borde y regiones de acuerdo
+   con el ensamblaje de retorno, con los ejes de acuerdo como objetivos (sin polilíneas 3D en «L»).
+6. `regiones verificar` y superficie.
+Patrón de siempre: `simular`, copia, una entrada de Deshacer, relectura.
+
+### 9.2 Glorietas de Vehicle Tracking: primero UI Automation, si no, una skill de puntero
+
+Decisión del dueño (30/11/2026): **probar primero UI Automation**; si no funciona bien, pasar a la skill.
+
+1. **Prototipo de UI Automation** (`System.Windows.Automation`, desde el plugin o el puente):
+   - lanzar `ROUNDABOUTCREATE` y dar el centro y los brazos por la línea de comandos (coordenadas, handles);
+   - leer el árbol de controles de cada cuadro de Vehicle Tracking (norma, «Niveles e inclinación», añadir y quitar
+     brazos) y comprobar si se pueden rellenar y pulsar por nombre;
+   - riesgo: `Ui.dll` es nativo y puede que sus controles no se publiquen en UI Automation. Si funciona, herramienta
+     `glorieta` del MCP sin capturas de pantalla.
+2. **Si no:** una skill «glorieta-vt» que pide el puntero solo para Civil 3D y lo usa solo en los cuadros de Vehicle
+   Tracking (receta de `docs/receta_glorietas.md`); todo lo demás, con el MCP.
+3. **En los dos casos, herramientas del MCP alrededor:**
+   - antes: polilíneas de los brazos siguiendo la curva del eje, y cota e inclinación de cada brazo desde la rasante en
+     el punto de unión, con el signo correcto (positivo = la vía sube hacia la glorieta);
+   - después: `verificar_cotas` de cada brazo contra la rasante, recortar los corredores de las vías hasta los brazos
+     (`regiones`) y `superficie desde_corredor` (secciones del corredor de la glorieta → puntos → TIN con contorno,
+     informe `informe_uso_real_125_20261130.md` §3).
+4. Reserva: generador de glorietas propio por API (anillo, brazos, islas y corredor), si nada de lo anterior sirve.

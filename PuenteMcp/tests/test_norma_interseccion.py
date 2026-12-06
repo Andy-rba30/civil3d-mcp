@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""interseccion con la norma (1.27.0): radios de los acuerdos de esquina de las Tablas 502.02 y 502.04 de la DG-2018,
+"""interseccion con la norma (1.29.0): radios de los acuerdos de esquina de las Tablas 502.02 y 502.04 de la DG-2018,
 triángulo de visibilidad, 502.07 y 502.12. Con la base de ejemplo (base_norma_ejemplo.py: un subconjunto de las tablas
 de la 502) y un plugin falso con 'interseccion'.
 """
@@ -130,7 +130,7 @@ def test_fila_exacta_simple_por_defecto_o_tres_centros(base):
 
 
 def test_entre_filas_la_mas_exigente_con_aviso(base):
-    """Auditoría 1.27.0, I2: entre dos filas, la del ángulo mayor (el giro más cerrado, la más exigente; PLAN_1.27, 502.05),
+    """Auditoría 1.27.0, I2: entre dos filas, la del ángulo mayor (el giro más cerrado, la más exigente; PLAN_1.29, 502.05),
     sin interpolar y siempre con aviso; antes se tomaba la de mayor tangente, que no es la más holgada."""
     r = ni.radios_sin_canalizar(filas(base), "VP", 97, None)
     assert r["angulo_tabla"] == 105.0 and r["radios"] == {"radio_extremo": 30.0, "radio_central": 10.5, "desplazamiento": 0.9}
