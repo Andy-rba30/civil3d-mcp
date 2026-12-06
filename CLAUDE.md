@@ -34,7 +34,7 @@ si una tarea choca con alguna, se avisa antes de hacer nada. Está escrito en es
 
 ## 2. Quién lee esto y cómo hablarle
 
-El dueño del repositorio **no programa**. Por eso:
+El dueño del repositorio es **Andy** y **no programa**. Por eso:
 
 - Todo se explica en **lenguaje sencillo**: qué se va a cambiar, por qué y qué efecto tendrá en Civil 3D. Los nombres
   de archivos y herramientas se mencionan, pero no se da por sabido ningún término de programación sin una frase que
@@ -161,10 +161,13 @@ puente (`PuenteMcp/buscar_api.py`) y busca en esas tres fuentes. Las recetas sig
 
 ## 11. Trabajo en GitHub y en la PC
 
-Desde el 06/12/2026 **no hay agente instalador**. Claude Code trabaja **en la PC del dueño**, donde está Civil 3D 2027:
-en la misma sesión escribe el código, compila con las DLL reales, instala el plugin y prueba las herramientas en
-Civil 3D con el MCP `civil3d`. Si una sesión corre en la nube (sin Civil 3D ni las DLL), solo hace lo que no necesita
-Civil 3D, lo dice, y la prueba queda para una sesión en la PC.
+Desde el 06/12/2026 **no hay agente instalador**. Se programa **en local, en la PC de Andy, siempre que se pueda**:
+allí están Civil 3D 2027, las DLL de Autodesk y el MCP `civil3d`, y Claude Code, en la misma sesión, escribe el código,
+compila con las DLL reales, instala el plugin y **prueba él mismo los resultados** en Civil 3D con el MCP.
+
+Cuando no se puede trabajar en local, la sesión corre **en la nube** (Claude Code web): un contenedor Linux sin Civil 3D
+ni las DLL. Ahí se escribe el código y se corren las pruebas de la regla 6, se dice con claridad que falta la prueba en
+Civil 3D, y esa prueba la hace Claude Code después en una sesión en local, sobre la misma rama.
 
 - **a) Nunca se trabaja directo en `main`.** Cada tarea va en una rama propia con nombre
   `tarea/[numero]-[nombre-corto]` (por ejemplo `tarea/0.5-github`), con commits pequeños y mensajes en español,
@@ -198,7 +201,7 @@ Civil 3D, lo dice, y la prueba queda para una sesión en la PC.
 
 **El ciclo de cada tarea:**
 
-1. Andy abre una sesión nueva de Claude Code en la PC, en el repositorio, y pega el prompt.
+1. Andy abre una sesión nueva de Claude Code, en local en la PC si se puede (si no, en la nube), y pega el prompt.
 2. Claude Code presenta el plan (regla 3); Andy responde "aprobado" o lo corrige.
 3. Claude Code trabaja en la rama `tarea/...`, corre las pruebas de la regla 6, la sube y abre el PR en borrador.
 4. Si la tarea toca el plugin o el puente: compila con las DLL reales, instala (pidiendo a Andy que cierre Civil 3D
@@ -207,8 +210,8 @@ Civil 3D, lo dice, y la prueba queda para una sesión en la PC.
 6. Cuando todo pasa, se lo dice a Andy con el resumen y el informe. Andy lo revisa, escribe "Verificación OK" y pulsa
    **Merge pull request**. Después, Claude Code vuelve a instalar desde `main` si Andy lo pide.
 
-Las tareas que no tocan Civil 3D (solo documentación, o el puente sin herramientas nuevas del plugin) se saltan el
-paso 4.
+En la nube, el paso 4 queda pendiente y se hace en una sesión en local antes del paso 6. Las tareas que no tocan
+Civil 3D (solo documentación, o el puente sin herramientas nuevas del plugin) se saltan el paso 4.
 
 ## Hechos ya validados en Civil 3D 2027 (no hay que volver a descubrirlos)
 
