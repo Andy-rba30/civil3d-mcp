@@ -40,14 +40,14 @@ El dueño del repositorio **no programa**. Por eso:
   de archivos y herramientas se mencionan, pero no se da por sabido ningún término de programación sin una frase que
   lo explique.
 - **Cada tarea termina con pasos exactos para verificarla en Civil 3D**, en este formato:
-  1. **Qué abrir**: Civil 3D con una copia del dibujo de prueba, PowerShell en la raíz del repo, el agente con el MCP
+  1. **Qué abrir**: Civil 3D con una copia del dibujo de prueba, PowerShell en la raíz del repo, Claude Code con el MCP
      conectado, o lo que toque.
   2. **Qué escribir**: el comando literal (`ARBAMCP`, un `curl.exe`, la herramienta MCP con sus `args`, o el comando de
      PowerShell).
   3. **Qué debería ver**: la respuesta literal esperada (campos y valores), lo que debe aparecer en el menú Deshacer,
      en `backups\`, en `mcp_log.jsonl` o en la pantalla de Civil 3D, y qué significaría que no aparezca.
-- Si algo no se pudo probar aquí (lo normal: no hay Civil 3D en este entorno), se dice con claridad y se deja el paso
-  de verificación para el equipo con Civil 3D.
+- Si algo no se pudo probar en Civil 3D (por ejemplo, porque la sesión corre en la nube, sin Civil 3D), se dice con
+  claridad y se deja el paso de verificación para una sesión de Claude Code en la PC.
 
 ## 3. Plan antes de código
 
@@ -115,7 +115,7 @@ cd herramientas-dev\Evaluador; uv lock --check; uv run --frozen pytest -q; cd ..
 
 Si una prueba deja de pasar por un cambio pedido, se explica el motivo y se propone la corrección; **nunca se borra,
 desactiva ni afloja una prueba** para que pase. Lo que solo se puede probar con Civil 3D (todo lo que toca la API
-real) se deja escrito en el prompt de validación y en los pasos de verificación de la regla 2.
+real) se deja escrito en el prompt de validación y se prueba en la PC con el MCP, como dice la regla 11.
 
 ## 7. Este repositorio es público
 
@@ -159,51 +159,56 @@ encuentra por la variable de entorno `MEMORIA_FIRMA_DIR`. La herramienta `buscar
 puente (`PuenteMcp/buscar_api.py`) y busca en esas tres fuentes. Las recetas siguen sin copiarse en
 `INSTRUCCIONES_AGENTE.md`.
 
-## 11. Trabajo en GitHub
+## 11. Trabajo en GitHub y en la PC
 
-El código se escribe en **Claude Code web** (la nube), un contenedor Linux que **no** tiene Civil 3D, ni las DLL de
-Autodesk, ni acceso a la PC del dueño ni al MCP. En la PC, un **agente instalador** descarga las ramas, compila con
-las DLL reales, instala el plugin y prueba las herramientas en Civil 3D usando solo el MCP `civil3d`. El código
-**solo se arregla en la nube**; el agente instalador no edita código.
+Desde el 06/12/2026 **no hay agente instalador**. Claude Code trabaja **en la PC del dueño**, donde está Civil 3D 2027:
+en la misma sesión escribe el código, compila con las DLL reales, instala el plugin y prueba las herramientas en
+Civil 3D con el MCP `civil3d`. Si una sesión corre en la nube (sin Civil 3D ni las DLL), solo hace lo que no necesita
+Civil 3D, lo dice, y la prueba queda para una sesión en la PC.
 
 - **a) Nunca se trabaja directo en `main`.** Cada tarea va en una rama propia con nombre
   `tarea/[numero]-[nombre-corto]` (por ejemplo `tarea/0.5-github`), con commits pequeños y mensajes en español,
   `push` de la rama y un **Pull Request en borrador**. Si no se puede abrir el PR desde la sesión, se dice y el
   dueño lo abre con el botón **Create PR**.
-- **b) En la nube solo se corre lo que no necesita Civil 3D**: las tres pruebas de la regla 6. Si algo no se puede
-  correr aquí, se dice; **no se da por bueno**.
-- **c) Nunca se afirma que algo funciona en Civil 3D.** Eso lo confirma el dueño con el informe del agente
-  instalador.
+- **b) Pruebas**: las de la regla 6 siempre; en la PC, además, `CompilarSinCivil` no basta: se compila `ArbaMcp`
+  contra las DLL reales (`C3DPath` del `.csproj`). Si algo no se puede correr, se dice; **no se da por bueno**.
+- **c) Prueba en Civil 3D**: con el plugin instalado (`ArbaMcp\instalar.ps1`, **con Civil 3D cerrado**; si está
+  abierto, se pide al dueño que lo cierre y lo vuelva a abrir) y el puente reiniciado, Claude Code sigue el
+  `VALIDACION_*.md` de la tarea con el MCP, **en una copia de un dibujo de prueba genérico, nunca en uno de obra**, y
+  guarda el informe en `herramientas-dev/informes/informe_validacion_<versión>_<AAAAMMDD>.md` con las respuestas
+  literales. Lo que necesita a una persona (mirar la pantalla, el menú Deshacer, abrir o cerrar Civil 3D) se le pide
+  al dueño en el chat, con los pasos de la regla 2.
 - **d) No se inventan miembros de la API de Civil 3D.** Antes de usar un miembro de la API, búscalo con el comando de
   `buscar_api` (`cd PuenteMcp; uv run --frozen python buscar_api.py "consulta"`, con `MEMORIA_FIRMA_DIR` apuntando a
-  `memoria-firma`). Se confirman en el catálogo de `memoria-firma` (cuando esté en la sesión) y lo que no se pueda
-  confirmar entra en `herramientas-dev/miembros_por_verificar_civil3d.md` como `por verificar`.
-- **e) Cada PR lleva dos secciones**: **"Para el agente instalador"** (rama, qué compilar, qué instalar, qué
-  variables de entorno poner, qué reiniciar) y **"Para Jose"** (qué abrir en Civil 3D, qué pedirle al agente que
-  pruebe con el MCP, qué debería salir y qué archivo `VALIDACION_*.md` usar). La plantilla completa está en
-  `herramientas-dev/PLANTILLA_PR.md`.
-- **f) Cuando el dueño pegue el informe del agente instalador con errores**, se corrige en la **misma rama**, sin
-  cambiar nada más.
-- **g) El PR pasa a "listo" solo cuando el dueño diga que la verificación en Civil 3D pasó.** El **Merge** lo hace
-  él en GitHub.
+  `memoria-firma`). Se confirman en el catálogo de `memoria-firma` y lo que no se pueda confirmar entra en
+  `herramientas-dev/miembros_por_verificar_civil3d.md` como `por verificar`, hasta que la prueba en Civil 3D lo
+  confirme.
+- **e) Cada PR lleva dos secciones**: **"Prueba en Civil 3D"** (rama, qué se compiló e instaló, qué variables de
+  entorno hacen falta, qué `VALIDACION_*.md` se siguió, el resultado y el enlace al informe) y **"Para Andy"** (qué
+  revisar y, si quiere verlo con sus ojos, qué abrir en Civil 3D, qué pedir con el MCP y qué debería salir). La
+  plantilla completa está en `herramientas-dev/PLANTILLA_PR.md`.
+- **f) Si la prueba en Civil 3D falla**, se corrige en la **misma rama**, sin cambiar nada más, y se vuelve a probar.
+- **g) Andy decide.** Claude Code prueba y escribe el informe, pero **nunca da el visto bueno ni fusiona**: el PR pasa
+  a "listo" solo cuando Andy dice «Verificación OK», y el **Merge** lo hace él en GitHub.
 - **h) Commits, nombres de rama y descripciones de PR también son públicos** (regla 7): nada de datos de clientes,
-  ni rutas de la PC con nombres de proyectos, ni contenido de `memoria-firma`.
-- **i) `memoria-firma` es un repositorio privado aparte.** Si la tarea lo necesita y no está en la sesión, se dice
-  antes de empezar.
+  ni rutas de la PC con nombres de proyectos, ni contenido de `memoria-firma`. Los informes de validación tampoco:
+  solo dibujos de prueba genéricos.
+- **i) `memoria-firma` es un repositorio privado aparte.** Si la tarea lo necesita y no está en la PC
+  (`MEMORIA_FIRMA_DIR`), se dice antes de empezar.
 
 **El ciclo de cada tarea:**
 
-1. El dueño abre una sesión nueva en claude.ai/code con los repositorios que indica el prompt y en modo **Plan**.
-2. Pega el prompt, lee el plan y responde "aprobado" o lo corrige.
-3. Claude Code web trabaja en la rama `tarea/...`, corre las pruebas y la sube; si no abrió el PR, el dueño pulsa
-   **Create PR** (borrador).
-4. El agente instalador recibe el **Prompt L.1** con el nombre de la rama.
-5. El agente instalador recibe el **Prompt P** y prueba con el MCP siguiendo "Para Jose".
-6. Si falla, el dueño pega el informe en la **misma** sesión web: "Falló esto: [informe]. Corrígelo en la misma rama
-   sin cambiar nada más", y se vuelve al paso 4.
-7. Si pasa, el dueño escribe "Verificación OK", pulsa **Merge pull request** y corre L.1 con `main`.
+1. Andy abre una sesión nueva de Claude Code en la PC, en el repositorio, y pega el prompt.
+2. Claude Code presenta el plan (regla 3); Andy responde "aprobado" o lo corrige.
+3. Claude Code trabaja en la rama `tarea/...`, corre las pruebas de la regla 6, la sube y abre el PR en borrador.
+4. Si la tarea toca el plugin o el puente: compila con las DLL reales, instala (pidiendo a Andy que cierre Civil 3D
+   si hace falta), reinicia el puente y sigue el `VALIDACION_*.md` con el MCP; guarda el informe en la rama.
+5. Si algo falla, lo corrige en la misma rama y vuelve al paso 4.
+6. Cuando todo pasa, se lo dice a Andy con el resumen y el informe. Andy lo revisa, escribe "Verificación OK" y pulsa
+   **Merge pull request**. Después, Claude Code vuelve a instalar desde `main` si Andy lo pide.
 
-Los prompts que no tocan Civil 3D (solo documentación, scripts de la nube o el puente) se saltan los pasos 4 y 5.
+Las tareas que no tocan Civil 3D (solo documentación, o el puente sin herramientas nuevas del plugin) se saltan el
+paso 4.
 
 ## Hechos ya validados en Civil 3D 2027 (no hay que volver a descubrirlos)
 
