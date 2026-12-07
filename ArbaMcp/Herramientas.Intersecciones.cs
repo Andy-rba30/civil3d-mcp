@@ -84,14 +84,16 @@ namespace ArbaMcp
         /// <summary>
         /// auditoría 1.27.0, C2: el eje tiene una curva de peralte que cubre la progresiva (Alignment.SuperelevationCurves,
         /// ya leído por listar_peralte). Entonces el carril no tiene bombeo y ni el perfil de los acuerdos ni 502.12 se pueden
-        /// calcular con 'bombeo': se avisa y 502.12 queda «no comprobado».
+        /// calcular con 'bombeo': se avisa y 502.12 queda «no comprobado». Una curva de peralte SIN estaciones críticas no
+        /// cuenta: Civil 3D crea una vacía por cada arco de un eje recién creado (ya visto en la 1.21.2), y con ella un eje
+        /// curvo sin peralte salía «con peralte» (VALIDACION_129, paso 13, 06/12/2026).
         /// </summary>
         private static bool TienePeralteEn(CivAlignment al, double pk)
         {
             try
             {
                 foreach (var c in al.SuperelevationCurves)
-                    if (pk >= c.StartStation - 1e-6 && pk <= c.EndStation + 1e-6) return true;
+                    if (c.CriticalStations.Count > 0 && pk >= c.StartStation - 1e-6 && pk <= c.EndStation + 1e-6) return true;
             }
             catch (Exception ex) { Historial.Registrar(HerramientaInterseccion + ": no se pudo leer el peralte de '" + al.Name + "' (SuperelevationCurves): " + ex.Message); }
             return false;
@@ -400,13 +402,17 @@ namespace ArbaMcp
         /// <summary>
         /// auditoría 1.27.0, I7: radio y deflexión (rad) de cada arco del acuerdo, por subentidades (AlignmentEntity.SubEntityCount
         /// y AlignmentSubEntityArc, ya validados en listar_pis): un grupo de tres centros puede llegar como una sola entidad
-        /// con varias subentidades. Si una entidad no tiene subentidades y es un AlignmentArc, el arco entero.
+        /// con varias subentidades. Si una entidad no tiene subentidades y es un AlignmentArc, el arco entero. Con tres
+        /// entidades o más, la primera y la última son los solapes (Interseccion.SolapeConexion) sobre los bordes y no
+        /// cuentan: en un eje curvo llegan como arcos del radio del borde y sumaban su giro (VALIDACION_129, paso 13,
+        /// 06/12/2026: «curvas» 147 y 15, giro 98,2° con 96,98° entre los ejes).
         /// </summary>
         private static List<(double radio, double delta)> ArcosDelAcuerdo(CivAlignment al)
         {
             var lista = new List<(double, double)>();
             var entidades = al.Entities;
-            for (int i = 0; i < entidades.Count; i++)
+            int desde = entidades.Count >= 3 ? 1 : 0, hasta = entidades.Count >= 3 ? entidades.Count - 1 : entidades.Count;
+            for (int i = desde; i < hasta; i++)
             {
                 var e = entidades.GetEntityByOrder(i);
                 int n = 0;
