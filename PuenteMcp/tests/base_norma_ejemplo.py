@@ -55,6 +55,12 @@ CREATE VIEW velocidad_diseno_rango AS
     FROM velocidad_diseno GROUP BY clasificacion, orografia ORDER BY MIN(orden);
 CREATE TABLE visibilidad_parada (ref TEXT, pagina_pdf INTEGER, orden INTEGER, velocidad_kmh INTEGER,
     dist_percepcion_reaccion_m REAL, dist_frenado_m REAL, dp_calculada_m REAL, dp_redondeada_m REAL);
+CREATE TABLE visibilidad_adelantamiento (ref TEXT, pagina_pdf INTEGER, orden INTEGER, velocidad_kmh INTEGER,
+    v_adelantado_kmh INTEGER, v_adelanta_kmh INTEGER, da_calculada_m REAL, da_redondeada_m REAL);
+CREATE TABLE longitud_max_sin_adelantamiento (ref TEXT, pagina_pdf INTEGER, orden INTEGER, categoria TEXT,
+    longitud_m REAL);
+CREATE TABLE porcentaje_visibilidad_adelantar (ref TEXT, pagina_pdf INTEGER, orden INTEGER, condicion TEXT,
+    pct_minimo REAL, pct_deseable_texto TEXT, pct_deseable_operador TEXT, pct_deseable_valor REAL);
 """
 
 RURAL_PLANO = "Área rural (plano u ondulada)"
@@ -300,6 +306,27 @@ def crear_base(carpeta_memoria: str, sin_tablas: tuple = ()) -> str:
         for i, op, num in (("R302.09.02-1", "=", 40), ("R302.09.03-1", "=", None), ("R302.09.03-2", "≥", 0.4),
                            ("R302.09.03-3", "≤", 80), ("R302.09.03-4", ">", 80))
     ])
+
+    # 1.28.0 (optimizar_geometria): adelantamiento, T205.03 a 60 km/h, T205.05 y la K de paso de la T303.02 a 60 km/h
+    # (DG-2018)
+    ins("visibilidad_adelantamiento", [("T205.03", 110, 1, 60, None, None, 410.0, 410.0),
+                                       ("T205.03", 110, 2, 70, None, None, 485.0, 485.0)])   # V + 10 (205.03)
+    ins("longitud_max_sin_adelantamiento", [("T205.04", 111, 1, "Autopistas de primera y segunda clase", 1500.0),
+                                            ("T205.04", 111, 2, "Carretera de Primera clase", 2000.0),
+                                            ("T205.04", 111, 3, "Carretera de Segunda clase", 2500.0)])
+    ins("porcentaje_visibilidad_adelantar", [
+        ("T205.05", 111, 1, "Terreno plano Tipo 1", 50.0, "> 70", ">", 70.0),
+        ("T205.05", 111, 2, "Terreno ondulado Tipo 2", 33.0, "> 50", ">", 50.0),
+        ("T205.05", 111, 3, "Terreno accidentado Tipo 3", 25.0, "> 35", ">", 35.0),
+        ("T205.05", 111, 4, "Terreno escarpado Tipo 4", 15.0, "> 25", ">", 25.0),
+    ])
+    ins("indice_k", [("T303.02", 181, 2, "convexa", "paso", 60, 410.0, 195.0)])
+    ins("referencias", [("T205.03", "tabla", None, "Distancia de visibilidad de adelantamiento", "205.03", None, "110",
+                         "109", None, None, 0, None),
+                        ("T205.04", "tabla", None, "Máximas longitudes sin visibilidad de paso o adelantamiento", "205.03",
+                         None, "111", "110", None, None, 0, None),
+                        ("T205.05", "tabla", None, "Porcentaje de la carretera con visibilidad para adelantar", "205.03",
+                         None, "111", "110", None, None, 0, None)])
 
     ins("metadatos", [("documento", "DG-2018 (tabla pequeña de ejemplo para pruebas)"), ("script_version", "ejemplo")])
     for tabla in sin_tablas:

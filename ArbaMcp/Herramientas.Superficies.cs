@@ -531,27 +531,96 @@ namespace ArbaMcp
             {
                 Nombre = "cota_superficie",
                 Contexto = ContextoEjecucion.Aplicacion,   // lectura: sin entrada en el menú Deshacer (ver CONTRATO, Contextos)
-                Descripcion = "Cota de una superficie en un punto (Surface.FindElevationAtXY); error si el punto queda fuera de la superficie.",
+                Descripcion = "Cota de una superficie (Surface.FindElevationAtXY). Un punto con 'x' e 'y' (error si queda fuera de la superficie, como siempre) o, desde 1.28.0, muchos en una llamada, sin error por los que quedan fuera (cota null): 'puntos' (lista de [x, y]), 'malla' ({xmin, ymin, xmax, ymax, paso}: cotas por filas de y, de ymin hacia arriba, y en cada fila de xmin a xmax) o 'alineamiento' con 'paso' (cada 'paso' m de progresiva, con 'desde', 'hasta' y 'desplazamientos' opcionales; Alignment.PointLocation). Como mucho 250000 puntos. Pensado para optimizar_geometria: para mirar unos pocos puntos usa 'puntos'.",
                 Parametros =
                 {
                     P("superficie", "string", "Nombre de la superficie", true),
-                    P("x", "number", "Coordenada X", true),
-                    P("y", "number", "Coordenada Y", true)
+                    P("x", "number", "Coordenada X (un punto, con 'y')"),
+                    P("y", "number", "Coordenada Y (un punto, con 'x')"),
+                    P("puntos", "json", "Desde 1.28.0: lista de [x, y] o de {x, y}; devuelve 'cotas' en el mismo orden (null fuera de la superficie)"),
+                    P("malla", "json", "Desde 1.28.0: {xmin, ymin, xmax, ymax, paso} en unidades del dibujo; devuelve nx, ny y 'cotas' por filas de y"),
+                    P("alineamiento", "string", "Desde 1.28.0: eje a lo largo del que se leen las cotas (con 'paso')"),
+                    P("paso", "number", "Desde 1.28.0, con 'alineamiento': separación entre progresivas (m)"),
+                    P("desde", "number", "Desde 1.28.0, con 'alineamiento': progresiva inicial (por defecto, la del eje)"),
+                    P("hasta", "number", "Desde 1.28.0, con 'alineamiento': progresiva final (por defecto, la del eje)"),
+                    P("desplazamientos", "json", "Desde 1.28.0, con 'alineamiento': lista de desplazamientos (m, negativo a la izquierda); por defecto [0]")
                 },
                 Ejecutar = a =>
                 {
                     var doc = DocActivo();
-                    double x = Num(a, "x", double.NaN), y = Num(a, "y", double.NaN);
-                    if (double.IsNaN(x) || double.IsNaN(y)) throw new ArgumentException("Faltan los parámetros obligatorios 'x' e 'y'.");
+                    var modo = MuestreoCotas.ElegirModo(a);
                     using (BloquearParaLeer(doc))
                     using (var tr = doc.Database.TransactionManager.StartTransaction())
                     {
                         var su = (CivSurface)tr.GetObject(BuscarSuperficie(tr, Requerido(a, "superficie")), OpenMode.ForRead);
-                        double z;
-                        try { z = su.FindElevationAtXY(x, y); }
-                        catch (Exception ex) { throw new InvalidOperationException("El punto (" + x + ", " + y + ") está fuera de la superficie '" + su.Name + "': " + ex.Message); }
+                        if (modo == MuestreoCotas.Modo.Punto)
+                        {
+                            double x = Num(a, "x", double.NaN), y = Num(a, "y", double.NaN);
+                            if (double.IsNaN(x) || double.IsNaN(y)) throw new ArgumentException("Faltan los parámetros obligatorios 'x' e 'y'.");
+                            double z;
+                            try { z = su.FindElevationAtXY(x, y); }
+                            catch (Exception ex) { throw new InvalidOperationException("El punto (" + x + ", " + y + ") está fuera de la superficie '" + su.Name + "': " + ex.Message); }
+                            tr.Commit();
+                            return new { superficie = su.Name, x = N(x), y = N(y), cota = N(z) };
+                        }
+
+                        // Varios puntos: los que caen fuera de la extensión ni se preguntan; los demás, con FindElevationAtXY
+                        var gp = su.GetGeneralProperties();
+                        double minX = gp.MinimumCoordinateX, minY = gp.MinimumCoordinateY, maxX = gp.MaximumCoordinateX, maxY = gp.MaximumCoordinateY;
+                        int fuera = 0;
+                        string primerError = null;   // 1.26.0 (auditoría, M2): el texto de la primera excepción, en la respuesta
+                        double? Cota(double x, double y)
+                        {
+                            if (!MuestreoCotas.EnExtension(x, y, minX, minY, maxX, maxY)) { fuera++; return null; }
+                            try { return N(su.FindElevationAtXY(x, y)); }
+                            catch (Exception ex) { fuera++; if (primerError == null) primerError = "(" + x + ", " + y + "): " + ex.Message; return null; }
+                        }
+                        var reloj = System.Diagnostics.Stopwatch.StartNew();
+                        object r;
+                        if (modo == MuestreoCotas.Modo.Puntos)
+                        {
+                            var pts = MuestreoCotas.LeerPuntos(JsonArg(a, "puntos"));
+                            var cotas = pts.Select(p => Cota(p.X, p.Y)).ToList();
+                            r = new { superficie = su.Name, modo = "puntos", n = pts.Count, fuera, cotas, primer_error_fuera = primerError, ms_lectura = reloj.ElapsedMilliseconds };
+                        }
+                        else if (modo == MuestreoCotas.Modo.Malla)
+                        {
+                            var m = MuestreoCotas.LeerMalla(JsonArg(a, "malla"));
+                            var filas = new List<double?[]>(m.Ny);
+                            for (int j = 0; j < m.Ny; j++)
+                            {
+                                var fila = new double?[m.Nx];
+                                for (int i = 0; i < m.Nx; i++) fila[i] = Cota(m.X(i), m.Y(j));
+                                filas.Add(fila);
+                            }
+                            r = new { superficie = su.Name, modo = "malla", xmin = N(m.Xmin), ymin = N(m.Ymin), paso = N(m.Paso), nx = m.Nx, ny = m.Ny, n = m.Nx * m.Ny, fuera, cotas = filas, primer_error_fuera = primerError, ms_lectura = reloj.ElapsedMilliseconds };
+                        }
+                        else
+                        {
+                            var al = (CivAlignment)tr.GetObject(BuscarAlineamiento(tr, Requerido(a, "alineamiento")), OpenMode.ForRead);
+                            var desp = MuestreoCotas.LeerDesplazamientos(JsonArg(a, "desplazamientos"));
+                            double paso = Num(a, "paso", double.NaN);
+                            if (double.IsNaN(paso)) throw new ArgumentException("Con 'alineamiento' falta 'paso' (m entre progresivas).");
+                            double? desde = Tiene(a, "desde") ? Num(a, "desde", 0) : (double?)null, hasta = Tiene(a, "hasta") ? Num(a, "hasta", 0) : (double?)null;
+                            var pks = MuestreoCotas.Progresivas(al.StartingStation, al.EndingStation, paso, desde, hasta, MuestreoCotas.MaxPuntos / desp.Count);
+                            var filas = new List<object>(pks.Count);
+                            foreach (double pk in pks)
+                            {
+                                double x0 = 0, y0 = 0;
+                                al.PointLocation(pk, 0, ref x0, ref y0);
+                                var cotas = new double?[desp.Count];
+                                for (int k = 0; k < desp.Count; k++)
+                                {
+                                    double x = x0, y = y0;
+                                    if (desp[k] != 0) al.PointLocation(pk, desp[k], ref x, ref y);
+                                    cotas[k] = Cota(x, y);
+                                }
+                                filas.Add(new { pk = N(pk), x = N(x0), y = N(y0), cotas });
+                            }
+                            r = new { superficie = su.Name, modo = "alineamiento", alineamiento = al.Name, paso = N(paso), desplazamientos = desp.Select(N).ToList(), n = pks.Count * desp.Count, fuera, filas, primer_error_fuera = primerError, ms_lectura = reloj.ElapsedMilliseconds };
+                        }
                         tr.Commit();
-                        return new { superficie = su.Name, x = N(x), y = N(y), cota = N(z) };
+                        return r;
                     }
                 }
             });

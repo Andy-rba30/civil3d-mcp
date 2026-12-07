@@ -27,8 +27,9 @@ import norma_peralte  # 1.20.0: aplicar_peralte con velocidad_diseno (DG-2018)
 import norma_sobreancho as norma_bordes  # 1.21.0: crear_bordes_calzada con velocidad_diseno (sobreancho DG-2018)
 import ortofoto  # 1.25.0: comparar_con_ortofoto (herramienta local del puente, con Pillow)
 import comprobar_pkt as pkt_composer  # 1.24.0: comprobar_pkt (motor de Subassembly Composer sin ventana)
+import optimizacion_herramienta  # 1.28.0: optimizar_geometria (rasante y planta que mueven menos tierra, con la DG-2018)
 
-__version__ = "1.27.0"
+__version__ = "1.28.0"
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 
@@ -72,7 +73,8 @@ def ruta_token() -> str:
 TIMEOUT_LECTURA = 30
 TIMEOUT_ESCRITURA = 120
 TIMEOUT_LARGO = 300
-HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx"}
+HERRAMIENTAS_LARGAS = {"reconstruir_corredor", "crear_corredor", "crear_superficies_corredor", "crear_secciones", "calcular_volumenes", "reconstruir_superficie", "landxml", "exportar_imx",
+                       "cota_superficie"}  # 1.28.0: con malla o alineamiento lee hasta 250000 puntos
 HERRAMIENTAS_ESCRITURA_SIN_SIMULAR = {"ejecutar_comando", "abrir_dibujo"}
 
 
@@ -245,7 +247,7 @@ def type_to_python(t: str):
 # Herramientas que viven en el puente y no en el plugin: se registran al arrancar, están disponibles aunque Civil 3D
 # esté cerrado y la sincronización con GET /tools nunca las quita (no están en known_tools).
 HERRAMIENTAS_LOCALES = {"buscar_api", "guardar_receta", "ejecutar_receta", "verificar_norma", "comprobar_pkt",
-                        "comparar_con_ortofoto"}
+                        "comparar_con_ortofoto", "optimizar_geometria"}
 
 
 async def buscar_api(consulta: str, limite: int = memoria_firma.LIMITE_POR_DEFECTO) -> str:
@@ -390,6 +392,59 @@ async def verificar_norma(norma: str, tipo_elemento: str, nombre: str, alineamie
 
 
 mcp.add_tool(verificar_norma)
+
+
+JsonOpcional = typing.Optional[typing.Union[list, dict, str]]
+
+
+async def optimizar_geometria(modo: str, superficie: str, velocidad_diseno: typing.Optional[float] = None,
+                              clasificacion: typing.Optional[str] = None, orografia: typing.Optional[str] = None,
+                              ubicacion: typing.Optional[str] = None, peralte_maximo: typing.Optional[float] = None,
+                              pavimentada: typing.Optional[bool] = None, altitud_msnm: typing.Optional[float] = None,
+                              cotas_msnm: typing.Optional[bool] = None, alineamiento: typing.Optional[str] = None,
+                              paso: typing.Optional[float] = None, desde: typing.Optional[float] = None,
+                              hasta: typing.Optional[float] = None, cota_inicio: typing.Optional[float] = None,
+                              cota_fin: typing.Optional[float] = None, controles: JsonOpcional = None,
+                              pendiente_maxima: typing.Optional[float] = None, puntos_paso: JsonOpcional = None,
+                              ruta: JsonOpcional = None, ruta_alineamiento: typing.Optional[str] = None,
+                              paso_malla: typing.Optional[float] = None, corredor_m: typing.Optional[float] = None,
+                              desvio_max_m: typing.Optional[float] = None, tolerancia_paso_m: typing.Optional[float] = None,
+                              despeje_lateral_m: typing.Optional[float] = None,
+                              ancho_plataforma: typing.Optional[float] = None, talud_corte: typing.Optional[float] = None,
+                              talud_relleno: typing.Optional[float] = None, costo_corte: typing.Optional[float] = None,
+                              costo_relleno: typing.Optional[float] = None, peso_balance: typing.Optional[float] = None,
+                              costo_por_metro: typing.Optional[float] = None, peso_guia: typing.Optional[float] = None,
+                              peso_incumplimiento: typing.Optional[float] = None,
+                              ahorro_minimo_pct: typing.Optional[float] = None, altura_max_m: typing.Optional[float] = None,
+                              esfuerzo: typing.Optional[str] = None, semilla: typing.Optional[int] = None,
+                              tiempo_max_s: typing.Optional[float] = None, pedido: typing.Optional[str] = None) -> str:
+    """Propone la geometría que MUEVE MENOS TIERRA con la DG-2018 (desde 1.28.0). SOLO LEE el dibujo: no crea nada.
+    modo='rasante': la rasante de un eje que ya existe ('alineamiento'; 'desde'/'hasta' opcionales), con la pendiente
+    máxima (T303.01), la K de visibilidad de parada (T303.02/T303.03 o F26-F31) y la visibilidad de adelantamiento
+    (T205.03 a T205.05); 'cota_inicio'/'cota_fin' (si no, en el terreno ±0,5 m) y 'controles' ([{pk, cota, tolerancia}]
+    o [{pk, cota_min, cota_max}]: un puente, un río, un cruce). Devuelve los PVI para crear_rasante.
+    modo='planta': el eje y su rasante desde UNA guía: 'puntos_paso' ([[x, y], ...], dos o más: el camino de menor costo
+    sobre el terreno, como una línea de ceros), 'ruta' ([[x, y], ...]: la ruta que traza el usuario, una vía existente o
+    una línea de ceros) o 'ruta_alineamiento' (un eje del dibujo con esa ruta); 'desvio_max_m' acota cuánto se aleja cada
+    PI de la ruta. Radios, tangentes y longitudes de la norma (como crear_alineamiento_desde_polilinea con
+    velocidad_diseno). Devuelve 'vertices' y 'radios_por_pi' para crear_alineamiento_desde_polilinea y los PVI.
+    Datos del proyecto (los de verificar_norma): velocidad_diseno, clasificacion, orografia, ubicacion, peralte_maximo,
+    pavimentada, altitud_msnm o cotas_msnm. SI FALTA UNO responde 'faltan' sin leer el dibujo: pregúntaselo al usuario.
+    La norma es BLANDA: 'alternativas.cumple' es la mejor que cumple todo lo que se puede cumplir; si otra que incumple
+    algo ahorra al menos 'ahorro_minimo_pct' % (15 por defecto), sale en 'alternativas.con_incumplimientos' con
+    'comparacion.incumplimientos_nuevos' y su referencia: díselo al usuario y que DECIDA él; nunca la apliques sin su
+    confirmación. Costos en m³ equivalentes: corte + relleno + 'peso_balance' × |corte − relleno| (+ 'costo_por_metro'
+    × longitud y el desvío de la ruta en planta), con la sección simplificada 'ancho_plataforma', 'talud_corte' y
+    'talud_relleno' (los supuestos usados salen en 'supuestos': díselos). 'esfuerzo' rapido, normal (por defecto) o alto.
+    Puede tardar hasta 'tiempo_max_s' (120 s por defecto). Argumentos directos (no dentro de 'args'); responde JSON.
+    Envía pedido con las palabras del usuario."""
+    inicio = time.perf_counter()
+    datos = {k: v for k, v in dict(locals()).items() if k != "inicio"}
+    salida = await optimizacion_herramienta.ejecutar_herramienta(_ejecutar, datos)
+    salida["ms_puente"] = int((time.perf_counter() - inicio) * 1000)
+    return _a_texto(salida)
+
+mcp.add_tool(optimizar_geometria)
 
 
 async def comprobar_pkt(ruta: str, lado: str = "ambos") -> dict:

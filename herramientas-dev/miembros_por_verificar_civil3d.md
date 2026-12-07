@@ -1277,3 +1277,15 @@ se indica.
 | enumerado | `DomainType`: Pipe = 1, Structure = 2; `PartType`: Pipe = 10, StructNull = 101, StructJunction = 102, StructInletOutlet = 103; `SweptShapeType`: Circular = 2, Rectangular = 3; `ConnectorPositionType`: Start = 1, End = 2 | 2027 | `red_tuberias` | valores leídos en la DLL |
 | comportamiento | `PartSize` leído como `Civil.DBObject.Name` da el nombre en inglés («900 mm Concrete Pipe») y `Part.PartSizeName` del tubo creado, el del catálogo en español («900 mm Tubería de hormigón») | 2027 | `red_tuberias` | observado (05/12/2026); por eso la simulación y la escritura pueden nombrar distinto el mismo tamaño |
 | comportamiento | `Structure.Location.Z` de una estructura nula o de un cabezal: Civil 3D la recalcula (borde) al conectar; no se usa para las cotas | 2027 | `red_tuberias` | observado (05/12/2026) |
+
+
+## 1.28.0: `cota_superficie` con muchos puntos (escrita sin probar en Civil 3D)
+
+No hay miembros nuevos: se reutilizan los que el plugin ya usaba, pero de otra forma (miles de llamadas en una sola
+lectura y sin error por los puntos de fuera). Lo que hay que confirmar con `VALIDACION_128.md`:
+
+| Tipo | Miembro | Versión | Herramienta | Estado |
+|---|---|---|---|---|
+| método | `Surface.FindElevationAtXY(double, double)` llamado hasta 250000 veces en una transacción; fuera de la superficie (dentro de la extensión, en un hueco) lanza y el plugin lo cuenta como `null` | 2027 | `cota_superficie` (puntos, malla, alineamiento) | ya usado (un punto); por verificar el tiempo (se espera del orden de 10 s para 250000) y que una excepción por punto no ralentice demasiado una malla con huecos |
+| método | `Surface.GetGeneralProperties()` (`MinimumCoordinateX/Y`, `MaximumCoordinateX/Y`) como filtro previo: lo que cae fuera no se pregunta | 2027 | `cota_superficie` | ya usado en `extension_superficie` |
+| método | `Alignment.PointLocation(estación, desplazamiento, ref x, ref y)` con desplazamientos distintos de 0 en cada progresiva | 2027 | `cota_superficie` (alineamiento) | ya usado en `pk_a_punto`; por verificar el signo (negativo a la izquierda) |
