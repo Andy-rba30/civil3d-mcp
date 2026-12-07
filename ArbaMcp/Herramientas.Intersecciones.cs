@@ -503,7 +503,7 @@ namespace ArbaMcp
                     P("parametros_norma", "json", "Lo pasa el puente: con qué datos de la DG-2018 se eligieron los radios; se guarda en la descripción de cada acuerdo"),
                     P("tipo_curva_api", "string", "Solo si el plugin no reconoce el valor de CurbReturnCurveGroupType de la curva SIMPLE: el nombre literal (tipos_curva_api; paso 0 de VALIDACION_129)"),
                     P("tipo_curva_api_tres_centros", "string", "Igual, para la curva de TRES CENTROS"),
-                    P("convencion_desplazamiento", "string", "Signo de OffsetIn/OffsetOut que espera Civil 3D (por verificar, paso 0 de VALIDACION_129): progresivas (por defecto: negativo a la izquierda del avance de las progresivas del eje), circulacion (negativo a la izquierda del sentido en que el vehículo recorre el eje) o sin_signo"),
+                    P("convencion_desplazamiento", "string", "Signo de OffsetIn/OffsetOut que espera Civil 3D: sin_signo (por defecto; validado en Civil 3D 2027 el 06/12/2026, VALIDACION_129 paso 0), circulacion (negativo a la izquierda del sentido en que el vehículo recorre el eje: en un acuerdo de esquina da lo mismo) o progresivas (negativo a la izquierda del avance de las progresivas: deja el acuerdo del lado contrario)"),
                     P("simular", "boolean", "crear: con true devuelve los acuerdos previstos sin tocar el dibujo (ni copia)")
                 },
                 Ejecutar = a =>
@@ -562,7 +562,7 @@ namespace ArbaMcp
             Dictionary<string, object> propuesta = null;
             var creados = new List<ObjectId>();
             string[] tipos = NombresTipoCurva();
-            string convencion = (Str(a, "convencion_desplazamiento") ?? "progresivas").Trim().ToLowerInvariant();
+            string convencion = (Str(a, "convencion_desplazamiento") ?? Interseccion.ConvencionPorDefecto).Trim().ToLowerInvariant();
             if (!Interseccion.Convenciones.Contains(convencion)) throw new ArgumentException("convencion_desplazamiento '" + convencion + "' no existe: " + string.Join(", ", Interseccion.Convenciones) + ".");
             string forzadoSimple = Str(a, "tipo_curva_api"), forzadoTres = Str(a, "tipo_curva_api_tres_centros");
             Func<bool, string> tipoCurva = tres => Interseccion.ElegirTipoCurva(tipos, tres, tres ? forzadoTres : forzadoSimple);
@@ -588,11 +588,15 @@ namespace ArbaMcp
                     string n = nombreBase + " - Esquina " + e.Numero;
                     if (existentes.Contains(n, StringComparer.OrdinalIgnoreCase)) throw new ArgumentException("Ya existe el alineamiento '" + n + "'. Pasa otro 'nombre' o usa interseccion accion=listar.");
                     var alIn = e.Entrada.Eje == d.Principal.Name ? d.Principal : d.Secundaria; var alOut = e.Salida.Eje == d.Principal.Name ? d.Principal : d.Secundaria;
-                    foreach (var (c, al) in new[] { (e.ConexionEntrada, alIn), (e.ConexionSalida, alOut) })
+                    foreach (var (c, al, sentido) in new[] { (e.ConexionEntrada, alIn, e.Entrada.Sentido), (e.ConexionSalida, alOut, e.Salida.Sentido) })
                     {
                         var m = Medir(al, c.Punto.X, c.Punto.Y);
                         if (m == null || m.Value.pk < al.StartingStation - 1e-6 || m.Value.pk > al.EndingStation + 1e-6)
                             throw new ArgumentException("Esquina " + e.Numero + ": la conexión con '" + al.Name + "' cae fuera del eje; con ese radio el acuerdo no cabe. Usa un radio menor o alarga el eje.");
+                        // el solape (Interseccion.SolapeConexion) sigue por el borde alejándose del cruce: también tiene que caber
+                        double pkSolape = m.Value.pk + Math.Sign(sentido) * Interseccion.SolapeConexion;
+                        if (pkSolape < al.StartingStation - 1e-6 || pkSolape > al.EndingStation + 1e-6)
+                            throw new ArgumentException("Esquina " + e.Numero + ": la conexión con '" + al.Name + "' (pk " + F3(m.Value.pk) + ") queda a menos de " + F3(Interseccion.SolapeConexion) + " m del final del eje, y Civil 3D necesita ese tramo recto (ConnectionOverlapLength) después de la curva; con ese radio el acuerdo no cabe. Usa un radio menor o alarga el eje.");
                     }
                     tipoCurva(e.Radios.TresCentros);   // falla aquí, sin tocar nada, si no se reconoce
                     plan.Add((e, n));
@@ -641,6 +645,9 @@ namespace ArbaMcp
                         var (offIn, offOut) = Interseccion.DesplazamientosApi(e, convencion);
                         p.OffsetIn = offIn;
                         p.OffsetOut = offOut;
+                        // Civil 3D 2027 rechaza 0 («ConnectionOverlapLengthIn should be greater than 0.0.», VALIDACION_129 paso 0.c)
+                        p.ConnectionOverlapLengthIn = Interseccion.SolapeConexion;
+                        p.ConnectionOverlapLengthOut = Interseccion.SolapeConexion;
                         string tipo = tipoCurva(e.Radios.TresCentros);
                         p.CurveGroupType = (Autodesk.Civil.CurbReturnCurveGroupType)Enum.Parse(typeof(Autodesk.Civil.CurbReturnCurveGroupType), tipo);
                         if (e.Radios.TresCentros)
@@ -649,7 +656,7 @@ namespace ArbaMcp
                             p.ArcInLength = e.LongitudExtremo; p.ArcOutLength = e.LongitudExtremo;
                         }
                         else p.CurveRadius = e.Radios.Radio.Value;
-                        string que = "Alignment.CreateConnectedAlignment('" + nombre + "', entrada '" + alIn.Name + "' pk " + F3(mIn.pk) + " desplazamiento " + F3(p.OffsetIn) + ", salida '" + alOut.Name + "' pk " + F3(mOut.pk) + " desplazamiento " + F3(p.OffsetOut) + ", tipo " + tipo + ", convención " + convencion + ")";
+                        string que = "Alignment.CreateConnectedAlignment('" + nombre + "', entrada '" + alIn.Name + "' pk " + F3(mIn.pk) + " desplazamiento " + F3(p.OffsetIn) + ", salida '" + alOut.Name + "' pk " + F3(mOut.pk) + " desplazamiento " + F3(p.OffsetOut) + ", tipo " + tipo + ", convención " + convencion + ", solape " + F3(Interseccion.SolapeConexion) + " m)";
                         ObjectId id;
                         try { id = CivAlignment.CreateConnectedAlignment(nombre, idSitio, idCapa, idEstilo, idEtiquetas, p); }
                         catch (Exception ex) { throw ErrorDeCivil3d(ex, "Civil 3D no dejó crear el acuerdo de la esquina " + e.Numero + " con " + que); }

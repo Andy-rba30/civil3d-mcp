@@ -294,6 +294,7 @@ namespace Autodesk.Civil.DatabaseServices
         public ObjectId IncomingParentAlignmentId { get; set; } public double IncomingParentAlignmentStation { get; set; }
         public ObjectId OutgoingParentAlignmentId { get; set; } public double OutgoingParentAlignmentStation { get; set; }
         public double OffsetIn { get; set; } public double OffsetOut { get; set; }
+        public double ConnectionOverlapLengthIn { get; set; } public double ConnectionOverlapLengthOut { get; set; }
         public Autodesk.Civil.CurbReturnCurveGroupType CurveGroupType { get; set; }
         public double CurveRadius { get; set; }
         public double ArcInRadius { get; set; } public double ArcMiddleRadius { get; set; } public double ArcOutRadius { get; set; }

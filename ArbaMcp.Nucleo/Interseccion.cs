@@ -262,19 +262,37 @@ namespace ArbaMcp.Nucleo
                 + (candidatos.Count == 0 ? "ninguno encaja" : "encajan " + string.Join(", ", candidatos)) + "). Valores: " + lista + ". Pasa tipo_curva_api con el que corresponda.");
         }
 
-        /// <summary>Convenciones posibles del signo de OffsetIn/OffsetOut (por verificar, VALIDACION_129 paso 0).</summary>
+        /// <summary>Convenciones posibles del signo de OffsetIn/OffsetOut (VALIDACION_129, paso 0).</summary>
         public static readonly string[] Convenciones = { "progresivas", "circulacion", "sin_signo" };
 
         /// <summary>
-        /// OffsetIn y OffsetOut para ConnectedAlignmentParams según la convención (auditoría 1.27.0, I5): 'progresivas' (por
-        /// defecto) = negativo a la izquierda del sentido de avance de las progresivas del eje padre, como
-        /// CreateOffsetAlignment; 'circulacion' = negativo a la izquierda del sentido en que el vehículo recorre el padre (la
-        /// entrada se recorre hacia el cruce, la salida alejándose); 'sin_signo' = la distancia sin signo, como AddWidening.
+        /// La convención por defecto: 'sin_signo'. Validado en Civil 3D 2027 el 06/12/2026 (VALIDACION_129, pasos 0.c y 0.d):
+        /// con 'progresivas' el acuerdo sale del lado contrario del eje y cruza la calzada; con los dos desplazamientos sin
+        /// signo queda en su esquina, tangente a los dos bordes, en una esquina con entrada «adelante» y en otra «atrás».
+        /// Civil 3D los mide a la derecha del sentido en que el vehículo recorre el acuerdo, y en un acuerdo de esquina el
+        /// bordillo siempre queda a esa derecha, así que 'circulacion' da los mismos valores.
+        /// </summary>
+        public const string ConvencionPorDefecto = "sin_signo";
+
+        /// <summary>
+        /// ConnectionOverlapLengthIn/Out de ConnectedAlignmentParams, en metros. Civil 3D 2027 rechaza 0 («ConnectionOverlapLengthIn
+        /// should be greater than 0.0.», VALIDACION_129, paso 0.c, 06/12/2026). Es un tramo recto sobre el borde antes de la curva
+        /// (en la entrada, alejándose del cruce) y otro después (en la salida): la curva sigue empezando y acabando en las
+        /// conexiones, y el acuerdo mide la longitud de la curva más dos veces el solape.
+        /// </summary>
+        public const double SolapeConexion = 1.0;
+
+        /// <summary>
+        /// OffsetIn y OffsetOut para ConnectedAlignmentParams según la convención (auditoría 1.27.0, I5): 'progresivas' =
+        /// negativo a la izquierda del sentido de avance de las progresivas del eje padre, como CreateOffsetAlignment;
+        /// 'circulacion' = negativo a la izquierda del sentido en que el vehículo recorre el padre (la entrada se recorre hacia
+        /// el cruce, la salida alejándose); 'sin_signo' (por defecto, ConvencionPorDefecto) = la distancia sin signo, como
+        /// AddWidening.
         /// </summary>
         public static (double entrada, double salida) DesplazamientosApi(Esquina e, string convencion)
         {
             double dIn = e.ConexionEntrada.Desplazamiento, dOut = e.ConexionSalida.Desplazamiento;
-            switch ((convencion ?? "progresivas").Trim().ToLowerInvariant())
+            switch ((convencion ?? ConvencionPorDefecto).Trim().ToLowerInvariant())
             {
                 case "progresivas": return (dIn, dOut);
                 // entrada: el vehículo va hacia el cruce, es decir, contra la rama; si la rama va hacia delante, al revés de las progresivas
