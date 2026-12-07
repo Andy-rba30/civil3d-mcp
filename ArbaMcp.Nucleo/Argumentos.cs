@@ -89,23 +89,38 @@ namespace ArbaMcp.Nucleo
             return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
         }
 
-        /// <summary>Lista de textos: "a; b;c" → [a, b, c] (vacíos fuera); también acepta un arreglo JSON de textos.</summary>
+        /// <summary>
+        /// Lista de textos: "a; b;c" → [a, b, c] (vacíos fuera); también acepta un arreglo JSON de textos, ya estructurado
+        /// o como texto (1.30.0: '["a","b"]', que es como el puente manda los parámetros json).
+        /// </summary>
         public static List<string> Lista(JsonElement a, string n)
         {
-            var l = new List<string>();
-            if (!Tiene(a, n)) return l;
+            if (!Tiene(a, n)) return new List<string>();
             var v = a.GetProperty(n);
-            if (v.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var e in v.EnumerateArray())
-                {
-                    string s = e.ValueKind == JsonValueKind.String ? e.GetString() : e.ToString();
-                    if (!string.IsNullOrWhiteSpace(s)) l.Add(s.Trim());
-                }
-                return l;
-            }
+            if (v.ValueKind == JsonValueKind.Array) return DeArreglo(v);
             string texto = v.ValueKind == JsonValueKind.String ? v.GetString() : v.ToString();
-            return (texto ?? "").Split(';').Select(c => c.Trim()).Where(c => c.Length > 0).ToList();
+            string t = (texto ?? "").Trim();
+            if (t.StartsWith("[") && t.EndsWith("]"))
+            {
+                try
+                {
+                    using (var d = JsonDocument.Parse(t))
+                        if (d.RootElement.ValueKind == JsonValueKind.Array) return DeArreglo(d.RootElement);
+                }
+                catch (JsonException) { }   // no es JSON: se trata como texto separado por ';'
+            }
+            return t.Split(';').Select(c => c.Trim()).Where(c => c.Length > 0).ToList();
+        }
+
+        private static List<string> DeArreglo(JsonElement v)
+        {
+            var l = new List<string>();
+            foreach (var e in v.EnumerateArray())
+            {
+                string s = e.ValueKind == JsonValueKind.String ? e.GetString() : e.ToString();
+                if (!string.IsNullOrWhiteSpace(s)) l.Add(s.Trim());
+            }
+            return l;
         }
 
         /// <summary>

@@ -155,7 +155,9 @@ namespace ArbaMcp
                         ctx.Avisos.AddRange(x.Avisos);
                         plan.Add((x, n, pis));
                     }
-                    if (plan.Count == 0) throw new ArgumentException("No queda ningún alineamiento que importar (mira 'avisos').");
+                    // 1.30.0: una respuesta de error no lleva 'avisos', así que van en el propio mensaje (validación 1.30, E.14)
+                    if (plan.Count == 0) throw new ArgumentException("No queda ningún alineamiento que importar (mira 'avisos')."
+                        + (ctx.Avisos.Count > 0 ? " Avisos: " + string.Join(" ", ctx.Avisos) : ""));
                     idEstilo = string.IsNullOrWhiteSpace(Str(a, "estilo")) ? EstiloAlineamientoPorDefecto(tr, ctx.Avisos, out _) : BuscarEstiloAlineamiento(tr, Str(a, "estilo").Trim());
                     idEtiquetas = ConjuntoEtiquetasPorDefecto(tr, ctx.Avisos, out _);
                     if (!string.IsNullOrWhiteSpace(Str(a, "sitio"))) idSitio = BuscarSitio(tr, Str(a, "sitio").Trim());
