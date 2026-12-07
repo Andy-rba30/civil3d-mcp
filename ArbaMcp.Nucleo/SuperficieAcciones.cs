@@ -23,21 +23,48 @@ namespace ArbaMcp.Nucleo
 
     /// <summary>
     /// 1.25.0 (bloque C): acciones de la herramienta 'superficie' y lo que se decide sin Civil 3D (nombres de acción, tipos
-    /// de contorno de una TIN y de una superficie de corredor, el contorno que se quita).
+    /// de contorno de una TIN y de una superficie de corredor, el contorno que se quita). Desde la 1.30.0 (B-1.1, B-1.2,
+    /// B-8.1 a B-8.3 y B-5.2): dem, reemplazar_datos, elevar, operaciones (solo lectura), quitar_operacion y
+    /// activar_operacion; lo que se decide sin Civil 3D para ellas está en DatosSuperficie y ContornoVertices.
     /// </summary>
     public static class SuperficieAcciones
     {
         public const string Crear = "crear", Pegar = "pegar", Rotura = "rotura", Contorno = "contorno", QuitarContorno = "quitar_contorno";
-        public static readonly string[] Acciones = { Crear, Pegar, Rotura, Contorno, QuitarContorno };
+        public const string Dem = "dem", ReemplazarDatos = "reemplazar_datos", Elevar = "elevar", Operaciones = "operaciones",
+            QuitarOperacion = "quitar_operacion", ActivarOperacion = "activar_operacion";
+        // Las nuevas van al final: los mensajes de error siguen empezando por la lista de la 1.25.0
+        public static readonly string[] Acciones = { Crear, Pegar, Rotura, Contorno, QuitarContorno, Dem, ReemplazarDatos, Elevar, Operaciones, QuitarOperacion, ActivarOperacion };
 
         public static string Normalizar(string accion)
         {
-            string a = (accion ?? "").Trim().ToLowerInvariant().Replace(' ', '_');
-            if (a == "rotura_linea" || a == "lineas_rotura" || a == "linea_rotura") a = Rotura;
-            if (a == "quitar" || a == "borrar_contorno") a = QuitarContorno;
+            string a = Alias(accion);
             if (!Acciones.Contains(a)) throw new ArgumentException("accion '" + accion + "' no existe. Acciones de superficie: " + string.Join(", ", Acciones) + ".");
             return a;
         }
+
+        /// <summary>El nombre de la acción con sus alias resueltos, sin comprobar que exista (no lanza).</summary>
+        private static string Alias(string accion)
+        {
+            string a = (accion ?? "").Trim().ToLowerInvariant().Replace(' ', '_').Replace('ñ', 'n');
+            switch (a)
+            {
+                case "rotura_linea": case "lineas_rotura": case "linea_rotura": return Rotura;
+                case "quitar": case "borrar_contorno": return QuitarContorno;
+                case "anadir_dem": case "agregar_dem": case "archivo_dem": return Dem;
+                case "reemplazar_archivo": case "cambiar_datos": case "cambiar_archivo": return ReemplazarDatos;
+                case "elevar_bajar": case "subir_bajar": case "raise": return Elevar;
+                case "definicion": case "listar_operaciones": return Operaciones;
+                case "borrar_operacion": return QuitarOperacion;
+                case "activar": return ActivarOperacion;
+                default: return a;
+            }
+        }
+
+        /// <summary>
+        /// 1.30.0: true si la llamada solo lee (accion = operaciones). El servidor la lleva al contexto de aplicación, sin
+        /// copia ni entrada de Deshacer, como regiones verificar. No lanza con una acción desconocida (devuelve false).
+        /// </summary>
+        public static bool EsLectura(string accion) => Alias(accion) == Operaciones;
 
         /// <summary>exterior (por defecto) → Outer, ocultar → Hide, mostrar → Show (SurfaceBoundaryType).</summary>
         public static TipoContorno TipoContornoTin(string tipo)

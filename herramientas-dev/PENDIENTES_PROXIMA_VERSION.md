@@ -1,5 +1,10 @@
 # Pendientes para la próxima versión del MCP (después de la 1.24.1)
 
+> **02/12/2026:** la mayoría de lo de abajo entró en la 1.25.0 (ver `PLAN_1.25.md`). Las brechas para la 1.26
+> están en **`BRECHAS_REPLICA_DISENO_126.md`**: lo que faltó después de la 1.25 y lo que hace falta para replicar un
+> diseño completo. Su prueba está en `VALIDACION_130.md`. Lo que sigue abierto de este archivo es la §9
+> (intersecciones), que pasa a esa lista como 10.1 y 10.2.
+
 Este archivo recoge lo que en obra (28 y 29/11/2026) se tuvo que hacer con `ejecutar_codigo`, con LISP por
 `ejecutar_comando` o con scripts externos, porque ninguna herramienta lo cubría.
 

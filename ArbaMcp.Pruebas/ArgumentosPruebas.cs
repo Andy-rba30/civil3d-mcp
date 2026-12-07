@@ -90,6 +90,17 @@ namespace ArbaMcp.Pruebas
         }
 
         [Fact]
+        public void ListaDesdeTextoConArregloJson()
+        {
+            // 1.30.0: el puente manda los parámetros json como texto ('["ejes","superficies"]', validación 1.30, paso I)
+            Assert.Equal(new List<string> { "ejes", "superficies" }, Argumentos.Lista(A("{\"c\":\"[\\\"ejes\\\", \\\" superficies \\\"]\"}"), "c"));
+            Assert.Equal(new List<string> { "ejes" }, Argumentos.Lista(A("{\"c\":\" [\\\"ejes\\\"] \"}"), "c"));
+            Assert.Empty(Argumentos.Lista(A("{\"c\":\"[]\"}"), "c"));
+            // Lo que empieza por '[' pero no es JSON sigue siendo texto separado por ';'
+            Assert.Equal(new List<string> { "[a", "b]" }, Argumentos.Lista(A("{\"c\":\"[a;b]\"}"), "c"));
+        }
+
+        [Fact]
         public void JsonAceptaTextoOValorEstructurado()
         {
             var texto = Argumentos.Json(A("{\"asignaciones\":\"[{\\\"region\\\":\\\"0\\\"}]\"}"), "asignaciones");

@@ -384,7 +384,7 @@ namespace ArbaMcp
                                 tipo_superficie = corredor != null ? "Corridor" : TipoSuperficie(su),
                                 esta_desactualizada = Api.Leer<bool?>(su, null, "IsOutOfDate", "OutOfDate"),
                                 n_lineas_rotura = su is Civ.TinSurface tin ? (int?)tin.BreaklinesDefinition.Count : null,
-                                n_contornos = su is Civ.TinSurface tin2 ? (int?)tin2.BoundariesDefinition.Count : su is Civ.GridSurface grid ? (int?)grid.BoundariesDefinition.Count : null,
+                                n_contornos = Seguro(() => (int?)su.BoundariesDefinition.Count, null),   // 1.30.0 (B-8.1): BoundariesDefinition está en Surface: también las de volumen
                                 corredor
                             });
                         }
@@ -498,6 +498,8 @@ namespace ArbaMcp
             RegistrarRedesTuberias();   // 1.27.0: red_tuberias (Herramientas.RedesTuberias.cs)
             RegistrarEnsamblajes();     // 1.23.0: listar_paleta_subensamblajes, crear_ensamblaje y cambiar_parametros_subensamblaje (Herramientas.Ensamblajes.cs)
             RegistrarIntersecciones();  // 1.29.0: interseccion (Herramientas.Intersecciones.cs)
+            RegistrarInventario();      // 1.30.0: inventario_dibujo (Herramientas.Inventario.cs)
+            RegistrarPolilinea();      // 1.30.0: polilinea (Herramientas.Polilinea.cs)
         }
 
         // ------------------------------------------------------------------ herramientas genéricas adicionales

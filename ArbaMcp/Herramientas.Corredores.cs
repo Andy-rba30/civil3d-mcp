@@ -1184,7 +1184,10 @@ namespace ArbaMcp
             Registrar(new Herramienta
             {
                 Nombre = "listar_lineas_muestreo",
-                // Se queda en contexto Documento (deja una entrada de Deshacer): con fuentes=true abre el grupo para escritura, lo exige la API
+                // Con fuentes=true se queda en contexto Documento (deja una entrada de Deshacer): abre el grupo para escritura,
+                // lo exige la API. Sin fuentes solo lee (1.30.0): contexto de aplicación con bloqueo de lectura, sin entrada en
+                // Deshacer, también cuando la llama inventario_dibujo (un bloqueo de escritura fuera de un comando la dejaba).
+                EsLectura = a => !Argumentos.Bool(a, "fuentes", false),
                 Descripcion = "Lista los grupos de líneas de muestreo (de un alineamiento o de todos): número de líneas y rango de progresivas. Con fuentes=true añade las fuentes muestreadas (superficies y corredores); esa consulta obliga a Civil 3D a abrir el grupo para escritura y puede tardar en dibujos grandes.",
                 Parametros =
                 {
@@ -1197,7 +1200,7 @@ namespace ArbaMcp
                     string nombreAl = Str(a, "alineamiento");
                     bool conFuentes = Bool(a, "fuentes", false);
                     var lista = new List<object>();
-                    using (doc.LockDocument())
+                    using (conFuentes ? doc.LockDocument() : BloquearParaLeer(doc))
                     using (var tr = doc.Database.TransactionManager.StartTransaction())
                     {
                         var idsAl = new List<ObjectId>();
