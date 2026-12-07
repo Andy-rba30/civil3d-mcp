@@ -200,6 +200,8 @@ namespace Autodesk.Civil.DatabaseServices
         public void Clear() { }
         public void Remove(ProfileEntity entity) { }
         public void RemoveAt(int index) { }
+        // 1.30.0 (mismo_objeto): en un perfil vaciado, AddPVI en la progresiva inicial falla; la primera tangente va con esto
+        public ProfileTangent AddFixedTangent(Autodesk.AutoCAD.Geometry.Point2d inicio, Autodesk.AutoCAD.Geometry.Point2d fin) => new ProfileTangent();
     }
     public class ProfilePVI
     {

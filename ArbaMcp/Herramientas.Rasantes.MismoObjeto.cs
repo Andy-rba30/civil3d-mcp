@@ -31,15 +31,33 @@ namespace ArbaMcp
         /// AddFreeCircularCurveByPVIAndLength con tipo_curva = circular), como crear_rasante. Lo usan ConstruirRasante (perfil
         /// nuevo de Profile.CreateByLayout) y editar_rasante con mismo_objeto (el mismo perfil, vaciado antes). Si un PVI o una
         /// curva falla, lanza: la transacción se descarta y nada queda escrito.
+        /// Con <paramref name="vaciado"/> (mismo_objeto, 1.30.0): en un perfil vaciado con Clear o RemoveAt, Civil 3D 2027
+        /// rechaza AddPVI en la progresiva inicial del eje («Value does not fall within the expected range», validación 1.30,
+        /// R.2), pero acepta una tangente que empiece ahí. Por eso el primer tramo va con
+        /// ProfileEntityCollection.AddFixedTangent (PVI 1 a PVI 2) y el resto con AddPVI.
         /// </summary>
-        private static void RellenarRasante(CivProfile pr, PlanRasante plan, string tipoCurva)
+        private static void RellenarRasante(CivProfile pr, PlanRasante plan, string tipoCurva, bool vaciado = false)
         {
             var pvisApi = new List<Civ.ProfilePVI>();
-            foreach (var p in plan.Pvis)
+            int desde = 0;
+            if (vaciado && plan.Pvis.Count >= 2)
             {
+                var p0 = plan.Pvis[0]; var p1 = plan.Pvis[1];
+                try { pr.Entities.AddFixedTangent(new Autodesk.AutoCAD.Geometry.Point2d(p0.Progresiva, p0.Cota), new Autodesk.AutoCAD.Geometry.Point2d(p1.Progresiva, p1.Cota)); }
+                catch (Exception ex) { throw new InvalidOperationException("No se pudo poner la primera tangente (PVI " + p0.Numero + " a " + p1.Numero + ", ProfileEntityCollection.AddFixedTangent): " + Raiz(ex).Message + ". Nada queda escrito."); }
+                pvisApi.Add(PviEn(pr, p0.Progresiva, p0.Numero));
+                pvisApi.Add(PviEn(pr, p1.Progresiva, p1.Numero));
+                desde = 2;
+            }
+            for (int k = desde; k < plan.Pvis.Count; k++)
+            {
+                var p = plan.Pvis[k];
                 try { pvisApi.Add(pr.PVIs.AddPVI(p.Progresiva, p.Cota)); }
                 catch (Exception ex) { throw new InvalidOperationException("No se pudo añadir el PVI " + p.Numero + " (progresiva " + Math.Round(p.Progresiva, 4) + "): " + Raiz(ex).Message + ". Nada queda escrito."); }
             }
+            // Con la tangente inicial, los PVI se vuelven a buscar por progresiva cuando ya están todos (las referencias
+            // de los dos primeros pueden cambiar al añadir los demás)
+            if (desde > 0) pvisApi = plan.Pvis.Select(p => PviEn(pr, p.Progresiva, p.Numero)).ToList();
             for (int i = 0; i < plan.Pvis.Count; i++)
             {
                 var p = plan.Pvis[i];
@@ -51,6 +69,20 @@ namespace ArbaMcp
                 }
                 catch (Exception ex) { throw new InvalidOperationException("No se pudo crear la curva vertical del PVI " + p.Numero + ": " + Raiz(ex).Message + ". Nada queda escrito."); }
             }
+        }
+
+        /// <summary>El PVI del perfil en esa progresiva (±0,001 m); lanza si no está (nada queda escrito).</summary>
+        private static Civ.ProfilePVI PviEn(CivProfile pr, double progresiva, int numero)
+        {
+            Civ.ProfilePVI mejor = null; double dmin = double.MaxValue;
+            foreach (Civ.ProfilePVI v in pr.PVIs)
+            {
+                double d = Math.Abs(v.RawStation - progresiva);
+                if (d < dmin) { dmin = d; mejor = v; }
+            }
+            if (mejor == null || dmin > 0.001)
+                throw new InvalidOperationException("Después de poner la primera tangente no aparece el PVI " + numero + " (progresiva " + Math.Round(progresiva, 4) + ") en el perfil '" + pr.Name + "'. Nada queda escrito.");
+            return mejor;
         }
 
         /// <summary>Una entidad de perfil es curva vertical si su tipo no es tangente (el mismo criterio que PvisEditables).</summary>
@@ -181,7 +213,7 @@ namespace ArbaMcp
                 {
                     var pr = (CivProfile)tr.GetObject(idPerfil, OpenMode.ForWrite);
                     apiVaciado = VaciarPerfil(pr, metodo);
-                    RellenarRasante(pr, plan, tipoCurva);
+                    RellenarRasante(pr, plan, tipoCurva, vaciado: true);
                     return idPerfil;
                 },
                 Despues = (tr, id) =>
