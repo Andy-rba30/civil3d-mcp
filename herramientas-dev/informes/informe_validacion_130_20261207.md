@@ -1,11 +1,11 @@
-# Informe de validación 1.30.0 (parte A, en curso), 06–07/12/2026
+# Informe de validación 1.30.0 (parte A), 06–07/12/2026
 
 Guía: `herramientas-dev/VALIDACION_130.md`. Rama `tarea/1.26-replica-diseno` (PR #63), con `main` (1.28.0 y 1.29.0 ya
 fusionadas). Civil 3D 2027 en la PC del dueño, plugin instalado con `ArbaMcp\instalar.ps1` con Civil 3D cerrado y el
 puente reiniciado. `memoria-firma` en el commit `61fb12a` (dg2018 v1.4).
 
-**Estado: en curso.** Pasan las secciones 0, I, S y E (salvo E.15, que necesita a una persona) y los pasos P.1 a P.7.
-Faltan P.8 a P.11, R y N. La parte B no se empieza sin la respuesta del dueño, porque es un diseño de obra.
+**Resultado de la parte A: pasa** (ver el final), con cuatro correcciones. E.15 queda para una persona y R.8 no aplica. La parte
+B no se hizo: es un diseño de obra.
 
 ## Dibujos y datos de prueba (genéricos)
 
@@ -24,14 +24,14 @@ Faltan P.8 a P.11, R y N. La parte B no se empieza sin la respuesta del dueño, 
 - Un paso que «no deja entrada en Deshacer» se comprobó con una **línea testigo**: se dibuja una línea con
   `ejecutar_comando`, se hace la llamada y después `_.UNDO 1`. Si la línea desaparece, la llamada no dejó entrada.
 
-## Pruebas de la regla 6 (sobre `4f53f83`)
+## Pruebas de la regla 6 (sobre `996c3f6`)
 
 | Prueba | Resultado |
 |---|---|
 | `dotnet test ArbaMcp.Pruebas` | 1064 correctas |
 | `dotnet build herramientas-dev\CompilarSinCivil` | 0 errores |
 | `dotnet build ArbaMcp\ArbaMcp.csproj` (DLL reales, con `instalar.ps1`) | 0 errores |
-| `cd PuenteMcp; uv run --frozen pytest -q` | 617 correctas (sobre `8a720ad`; desde entonces el puente no cambió) |
+| `cd PuenteMcp; uv run --frozen pytest -q` | 617 correctas (sobre `8a720ad`; desde entonces `PuenteMcp` no cambió: `git diff 8a720ad` vacío) |
 | `cd herramientas-dev\Evaluador; uv run --frozen pytest -q` | 21 correctas |
 
 ## Fallos encontrados y corregidos en la rama (commit `4f53f83`)
@@ -277,12 +277,185 @@ clase, ondulado, pavimentada, rural, peralte máximo 8 %). Resultado: 2 curvas c
   crea nada. ...». Sin copia ni entrada en Deshacer (línea testigo).
 - Con `omitir_sin_cota`: el aviso «Se omitieron 46 vértice(s)...» y 35 vértices.
 
-**P.8 a P.11: pendientes.**
-- Lo hecho: `BasicLane` no tiene objetivos de ancho ni de elevación, así que se creó `Ensamblaje transicion` con
-  `BasicLaneTransition`.
-- `asignar_objetivos` aceptó la polilínea por su handle en los objetivos de desplazamiento y de elevación:
-  `listar_objetivos` da `{"tipo":"polilinea","handle":"7592"}`.
-- Falta poner `TransitionType` en `MoveToOffsetHA` (opción 4). Con el valor por defecto (`HoldOriginalPosition`) el
-  carril se queda a −3.6 m.
+Las secciones P (desde P.8), R y N se hicieron el 07/12/2026 con el plugin corregido (`4f53f83` y la corrección de R.2,
+`996c3f6`), en copias nuevas del dibujo (Civil 3D se había cerrado sin guardar).
 
-### R, N y parte B: pendientes
+**P.8 ★ pasa**
+- `BasicLane` no tiene objetivos de ancho ni de elevación, así que se usó `Ensamblaje transicion` con
+  `BasicLaneTransition` y `TransitionType` = `MoveToOffsetHA` (4). Con el valor por defecto, `HoldOriginalPosition`,
+  el carril no sigue los objetivos.
+- `asignar_objetivos` con la polilínea de P.4 (handle `7560`) como objetivo de desplazamiento y de elevación: «4
+  asignaciones aplicadas, 0 fallidas (de 4)».
+- `listar_objetivos` da `{"tipo":"polilinea","nombre":"7560","handle":"7560"}` en los dos.
+- Tras `reconstruir_corredor`, `seccion_corredor` pone el borde del carril izquierdo (ETW) a −8.4 con la cota de la
+  polilínea:
+
+  | pk | Cota (eje + relativa) | Cota de la polilínea |
+  |---|---|---|
+  | 100 | 101.3333 − 0.21 = 101.1233 | 101.1233 |
+  | 360 | 104.6 − 0.3404 = 104.2596 | 104.2596 |
+  | 450 | 105.5 + 0.2724 = 105.7724 | 105.7724 |
+
+**P.9 pasa**
+- `rotura` con la polilínea 3D: `n_lineas_rotura` 0 → 1.
+- `contorno` con `poligono` = el rectángulo de P.1 y tipo `ocultar`: `n_contornos` 0 → 1 (`Explanación1 [Hide]`).
+- La cota dentro del rectángulo da «fuera de la superficie»; fuera, 102.062.
+- Se deshicieron las dos con dos `_.UNDO 1`.
+
+**P.10 ★ pasa**: la polilínea de P.6 existe, y tras un `_.UNDO 1` `handent` ya no la encuentra.
+
+**P.11 pasa**
+- «'paso' es 0.05 m; el mínimo es 0.1 m.».
+- «El nombre de la capa 'A*B' lleva '*', que AutoCAD no admite (<>/\":;?*|,=`).».
+- En un eje sin peralte (`Eje 2` con `Rasante 2`): «El eje 'Eje 2' no tiene peralte (solo las progresivas de contorno o
+  curvas vacías). Míralo con listar_peralte; aplícalo con aplicar_peralte o usa pendiente_transversal.».
+- Ninguno deja copia ni entrada en Deshacer (línea testigo).
+
+### R. Rasante en el mismo objeto (en `prueba_130_R.dwg`)
+
+**R.0 (preparación)**
+- `Rasante objetivo` con PVI 0/99.8, 400/109.8 (L 120) y 814.1593/104.8, y el `Ensamblaje transicion` con
+  `TransitionType` 3.
+- `asignar_objetivos` necesita `linea_base` en cada asignación, aunque la guía no la pone: sin ella responde
+  «asignaciones[0]: Falta el parámetro obligatorio 'linea_base'.».
+- H = `755F`.
+
+**R.1 ★ pasa**
+- `accion`: «Reescribir en el mismo objeto (handle 755F, tipo FG) el perfil 'Rasante objetivo' del eje 'Eje 1'
+  (reemplazar): vaciar sus 3 entidades con ProfileEntityCollection.Clear y poner 4 PVI y 2 curvas verticales (parábola
+  simétrica), de 0 a 814.1593».
+- `numero_pvis` 3 → 4, con el aviso «El perfil es objetivo en los corredores Corredor 1: como se reescribe en el mismo
+  objeto...».
+- Sin copia nueva.
+
+**R.2 ★ pasa con la corrección**
+- Con `4f53f83` fallaba: «No se pudo añadir el PVI 1 (progresiva 0): Value does not fall within the expected range..
+  Nada queda escrito.». Con `metodo` = `remove_at`, lo mismo.
+- Diagnóstico con `ejecutar_codigo` simulado. Después de `Clear`, el perfil queda vacío (0 entidades y 0 PVI), pero:
+  - `AddPVI(0)` falla y `AddPVI(10)` funciona;
+  - `AddFixedTangent((0, 99.8), (400, 110))` funciona;
+  - y después `AddPVI(600)`, `AddPVI(814.159)` y dos parábolas dan 4 PVI, 3 tangentes y 2 curvas con las cotas
+    pedidas.
+- Corrección (`996c3f6`): en un perfil vaciado, el primer tramo va con `AddFixedTangent` y el resto con `AddPVI`.
+  `crear_rasante` no cambia.
+- Resultado:
+  - `datos`: `mismo_objeto: true`, `handle_antes` = `handle_despues` = `755F`, `tipo` y `tipo_despues` `FG`,
+    `vaciado: "ProfileEntityCollection.Clear"`, `entidades_quitadas: 3`;
+  - `objetivo_en_antes` y `objetivo_en_despues`: `["Corredor 1"]`;
+  - `siguiente_paso: "reconstruir_corredor en Corredor 1"`; `numero_pvis: 4` y `numero_curvas: 2`.
+- Línea de `mcp_log.jsonl`:
+  `{"tipo":"llamada","id":"20261207-112235-c209af",...,"herramienta":"editar_rasante",...,"ok":true,"ms":128,"error":null,"version":"1.30.0"}`.
+
+**R.3 ★ pasa**
+- `listar_pvis`: 0/99.8, 400/110 (L 120, `ParabolaSymmetric`), 600/107.5 (L 80) y 814.1593/104.8.
+- `listar_objetivos`: el carril sigue con `Rasante objetivo (Eje 1)` y handle `755F`.
+- `listar_perfiles`: un solo `Rasante objetivo`.
+- `reconstruir_corredor`: `ok` y `esta_desactualizado: false`.
+
+**R.4 ★ pasa**
+- Como R.3 termina con `reconstruir_corredor`, el primer `_.UNDO 1` deshace la reconstrucción (siguen 4 PVI).
+- El segundo vuelve a los 3 PVI de R.0 (0/99.8, 400/109.8 y 814.1593/104.8), con el objetivo aún en `755F`.
+- **`Clear` se deshace con un `_.UNDO 1`.**
+
+**R.5 pasa**: con `remove_at`, `vaciado: "ProfileEntityCollection.Remove/RemoveAt"`, sin `+ ProfilePVICollection.RemoveAt`
+(no quedaron PVI), handle `755F` y 4 PVI. `_.UNDO 1` vuelve a 3 PVI.
+
+**R.6 pasa**: el aviso «La rasante es objetivo (de elevación) en los corredores Corredor 1: la nueva es otro objeto y esos
+objetivos se pierden. Repite con mismo_objeto: true...».
+
+**R.7 pasa**, los tres errores literales, sin copia:
+- (a) «'mismo_objeto' solo vale con las acciones que calculan una lista de PVI nueva...».
+- (b) «'metodo' solo vale con mismo_objeto: true...».
+- (c) ★ «El perfil 'Terreno - Terreno' es de terreno (tipo EG)...».
+
+**R.8 no aplica**: el dibujo de prueba no tiene intersección ni glorieta. Queda por saber si `Clear` vacía un perfil de
+bordillo de retorno.
+
+### N. Reemplazar una pieza de ensamblaje (en `prueba_130_N.dwg` y `prueba_130_N2.dwg`)
+
+**N.1 pasa**
+- `Subassembly.BasicCurb`: AttachmentPoint, Width, Depth, DepthBelow, BackHeight, Deflection y TopApplyDeflection.
+- `Subassembly.BasicCurbAndGutter`: InsertionPoint, GutterWidth, GutterSlope, CurbHeight, CurbWidth y CurbDepth.
+- **Ninguna clave común.**
+
+**N.2 pasa**: `berma_d` engancha en `Ensamblaje 1 - bordillo_d`, y `Ensamblaje 1` se usa en `Corredor 1`.
+
+**N.3 ★ pasa**
+- «El ensamblaje 'Ensamblaje 2' no tiene la pieza 'Ensamblaje 2 - no_existe'. Sus piezas: Ensamblaje 2 - carril_d
+  (Subassembly.BasicLane, derecha, grupo 'Derecha'); Ensamblaje 2 - bordillo_d (Subassembly.BasicCurb, derecha, grupo
+  'Derecha'). No se cambió nada. Usa listar_ensamblajes.».
+- Con `todos`: «Ningún ensamblaje del dibujo tiene piezas de la clase 'Subassembly.NoExiste'. Piezas por ensamblaje:
+  ...».
+- Sin copia ni entrada en Deshacer; una línea con `"ok":false`.
+
+**N.4 ★ pasa**
+- `antes` y `despues` con las tres posiciones, como en la guía: `Ensamblaje 1 - BasicCurbAndGutter`,
+  `..._i` y `Ensamblaje 2 - BasicCurbAndGutter`.
+- Cada reemplazo: `orden: 2`, `engancha_en` el carril de su lado y `piezas_enganchadas: ["Ensamblaje 1 - berma_d"]`
+  en el de `bordillo_d`.
+- `parametros_copiados: {}`: no hay claves comunes; todo va a `por_defecto` y `perdidos`.
+- `ajustes_tras_reemplazar` vacío; `pieza_vieja.borrada_del_dibujo: true`.
+- Después, `listar_ensamblajes` **sin ningún cambio**: `ReplaceSubassembly` se descarta al abortar.
+- Observación: `corredores_afectados` no está en `datos`; el corredor afectado lo dice el aviso «Los ensamblajes
+  cambiados los usan 1 región(es) de corredor (Corredor 1 / Región 1)...».
+
+**N.5 ★ pasa**: `cambios` con las tres posiciones y la copia en `backups\`. Con la línea testigo, el reemplazo deja **una**
+entrada en Deshacer.
+
+**N.6 ★ pasa**
+- `Ensamblaje 1`: `carril_d`, `BasicCurbAndGutter` (derecha, en `carril_d`), `berma_d` (en `BasicCurbAndGutter`),
+  `carril_i` y `BasicCurbAndGutter_i` (izquierda).
+- `Ensamblaje 2`: `carril_d` y `BasicCurbAndGutter`. Ningún `bordillo_*`.
+
+**N.7 pasa**
+- `estado_corredor` desactualizado; `reconstruir_corredor` lo deja al día.
+- `seccion_corredor` (pk 100): la pieza nueva trae `Back_Curb`, `Flange`, `Flowline_Gutter` y `Top_Curb`.
+
+**N.8 ★ pasa**
+- En la secuencia completa N.2 → N.7 (07/12/2026, copia limpia `prueba_130_N2.dwg`): el primer `_.UNDO 1` deshace la
+  reconstrucción de N.7 y el segundo, el reemplazo.
+- Vuelven `bordillo_d` y `bordillo_i`, con `berma_d` enganchada en `bordillo_d`, y ninguna `BasicCurbAndGutter`.
+- Un primer intento el 07/12 no cuadró. Mientras tanto se abrió en Civil 3D otro dibujo y varias llamadas
+  respondieron «No hay ningún dibujo abierto». En la copia limpia cuadra.
+
+**N.9 pasa**
+- En `pieza_nueva`: `parametros_pedidos: {"GutterWidth":0.5}`, `parametros_copiados: {}` y `por_defecto` con el resto.
+- Sin claves comunes, ningún `perdido` lleva «conservar_parametros=false».
+- Con una clave que no existe: «Ensamblaje 'Ensamblaje 2', pieza 'Ensamblaje 2 - bordillo_d': Pieza nueva: La pieza no
+  tiene el parámetro 'NoExiste'. Parámetros (clave (nombre visible)): CurbDepth (317), ...».
+
+**N.10 ★ pasa**
+- `generar_pkt` de `BordilloA.pkt` y `BordilloB.pkt`; `Ensamblaje 3` con `bordillo_d` desde `BordilloA.pkt`
+  (`Alto` 0.18).
+- `reemplazar_pieza` con `pkt_actual: "BordilloA.pkt"`: `parametros_copiados: {"Alto":0.18,"Ancho":0.15}`,
+  `por_defecto: {"Bisel":0.02}`, `perdidos` vacío y `no_coincide` vacío.
+- Real: `listar_ensamblajes` da `Ensamblaje 3 - BordilloPruebaB` (`Subassembly.BordilloPruebaB`) con `Alto` 0.18,
+  `Ancho` 0.15 y `Bisel` 0.02. La búsqueda por PKT encontró la pieza.
+
+## Lo que la parte A deja por saber de la API
+
+- `DEMFileName` **se puede cambiar** (S.6).
+- `MoveUp` **sube hacia el índice 0** (S.7).
+- `AddFreeSCS` **acepta una espiral de 0** (solo de salida, E.6).
+- `Clear()` vacía una rasante FG y se deshace con `_.UNDO 1`. Después, `AddPVI` en la progresiva inicial falla, y por
+  eso se usa `AddFixedTangent` (R.2). En un bordillo de retorno, sin probar (R.8 no aplica).
+- `ReplaceSubassembly` borra la pieza vieja del dibujo (`borrada_del_dibujo: true`) y se descarta al abortar la
+  transacción (N.4).
+- `ProjectOrAssemblyName` permite buscar por PKT (N.10).
+
+## Pendiente
+
+- **E.15** (`landxml` con `metodo = cuadro`): necesita a una persona para el cuadro de diálogo modal.
+- **R.8**: no aplica en este dibujo.
+- **Parte B** (réplica de un diseño de referencia): no se hizo, porque usa un diseño de obra y la tarea pide probar solo
+  en copias de dibujos de prueba genéricos. Queda para el dueño.
+
+## Resultado de la parte A
+
+**Pasa**: todos los pasos ★ pasan con las cuatro correcciones de esta validación:
+1. `listar_lineas_muestreo` y el inventario sin entrada en Deshacer;
+2. la lista JSON en texto en `secciones`;
+3. los avisos en el error de `landxml importar`;
+4. la primera tangente al reescribir una rasante en el mismo objeto.
+
+Quedan sin hacer E.15 (por el cuadro de diálogo) y R.8 (no aplica en este dibujo).
