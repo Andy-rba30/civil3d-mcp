@@ -89,6 +89,8 @@ def limites(base: n.BaseNorma, ctx: dict, pendiente_usuario=None, cota_max=None)
     if pendiente_usuario is not None:
         lim["pendiente_max"] = pendiente_usuario / 100.0
         lim["pendiente_exc"] = pendiente_usuario / 100.0
+        # la verificación final de cada alternativa también la usa, no solo la búsqueda (validación 1.28.0, paso 6)
+        lim["pendiente_usuario"] = {"pct": float(pendiente_usuario), "norma_pct": pm["exigido"]}
         lim["avisos"].append(f"Pendiente máxima del usuario: {n._limpio(pendiente_usuario)} % (la de la norma es "
                              f"{n._limpio(pm['exigido'])} %, {n.texto_referencia(pm['referencia'])}).")
     elif pm["exigido"] is None:
