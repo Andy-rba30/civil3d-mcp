@@ -34,6 +34,9 @@ namespace Autodesk.Civil.ApplicationServices
 
 namespace Autodesk.Civil
 {
+    // 1.29.0 (interseccion): valores por verificar (VALIDACION_129, paso 0); el plugin los elige por nombre
+    public enum CurbReturnCurveGroupType { }
+
     public enum DrawingUnitType { Feet, Meters }
     // 1.21.0 (crear_bordes_calzada): tipo de transición de una región de ensanchamiento; sin valores (solo ToString())
     public enum TransitionType { }
@@ -279,6 +282,35 @@ namespace Autodesk.Civil.DatabaseServices
         public bool IsOffsetAlignment => false;
         public OffsetAlignmentInfo OffsetAlignmentInfo => new OffsetAlignmentInfo();
         public ObjectIdCollection GetChildOffsetAlignmentIds() => new ObjectIdCollection();
+        // 1.29.0 (interseccion): acuerdos de esquina (alineamientos conectados); firmas del catálogo, por verificar
+        public ObjectId SiteId => ObjectId.Null;
+        public static ObjectId CreateConnectedAlignment(string alignmentName, ObjectId siteId, ObjectId layerId, ObjectId styleId, ObjectId labelSetId, ConnectedAlignmentParams connectedAlignmentParams) => ObjectId.Null;
+        public bool IsConnectedAlignment => false;
+        public ConnectedAlignmentInfo ConnectedAlignmentInfo => null;
+    }
+    // ---- 1.29.0 (interseccion): firmas del catálogo (consulta del 30/11/2026), por verificar
+    public class ConnectedAlignmentParams
+    {
+        public ObjectId IncomingParentAlignmentId { get; set; } public double IncomingParentAlignmentStation { get; set; }
+        public ObjectId OutgoingParentAlignmentId { get; set; } public double OutgoingParentAlignmentStation { get; set; }
+        public double OffsetIn { get; set; } public double OffsetOut { get; set; }
+        public double ConnectionOverlapLengthIn { get; set; } public double ConnectionOverlapLengthOut { get; set; }
+        public Autodesk.Civil.CurbReturnCurveGroupType CurveGroupType { get; set; }
+        public double CurveRadius { get; set; }
+        public double ArcInRadius { get; set; } public double ArcMiddleRadius { get; set; } public double ArcOutRadius { get; set; }
+        public double ArcInLength { get; set; } public double ArcOutLength { get; set; }
+    }
+    public class ConnectedAlignmentInfo
+    {
+        public ObjectId IncomingParentAlignmentId => ObjectId.Null; public ObjectId OutgoingParentAlignmentId => ObjectId.Null;
+        public double OffsetIn { get; set; } public double OffsetOut { get; set; }
+        public Autodesk.Civil.CurbReturnCurveGroupType CurveGroupType => default;
+    }
+    public class ConnectedAlignmentArcInfo : ConnectedAlignmentInfo { public double CurveRadius { get; set; } }
+    public class ConnectedAlignmentCCCInfo : ConnectedAlignmentInfo
+    {
+        public double ArcInRadius { get; set; } public double ArcMiddleRadius { get; set; } public double ArcOutRadius { get; set; }
+        public double ArcInLength { get; set; } public double ArcOutLength { get; set; }
     }
     // ---- 1.20.0 (listar_peralte, aplicar_peralte): peralte del eje; firmas del catálogo (consulta de la orquestadora, 17/11/2026), por verificar
     public enum SuperelevationType { }

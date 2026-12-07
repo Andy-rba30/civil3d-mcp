@@ -191,7 +191,7 @@ def test_construir_app_expone_mcp_y_sse(puente):
     rutas = sorted(getattr(r, "path", "") for r in app.routes)
     assert "/mcp" in rutas and "/sse" in rutas
     assert puente.PUERTO_PUENTE == 8001
-    assert puente.__version__ == "1.28.0"
+    assert puente.__version__ == "1.29.0"
 
 
 def _herramientas_del_plugin() -> list:
@@ -222,23 +222,24 @@ def test_recuento_de_herramientas_1_24_0(servidor, puente):
     bloque C: 65 y 70 (superficie sustituye a pegar_superficie, agregar_linea_rotura_superficie y
     agregar_contorno_superficie_corredor); bloque D: 67 y 72 (editar_alineamiento y editar_rasante); bloque E: 67 y 73 (landxml sustituye a
     exportar_landxml y el puente suma comparar_con_ortofoto). Rama de la 1.28.0 antes de la 1.27.0: 67 y 74.
+    1.29.0: 69 y 76 (el plugin suma interseccion).
     1.23.0: 63 herramientas del plugin (60 de la 1.22.0 + listar_paleta_subensamblajes, crear_ensamblaje y
     cambiar_parametros_subensamblaje y leer_pkt de la 1.23.0 + generar_pkt, crear_estilo_codigos, cambiar_colores_estilo_codigos y asignar_estilo_ensamblaje de la 1.24.0: 68)
     y 73 en total con las 5 del puente (comprobar_pkt desde 1.24.0) con las 4 del puente, publicadas por GET /tools del servidor falso."""
     nombres = _herramientas_del_plugin()
     # 1.25.0: las herramientas que se absorben en otras van a HERRAMIENTAS_RETIRADAS y ya no las registra el plugin
     assert not set(nombres) & set(puente.HERRAMIENTAS_RETIRADAS)
-    assert len(nombres) == len(set(nombres)) == 68
+    assert len(nombres) == len(set(nombres)) == 69
     assert {"listar_peralte", "aplicar_peralte", "crear_bordes_calzada", "listar_bordes_calzada",
             "seccion_corredor", "listar_paleta_subensamblajes", "crear_ensamblaje",
             "cambiar_parametros_subensamblaje", "leer_pkt", "generar_pkt", "crear_estilo_codigos", "cambiar_colores_estilo_codigos",
-            "asignar_estilo_ensamblaje", "red_tuberias"} <= set(nombres)
+            "asignar_estilo_ensamblaje", "red_tuberias", "interseccion"} <= set(nombres)
     for nombre in nombres:
         servidor.herramienta(nombre)
     r = ejecutar(puente.sincronizar_herramientas())
-    assert r["estado"] == "ok" and len(r["añadidas"]) == 68
+    assert r["estado"] == "ok" and len(r["añadidas"]) == 69
     expuestas = {h.name for h in ejecutar(puente.mcp.list_tools())}
-    assert len(expuestas) == 75 and puente.HERRAMIENTAS_LOCALES <= expuestas
+    assert len(expuestas) == 76 and puente.HERRAMIENTAS_LOCALES <= expuestas
 
 
 # ---------------------------------------------------------------------------------------------- id_log (1.6.0)

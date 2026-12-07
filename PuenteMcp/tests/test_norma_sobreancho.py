@@ -157,14 +157,17 @@ def test_las_tres_ampliaciones_con_la_forma_comun(servidor, puente, memoria):
     """AMPLIACIONES_NORMA tiene una sola forma (módulo, manejador) para el eje (1.19.0), el peralte (1.20.0) y los bordes
     (1.21.0); cada módulo publica CAMPOS y PARAMETROS_OPCIONALES."""
     import norma_alineamiento as ne
+    import norma_interseccion as ni
     import norma_peralte as np_
-    esperado = {"crear_alineamiento_desde_polilinea": (ne, puente._crear_eje_con_norma, "radio"),
-                "aplicar_peralte": (np_, puente._aplicar_peralte_con_norma, "curvas"),
-                HERRAMIENTA: (ns, puente._crear_bordes_con_norma, "desplazamiento")}
+    # 1.29.0: interseccion (ningún parámetro del plugin pasa a ser opcional)
+    esperado = {"crear_alineamiento_desde_polilinea": (ne, puente._crear_eje_con_norma, {"radio"}),
+                "aplicar_peralte": (np_, puente._aplicar_peralte_con_norma, {"curvas"}),
+                HERRAMIENTA: (ns, puente._crear_bordes_con_norma, {"desplazamiento"}),
+                "interseccion": (ni, puente._interseccion_con_norma, set())}
     assert set(puente.AMPLIACIONES_NORMA) == set(esperado)
-    for nombre, (modulo, manejador, opcional) in esperado.items():
+    for nombre, (modulo, manejador, opcionales) in esperado.items():
         assert puente.AMPLIACIONES_NORMA[nombre] == (modulo, manejador)
-        assert set(modulo.PARAMETROS_OPCIONALES) == {opcional} and modulo.CAMPOS
+        assert set(modulo.PARAMETROS_OPCIONALES) == opcionales and modulo.CAMPOS
 
 
 # ---------------------------------------------------------------------------------------------- cálculo
