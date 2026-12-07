@@ -166,6 +166,44 @@ def test_rasante_en_rampa_ofrece_la_que_incumple_si_ahorra(base):
     assert o.comparar(r["dura"], r["blanda"], {**op, "ahorro_minimo_pct": 99.0})["ofrecer"] is False
 
 
+def test_un_control_incumplido_no_rompe_la_tabla():
+    # validación 1.28.0 (06/12/2026), paso 11l: la fila «Cota pedida por el usuario» lleva como referencia el texto
+    # «control del usuario» y tabla_markdown esperaba un dict: «Error interno ... AttributeError: 'str' object has no
+    # attribute 'get'»
+    lim = {"k_convexa": 10.0, "k_concava": 10.0, "a_sin_curva": 0.01}
+    geo = ora.geometria([{"pk": 0, "cota": 100}, {"pk": 1000, "cota": 100}], lim)
+    ctr = ora.leer_controles([{"pk": 513.37, "cota": 120.5}], 0, 1000, 100, 100)
+    filas = ora.controles_incumplidos(geo, ctr)
+    assert [f["comprobacion"] for f in filas] == ["Cota pedida por el usuario"]
+    tabla = n.tabla_markdown(filas)
+    assert "control del usuario" in tabla and "Cota pedida por el usuario" in tabla
+    assert n.texto_referencia("control del usuario") == "control del usuario"
+
+
+def test_la_pendiente_del_usuario_cuenta_en_la_verificacion(base):
+    # validación 1.28.0 (06/12/2026), paso 6: con 'pendiente_maxima' 4, la «cumple» traía tramos de 5,068 % sin ningún
+    # «No cumple», porque la verificación final solo comparaba con la T303.01 (6 % aquí)
+    pu = {"pct": 4.0, "norma_pct": 6.0}
+    f = n.fila("Tramo PVI 1–PVI 2", "Pendiente máxima", 5.068, 6, "%", n.MAXIMO, n.CUMPLE, "T303.01", "0+000 a 0+100")
+    g = ora.con_pendiente_usuario(f, pu)
+    assert g["resultado"] == n.NO_CUMPLE and g["valor_exigido"] == 4 and "del usuario: 4 %" in g["detalle"]["nota"]
+    assert "del usuario: 4 %" in o.incumplimientos([g])[0]["nota"]
+    assert f["resultado"] == n.CUMPLE                                   # no cambia la fila original
+    assert ora.con_pendiente_usuario({**f, "valor_diseno": 3.5}, pu)["resultado"] == n.CUMPLE
+    assert ora.con_pendiente_usuario(f, {"pct": 8.0, "norma_pct": 6.0}) is f      # la del usuario no afloja la norma
+    assert ora.con_pendiente_usuario(f, None) is f
+    ctx = contexto(base)
+    s, zt = estaciones(loma)
+    lim = o.limites(base, ctx, pendiente_usuario=4)
+    ctr = ora.leer_controles(None, s[0], s[-1], zt[0], zt[-1])
+    r = ora.optimizar(base, ctx, s, zt, lim, opciones(), ctr, 60)
+    a = r["dura"]
+    if not a.get("inevitables") and not a.get("sin_tiempo"):
+        assert a["pendiente_max_pct"] <= 4 + 1e-6, a["pendiente_max_pct"]
+    if r["blanda"] is not None and r["blanda"]["pendiente_max_pct"] > 4 + 1e-6:
+        assert any(i["comprobacion"] == "Pendiente máxima" for i in r["blanda"]["incumplimientos"])
+
+
 def test_rasante_respeta_un_control(base):
     ctx = contexto(base)
     s, zt = estaciones(loma)

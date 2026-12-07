@@ -169,6 +169,22 @@ namespace ArbaMcp.Pruebas
         }
 
         [Fact]
+        public void PorDefectoSinSignoYSolapeMayorQueCero()
+        {
+            // VALIDACION_129, paso 0 (06/12/2026): con 'progresivas' el acuerdo salía del lado contrario; sin signo, en su
+            // esquina. Y Civil 3D rechaza ConnectionOverlapLengthIn = 0.
+            Assert.Equal("sin_signo", Interseccion.ConvencionPorDefecto);
+            Assert.Contains(Interseccion.ConvencionPorDefecto, Interseccion.Convenciones);
+            Assert.True(Interseccion.SolapeConexion > 0);
+            var e = Interseccion.Esquinas(new V2(0, 0), Interseccion.Ramas(Via("A", 1, 0), Via("B", 0, 1)))
+                                .Single(x => x.Entrada.Eje == "A" && x.Entrada.Sentido == -1);
+            Interseccion.AplicarRadios(e, new V2(0, 0), new Interseccion.Radios { Radio = 15 });
+            var (dIn, dOut) = Interseccion.DesplazamientosApi(e, null);
+            Assert.True(dIn > 0 && dOut > 0);
+            Assert.Equal(Interseccion.DesplazamientosApi(e, "circulacion"), (dIn, dOut));
+        }
+
+        [Fact]
         public void GiroRealConLasDireccionesEnLasConexiones()
         {
             // C1: con un eje curvo, el giro entre las direcciones en los puntos de tangencia no es el del cruce
