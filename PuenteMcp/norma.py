@@ -569,6 +569,10 @@ def texto_referencia(ref: dict | None) -> str:
     """'T302.02 (302.04.02, p. 129; PDF 130)' para la tabla en markdown."""
     if not ref:
         return ""
+    if isinstance(ref, str):
+        # filas que no son de la norma, como «control del usuario» de optimizar_geometria: antes rompían la tabla con
+        # AttributeError (validación 1.28.0, paso 11l)
+        return ref
     partes = []
     if ref.get("seccion") and ref.get("seccion") != ref.get("id"):
         partes.append(str(ref["seccion"]))

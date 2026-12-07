@@ -514,9 +514,33 @@ def para_crear_rasante(geo: list) -> list[dict]:
     return out
 
 
+def con_pendiente_usuario(f: dict, pu: dict | None) -> dict:
+    """Con 'pendiente_maxima' del usuario más estricta que la norma, la fila «Pendiente máxima» de verificar_rasante (que
+    compara con la T303.01) se compara con la del usuario. Sin esto, la alternativa blanda que pasaba de la del usuario
+    pero no de la norma salía como «cumple» (validación 1.28.0, paso 6: 5,068 % con 'pendiente_maxima' 4)."""
+    if not pu or f.get("comprobacion") != "Pendiente máxima":
+        return f
+    v, e = f.get("valor_diseno"), f.get("valor_exigido")
+    if not isinstance(v, (int, float)) or (isinstance(e, (int, float)) and e <= pu["pct"] + 1e-9):
+        return f
+    g = dict(f)
+    g["valor_exigido"] = n._limpio(pu["pct"])
+    nota = (f"Pendiente máxima del usuario: {n._limpio(pu['pct'])} % (la de la norma es "
+            f"{n._limpio(pu['norma_pct']) if pu.get('norma_pct') is not None else '—'} %).")
+    if v > pu["pct"] + 1e-9:
+        g["resultado"] = n.NO_CUMPLE
+    elif f.get("resultado") == n.SIN_VALOR:
+        g["resultado"] = n.CUMPLE      # celda vacía de la T303.01: manda la del usuario
+    detalle = dict(f.get("detalle") or {})
+    detalle["nota"] = (str(detalle["nota"]) + " " if detalle.get("nota") else "") + nota
+    g["detalle"] = detalle
+    return g
+
+
 def informe(base: n.BaseNorma, ctx: dict, ev: dict, s: list, lim: dict, modo: str, tabla_pis: dict | None = None,
             sin_vision_planta: list | None = None, controles: list | None = None) -> dict:
     filas, no_comprobado = n.verificar_rasante(base, ctx, pvis_para_verificar(ev["geo"]), tabla_pis)
+    filas = [con_pendiente_usuario(f, lim.get("pendiente_usuario")) for f in filas]
     # el adelantamiento sí se comprueba aquí (fila propia): fuera de la lista de lo no comprobado (auditoría, I5)
     no_comprobado = [x for x in no_comprobado if not str(x.get("que", "")).startswith("Visibilidad de paso")]
     filas.extend(controles_incumplidos(ev["geo"], controles or []))
