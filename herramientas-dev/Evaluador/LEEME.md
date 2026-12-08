@@ -7,7 +7,7 @@ y los informes viven en el repositorio privado `memoria-firma` (carpeta `evaluac
 Tiene dos comandos:
 
 - **`generar`**: lee `evaluacion/tareas.yaml` de memoria-firma y escribe `evaluacion/PROMPT_EVALUACION.md`, el prompt
-  que el dueño pega al agente instalador de su PC. El prompt le dice al agente que use solo herramientas del MCP
+  que el dueño pega en una sesión de Claude Code en su PC, con Civil 3D y el MCP `civil3d`. El prompt le dice al agente que use solo herramientas del MCP
   `civil3d`, que trabaje sobre una copia del dibujo, que llame primero con `simular=true`, que compruebe cada tarea
   como dice `como_se_comprueba`, que no arregle código y que termine con un informe en un bloque YAML de formato fijo.
 - **`comparar`**: valida ese bloque YAML, lo guarda con fecha en `evaluacion/informes/` y lo compara con el informe
@@ -48,7 +48,7 @@ correr `generar` cada vez que cambie `tareas.yaml`.
 
 ## Cómo se corre `comparar`
 
-El agente instalador termina su respuesta con un bloque YAML. Se guarda ese bloque en un archivo (por ejemplo
+La sesión de Claude Code termina su respuesta con un bloque YAML. Se guarda ese bloque en un archivo (por ejemplo
 `C:\Proyectos\informe_evaluacion.yaml`; también vale guardar la respuesta completa en un `.md`: el programa toma el
 primer bloque ```` ```yaml ````) y se corre:
 
@@ -83,7 +83,7 @@ de ese repositorio.
 
 ## Formato del YAML del informe (fijo)
 
-Es lo que el agente instalador devuelve al final del prompt y lo que `comparar` exige. Los campos van en este orden:
+Es lo que la sesión de Claude Code devuelve al final del prompt y lo que `comparar` exige. Los campos van en este orden:
 
 ```yaml
 informe_evaluacion: 1                 # número del formato; siempre 1
